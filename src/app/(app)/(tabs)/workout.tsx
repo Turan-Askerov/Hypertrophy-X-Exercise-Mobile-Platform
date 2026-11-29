@@ -49,6 +49,7 @@ import { LiveStatsBar } from '@/components/workout/live-stats-bar';
 import { RestTimer } from '@/components/workout/rest-timer';
 import { WorkoutCalendarModal } from '@/components/workout/workout-calendar-modal';
 import { WorkoutCalendarView } from '@/components/workout/workout-calendar-view';
+import { WorkoutSaveSuccessModal } from '@/components/workout/workout-save-success-modal';
 import { WorkoutValidationModal } from '@/components/workout/workout-validation-modal';
 import { WorkoutTimerBar } from '@/components/workout/workout-timer-bar';
 import { WorkoutNote } from '@/components/workout/workout-note';
@@ -472,6 +473,23 @@ export default function WorkoutScreen() {
     message: '',
   });
 
+  const [saveSuccessModal, setSaveSuccessModal] = useState<{
+    visible: boolean;
+    isEditing: boolean;
+    sessionType?: string;
+    durationSeconds: number;
+    exerciseCount: number;
+    totalSetsCount: number;
+    totalVolume: number;
+  }>({
+    visible: false,
+    isEditing: false,
+    durationSeconds: 0,
+    exerciseCount: 0,
+    totalSetsCount: 0,
+    totalVolume: 0,
+  });
+
   // ─── Canlı Antrenman Süresi Sayacı (Yalnızca Canlı Modda Çalışır) ───
   const [hasStarted, setHasStarted] = useState(false);
   const [durationSeconds, setDurationSeconds] = useState(0);
@@ -809,6 +827,16 @@ export default function WorkoutScreen() {
     setFinishDialogOpen(true);
   };
 
+  // İstatistik Hesaplamaları (Onay ve Tebrik Panoları İçin)
+  const totalSetsCount = draft.exercises.reduce(
+    (sum, ex) => sum + (ex.sets_data?.length || 0),
+    0
+  );
+  const totalVolume = draft.exercises.reduce(
+    (sum, ex) => sum + exerciseVolume(ex.sets_data, ex.is_bodyweight),
+    0
+  );
+
   // Onay Panosunda Onaylandığında DB'ye Kaydet / Güncelle
   const handleConfirmFinish = async () => {
     try {
@@ -821,35 +849,35 @@ export default function WorkoutScreen() {
       };
 
       const wasEditing = editingWorkoutId !== null;
+      const savedSummary = {
+        isEditing: wasEditing,
+        sessionType: draft.session_type,
+        durationSeconds: effectiveDurationSeconds,
+        exerciseCount: draft.exercises.length,
+        totalSetsCount,
+        totalVolume,
+      };
+
       if (editingWorkoutId !== null) {
         await updateWorkout({ id: editingWorkoutId, data: payload });
       } else {
         await saveWorkout(payload);
       }
-      setFinishDialogOpen(false);
 
-      Alert.alert(
-        'Tebrikler! 💪',
-        wasEditing
-          ? 'Antrenmanınız başarıyla güncellendi.'
-          : 'Antrenmanınız başarıyla kaydedildi.',
-        [
-          {
-            text: 'Tamam',
-            onPress: () => {
-              workoutDraft.reset();
-              setEditingWorkoutId(null);
-              setManualDurationMinutes(45);
-              setHasStarted(false);
-              setIsTimerRunning(false);
-              setDurationSeconds(0);
-              startTimeRef.current = null;
-              pausedSecondsRef.current = 0;
-              router.push('/(app)/history');
-            },
-          },
-        ]
-      );
+      setFinishDialogOpen(false);
+      workoutDraft.reset();
+      setEditingWorkoutId(null);
+      setManualDurationMinutes(45);
+      setHasStarted(false);
+      setIsTimerRunning(false);
+      setDurationSeconds(0);
+      startTimeRef.current = null;
+      pausedSecondsRef.current = 0;
+
+      setSaveSuccessModal({
+        visible: true,
+        ...savedSummary,
+      });
     } catch (err: any) {
       Alert.alert(
         'Kayıt Başarısız',
@@ -858,15 +886,10 @@ export default function WorkoutScreen() {
     }
   };
 
-  // İstatistik Hesaplamaları (Onay Modalı İçin)
-  const totalSetsCount = draft.exercises.reduce(
-    (sum, ex) => sum + (ex.sets_data?.length || 0),
-    0
-  );
-  const totalVolume = draft.exercises.reduce(
-    (sum, ex) => sum + exerciseVolume(ex.sets_data, ex.is_bodyweight),
-    0
-  );
+  const handleCloseSaveSuccessModal = () => {
+    setSaveSuccessModal((prev) => ({ ...prev, visible: false }));
+    router.push('/(app)/history');
+  };
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
@@ -1617,6 +1640,18 @@ export default function WorkoutScreen() {
         <FutureDateModal
           visible={futureModalOpen}
           onClose={() => setFutureModalOpen(false)}
+        />
+
+        {/* Antrenman Kaydedildi / Güncellendi Tebrik Panosu */}
+        <WorkoutSaveSuccessModal
+          visible={saveSuccessModal.visible}
+          isEditing={saveSuccessModal.isEditing}
+          sessionType={saveSuccessModal.sessionType}
+          durationSeconds={saveSuccessModal.durationSeconds}
+          exerciseCount={saveSuccessModal.exerciseCount}
+          totalSetsCount={saveSuccessModal.totalSetsCount}
+          totalVolume={saveSuccessModal.totalVolume}
+          onClose={handleCloseSaveSuccessModal}
         />
 
         {/* Antrenman Doğrulama / Eksik Bilgi Uyarı Panosu */}

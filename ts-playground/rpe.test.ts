@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { formatPercent, formatWeight, toNumber } from "../src/lib/number.ts";
-import { formatTrDate, rirSummaryFromSets, rirToRpe } from "../src/lib/rpe.ts";
+import {
+  formatLocalTimestampTrDate,
+  formatTrDate,
+  rirSummaryFromSets,
+  rirToRpe,
+} from "../src/lib/rpe.ts";
 
 // toNumber
 assert.equal(toNumber(null, 5), 5);
@@ -24,6 +29,20 @@ assert.equal(formatTrDate(""), "—");
 assert.equal(formatTrDate(null), "—");
 assert.equal(formatTrDate("bozuk"), "bozuk");
 assert.equal(formatTrDate("2026--04"), "2026--04");
+
+// formatLocalTimestampTrDate
+assert.equal(formatLocalTimestampTrDate("2026-10-04"), "04.10.2026");
+assert.equal(formatLocalTimestampTrDate("2026-07-23T00:22:19+00:00"), "23.07.2026");
+// Aynı anı temsil eden UTC ISO ve UTC SQLite timestamp yerel güne dönüşür
+const utcIsoMidnight = "2026-11-28T22:30:00+00:00";
+const sqliteUtcMidnight = "2026-11-28 22:30:00";
+const dExpected = new Date(utcIsoMidnight);
+const expectedLocalStr = `${String(dExpected.getDate()).padStart(2, "0")}.${String(
+  dExpected.getMonth() + 1
+).padStart(2, "0")}.${dExpected.getFullYear()}`;
+assert.equal(formatLocalTimestampTrDate(utcIsoMidnight), expectedLocalStr);
+assert.equal(formatLocalTimestampTrDate(sqliteUtcMidnight), expectedLocalStr);
+assert.equal(formatLocalTimestampTrDate(null), "—");
 
 // rirToRpe
 assert.equal(rirToRpe(0), 10);

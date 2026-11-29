@@ -18,6 +18,12 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import Reanimated, {
+  Easing as ReanimatedEasing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, {
   Circle,
@@ -32,10 +38,13 @@ import Svg, {
 import { useFocusEffect } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 
+import { SmoothAccordion, SmoothAccordionChevron } from '@/components/ui/smooth-accordion';
 import { useExercises } from '@/hooks/use-exercises';
 import { getLatestWorkoutFirstExercise, PROGRESS_KEY, useProgress } from '@/hooks/use-progress';
 import { WORKOUTS_QUERY_KEY, useWorkouts } from '@/hooks/use-workouts';
-import type { PersonalRecordItem, ProgressChartResponse, ProgressMetric, ProgressPeriod, ProgressResponse } from '@/types/progress';
+import { buildPersonalRecordGroups, type PrGroupData } from '@/lib/personal-records';
+import { buildWeightAxisTicks, weightToChartY } from '@/lib/progress-chart';
+import type { ProgressChartResponse, ProgressMetric, ProgressPeriod, ProgressResponse } from '@/types/progress';
 import type { Workout } from '@/types/workout';
 
 // Android için LayoutAnimation etkinleştirme
@@ -88,126 +97,7 @@ type DayChartSummary = {
   sets: SetDetailItem[];
 };
 
-type PrGroupData = {
-  title: string;
-  badgeBg: string;
-  borderColor: string;
-  textColor: string;
-  items: {
-    name: string;
-    muscle: string;
-    weight: string;
-    reps: string;
-    date: string;
-  }[];
-};
-
-// ─── Uzun İsimleri Kısaltma Yardımcısı ───
-function abbreviateExerciseName(name: string): string {
-  const map: Record<string, string> = {
-    'Shoulder Press Machine': 'Shoulder Press M.',
-    'Incline Dumbbell Press': 'Incline DB Press',
-    'Flat Dumbbell Bench Press': 'Flat DB Bench',
-    'Standing Calf Raise (Barbell)': 'Standing Calf Raise',
-    'Pull Ups (Ağırlıksız Barfiks)': 'Pull Ups (Barfiks)',
-    'Chin Ups (Ağırlıksız)': 'Chin Ups',
-    'Dumbbell Lateral Raise': 'DB Lateral Raise',
-    'Bicep Curl (Barbell)': 'Bicep Curl (BB)',
-    'Preacher Curl (Z Bar)': 'Preacher Curl (Z)',
-  };
-  if (map[name]) return map[name];
-  if (name.length > 22) {
-    return name
-      .replace('Dumbbell', 'DB')
-      .replace('Barbell', 'BB')
-      .replace('Machine', 'M.');
-  }
-  return name;
-}
-
-// ─── Web Tarzı Kişisel Rekorlar Gruplama Fonksiyonu (Gerçek DB Verileri İçin) ───
-const COMPOUND_KEYWORDS = ['bench', 'squat', 'deadlift', 'overhead press', 'barbell row', 'bulgarian', 'pull ups', 'chin ups'];
-
-function groupPersonalRecords(prs: PersonalRecordItem[]): PrGroupData[] {
-  if (!prs || prs.length === 0) return [];
-
-  const compoundItems: PrGroupData['items'] = [];
-  const muscleGroups: Record<string, PrGroupData['items']> = {};
-
-  const groupOrder = ['Göğüs', 'Sırt', 'Omuz', 'Kol', 'Bacak', 'Core', 'Diğer'];
-
-  prs.forEach((r) => {
-    const exNameLower = (r.exercise || '').toLowerCase();
-    const isCompound = COMPOUND_KEYWORDS.some((k) => exNameLower.includes(k)) && !exNameLower.includes('incline');
-
-    const formattedDate = r.date
-      ? r.date.includes('-')
-        ? r.date.split(' ')[0].split('-').reverse().join('.')
-        : r.date
-      : '';
-    const muscleName = r.muscle || 'Diğer';
-
-    const itemObj = {
-      name: r.exercise,
-      muscle: r.primary_muscles && r.primary_muscles.length > 0 ? r.primary_muscles.join(', ') : muscleName,
-      weight: r.metric_type === 'reps' ? 'Vücut A.' : `${r.max_weight || r.record_value || 0} kg`,
-      reps: `${r.max_reps || 0} tkr`,
-      date: formattedDate,
-    };
-
-    if (isCompound) {
-      compoundItems.push(itemObj);
-    } else {
-      let mainGroup = 'Diğer';
-      if (muscleName.includes('Göğüs') || muscleName.includes('Chest')) mainGroup = 'Göğüs';
-      else if (muscleName.includes('Sırt') || muscleName.includes('Back') || muscleName.includes('Kanat')) mainGroup = 'Sırt';
-      else if (['Biceps', 'Triceps', 'Kol', 'Pazu', 'Ön Kol'].some((m) => muscleName.includes(m))) mainGroup = 'Kol';
-      else if (['Bacak', 'Leg', 'Legs', 'Quad', 'Quadriceps', 'Hamstring', 'Glute', 'Gluteus', 'Calf', 'Adductor'].some((m) => muscleName.includes(m))) mainGroup = 'Bacak';
-      else if (muscleName.includes('Omuz') || muscleName.includes('Shoulder') || muscleName.includes('Delt')) mainGroup = 'Omuz';
-      else if (muscleName.includes('Core') || muscleName.includes('Karın') || muscleName.includes('Abs')) mainGroup = 'Core';
-
-      if (!muscleGroups[mainGroup]) muscleGroups[mainGroup] = [];
-      muscleGroups[mainGroup].push(itemObj);
-    }
-  });
-
-  const result: PrGroupData[] = [];
-
-  if (compoundItems.length > 0) {
-    result.push({
-      title: '⚡ BİLEŞİK HAREKETLER (COMPOUND)',
-      badgeBg: 'rgba(139, 92, 246, 0.22)',
-      borderColor: '#8B5CF6',
-      textColor: '#E9D5FF',
-      items: compoundItems,
-    });
-  }
-
-  const groupThemes: Record<string, { badgeBg: string; borderColor: string; textColor: string }> = {
-    'Göğüs': { badgeBg: 'rgba(6, 182, 212, 0.2)', borderColor: '#06B6D4', textColor: '#22D3EE' },
-    'Sırt': { badgeBg: 'rgba(99, 102, 241, 0.2)', borderColor: '#6366F1', textColor: '#818CF8' },
-    'Omuz': { badgeBg: 'rgba(168, 85, 247, 0.2)', borderColor: '#A855F7', textColor: '#C084FC' },
-    'Kol': { badgeBg: 'rgba(245, 158, 11, 0.2)', borderColor: '#F59E0B', textColor: '#FBBF24' },
-    'Bacak': { badgeBg: 'rgba(244, 63, 94, 0.2)', borderColor: '#F43F5E', textColor: '#FDA4AF' },
-    'Core': { badgeBg: 'rgba(20, 184, 166, 0.2)', borderColor: '#14B8A6', textColor: '#2DD4BF' },
-    'Diğer': { badgeBg: 'rgba(148, 163, 184, 0.18)', borderColor: '#94A3B8', textColor: '#CBD5E1' },
-  };
-
-  groupOrder.forEach((g) => {
-    if (muscleGroups[g] && muscleGroups[g].length > 0) {
-      const theme = groupThemes[g] || groupThemes['Diğer'];
-      result.push({
-        title: `${g.toUpperCase()} HAREKETLERİ`,
-        badgeBg: theme.badgeBg,
-        borderColor: theme.borderColor,
-        textColor: theme.textColor,
-        items: muscleGroups[g],
-      });
-    }
-  });
-
-  return result;
-}
+// PR gruplama ve alt kas sıralama yardımcıları `@/lib/personal-records` içinden gelir.
 
 // ─── Bağlantı Hatası / Boş Veri Durumu Bildirimi Bileşenleri ───
 function AlertCircleIcon({ size = 20, color = '#F87171' }: { size?: number; color?: string }) {
@@ -581,12 +471,16 @@ function generateSmoothPath(points: { x: number; y: number }[]): string {
     const p2 = points[i + 1];
     const p3 = points[Math.min(points.length - 1, i + 2)];
 
-    // Catmull-Rom kontrol noktaları
+    // Yatay (eşit değerli) segmentlerde ve ekstrem noktalarda yapay taşmayı engelle
     const tension = 0.22;
     const cp1x = p1.x + (p2.x - p0.x) * tension;
-    const cp1y = p1.y + (p2.y - p0.y) * tension;
     const cp2x = p2.x - (p3.x - p1.x) * tension;
-    const cp2y = p2.y - (p3.y - p1.y) * tension;
+    const segMinY = Math.min(p1.y, p2.y);
+    const segMaxY = Math.max(p1.y, p2.y);
+    const rawCp1y = p1.y === p2.y ? p1.y : p1.y + (p2.y - p0.y) * tension;
+    const rawCp2y = p1.y === p2.y ? p2.y : p2.y - (p3.y - p1.y) * tension;
+    const cp1y = Math.max(segMinY, Math.min(segMaxY, rawCp1y));
+    const cp2y = Math.max(segMinY, Math.min(segMaxY, rawCp2y));
 
     d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
   }
@@ -1368,8 +1262,48 @@ export default function ProgressScreen() {
 
   const queryClient = useQueryClient();
 
-  // Ana Sekme State'i: 'progress' | 'records'
+  // Ana Sekme State'i ('progress' | 'records') & 120Hz UI-Thread Yatay Kaydırma Sürücüsü
   const [activeTab, setActiveTab] = useState<'progress' | 'records'>('progress');
+  const activeTabRef = useRef<'progress' | 'records'>('progress');
+  const progressScrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
+  const recordsScrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
+  const [mainTabsWidth, setMainTabsWidth] = useState<number>(() => Math.max(220, width - 32));
+  const [stageWidth, setStageWidth] = useState<number>(() => width);
+
+  useEffect(() => {
+    activeTabRef.current = activeTab;
+  }, [activeTab]);
+
+  const singleMainTabWidth = Math.max(90, (mainTabsWidth - 10) / 2);
+  const pagerWidth = stageWidth > 0 ? stageWidth : width;
+
+  const tabScrollProgress = useSharedValue(0);
+  const pagerWidthSV = useSharedValue(pagerWidth);
+  const singleTabWidthSV = useSharedValue(singleMainTabWidth);
+
+  useEffect(() => {
+    pagerWidthSV.value = pagerWidth;
+  }, [pagerWidth, pagerWidthSV]);
+
+  useEffect(() => {
+    singleTabWidthSV.value = singleMainTabWidth;
+  }, [singleMainTabWidth, singleTabWidthSV]);
+
+  const pagerTrackAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: -tabScrollProgress.value * pagerWidthSV.value }],
+  }));
+
+  const mainTabIndicatorAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: tabScrollProgress.value * (singleTabWidthSV.value + 10) }],
+  }));
+
+  const progressTabTextAnimStyle = useAnimatedStyle(() => ({
+    opacity: 1 - 0.42 * tabScrollProgress.value,
+  }));
+
+  const recordsTabTextAnimStyle = useAnimatedStyle(() => ({
+    opacity: 0.58 + 0.42 * tabScrollProgress.value,
+  }));
 
   // Grafik Seçici State'leri (Aylık, Yıllık, Genel & Ağırlık / Ağırlık+Tekrar)
   const [metric, setMetric] = useState<ProgressMetric>('weight');
@@ -1488,16 +1422,37 @@ export default function ProgressScreen() {
     });
   }, [exerciseDropdownAnim]);
 
+  const switchMainTab = useCallback(
+    (targetTab: 'progress' | 'records') => {
+      if (activeTabRef.current === targetTab) {
+        return;
+      }
+
+      activeTabRef.current = targetTab;
+      setActiveTab(targetTab);
+
+      if (targetTab !== 'progress' && exerciseDropdownMounted) {
+        closeExerciseDropdown();
+      }
+
+      // 120Hz saf Reanimated UI-thread yatay scroll kaydırması (sıfır JS mount takılması)
+      tabScrollProgress.value = withTiming(targetTab === 'records' ? 1 : 0, {
+        duration: 340,
+        easing: ReanimatedEasing.bezier(0.22, 1, 0.36, 1),
+      });
+    },
+    [exerciseDropdownMounted, closeExerciseDropdown, tabScrollProgress]
+  );
+
   // Kişisel Rekorlar Başlık Açıp/Kapatma (Accordion) State'i
   const [collapsedPrGroups, setCollapsedPrGroups] = useState<Record<string, boolean>>({});
 
-  const togglePrGroup = (title: string) => {
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+  const togglePrGroup = useCallback((title: string) => {
     setCollapsedPrGroups((prev) => ({
       ...prev,
       [title]: !prev[title],
     }));
-  };
+  }, []);
 
   // ─── ALT BÖLÜM 17.3: GRAFİK HÜZME DOLUM ANİMASYONU VE KANVAS EFEKTLERİ (HX BEAM REVEAL) ───
   // Web versiyonundaki _hxBeamRevealPlugin & _playHxBeamReveal animasyonunun birebir React Native SVG uyarlaması
@@ -1568,19 +1523,12 @@ export default function ProgressScreen() {
   // 1. Sayfaya odaklanıldığında (Focus / Giriş) mobilde ve webde grafiğe hüzme animasyonunu uygula
   useFocusEffect(
     useCallback(() => {
-      if (activeTab === 'progress') {
+      if (activeTabRef.current === 'progress') {
         lastLayoutKeyRef.current = '';
         triggerChartAnimation();
       }
-    }, [activeTab, triggerChartAnimation])
+    }, [triggerChartAnimation])
   );
-
-  // 2. Sekme değiştiğinde ('progress' sekmesine geçildiğinde) hüzme animasyonunu uygula
-  useEffect(() => {
-    if (activeTab === 'progress') {
-      triggerChartAnimation();
-    }
-  }, [activeTab, triggerChartAnimation]);
 
   // ─── Backend API Hook Entegrasyonu (Egzersiz Havuzu, PR'lar, Workouts) ───
   const {
@@ -1616,10 +1564,8 @@ export default function ProgressScreen() {
 
   // 3. Egzersiz, metrik veya dönem değiştiğinde hüzme animasyonunu uygula
   useEffect(() => {
-    if (activeTab === 'progress') {
-      triggerChartAnimation();
-    }
-  }, [selectedExercise, metric, period, activeTab, triggerChartAnimation]);
+    triggerChartAnimation();
+  }, [selectedExercise, metric, period, triggerChartAnimation]);
 
   // 10 Saniyelik Yükleme Gecikmesi & Zaman Aşımı (Timeout) Kontrolü
   const [loadTimedOut, setLoadTimedOut] = useState(false);
@@ -1654,11 +1600,11 @@ export default function ProgressScreen() {
   // 4. Veri tabanından veri yüklenmesi tamamlandığında grafiği süzdür
   const prevLoadingRef = useRef(isChartLoading);
   useEffect(() => {
-    if (prevLoadingRef.current && !isChartLoading && activeTab === 'progress') {
+    if (prevLoadingRef.current && !isChartLoading) {
       triggerChartAnimation();
     }
     prevLoadingRef.current = isChartLoading;
-  }, [isChartLoading, activeTab, triggerChartAnimation]);
+  }, [isChartLoading, triggerChartAnimation]);
 
   // Tüm İlerlemeler Listesi (Sadece veritabanındaki gerçek veriler)
   const allImprovements = useMemo<ImprovementCardData[]>(() => {
@@ -1685,10 +1631,10 @@ export default function ProgressScreen() {
     return pairs;
   }, [allImprovements]);
 
-  // Kişisel Rekorlar Grupları (Gerçek DB'deki rekorları kategoriye böl)
+  // Kişisel Rekorlar Grupları (Web tarzı kas grubu & alt kas sırasıyla)
   const prGroups = useMemo<PrGroupData[]>(() => {
     if (personalRecords && personalRecords.length > 0) {
-      return groupPersonalRecords(personalRecords);
+      return buildPersonalRecordGroups(personalRecords);
     }
     return [];
   }, [personalRecords]);
@@ -1861,10 +1807,10 @@ export default function ProgressScreen() {
 
   // 4. Grafik verisi (noktalar) backend'den yüklendiğinde veya değiştiğinde hüzme animasyonunu başlat
   useEffect(() => {
-    if (activeTab === 'progress' && displayChartPoints.length > 0) {
+    if (displayChartPoints.length > 0) {
       triggerChartAnimation();
     }
-  }, [displayChartPoints.length, selectedExercise, period, metric, activeTab, triggerChartAnimation]);
+  }, [displayChartPoints.length, selectedExercise, period, metric, triggerChartAnimation]);
 
   // Mobilde grafik ekrana yerleştiği anda (Layout bittiğinde) kesin tetikleme kontrolü
   const handleChartLayout = useCallback(() => {
@@ -1881,7 +1827,7 @@ export default function ProgressScreen() {
   const plotBottom = chartHeight - 26;
   const plotHeight = plotBottom - plotTop;
 
-  const leftColWidth = 32;
+  const leftColWidth = 38;
   const rightColWidth = metric === 'weight-reps' ? 22 : 0;
   const cardPadding = 24;
   const availablePlotWidth = Math.max(200, contentWidth - cardPadding - leftColWidth - rightColWidth);
@@ -1929,25 +1875,16 @@ export default function ProgressScreen() {
 
     const n = displayChartPoints.length;
     const weights = displayChartPoints.map((p) => p.maxWeight);
-    const minWeight = Math.min(...weights);
-    const maxWeight = Math.max(...weights);
 
-    // Y Ağırlık Ölçeği (Örn: 40 - 50 kg)
-    const yWeightMin = Math.max(0, minWeight <= 5 ? 0 : Math.floor(minWeight / 5) * 5);
-    const yWeightMax =
-      Math.ceil(maxWeight / 5) * 5 === yWeightMin
-        ? yWeightMin + 10
-        : Math.ceil(maxWeight / 5) * 5;
-
-    const tickCount = 5;
-    const ticks: { val: number; y: number }[] = [];
-    for (let i = 0; i < tickCount; i++) {
-      const val = yWeightMax - (i * (yWeightMax - yWeightMin)) / (tickCount - 1);
-      const y = plotTop + (i * plotHeight) / (tickCount - 1);
-      ticks.push({ val: Math.round(val), y });
-    }
+    // Sol Y Ağırlık Eksenini Kullanıcının Kaldırdığı Kilolar + Yuvarlak Ara Değerlerle Oluştur
+    const {
+      minWeight: yWeightMin,
+      maxWeight: yWeightMax,
+      ticks,
+    } = buildWeightAxisTicks(weights, plotTop, plotHeight);
 
     // Y Tekrar Ölçeği (Sağ Sütun)
+    const tickCount = 5;
     const repsArr = displayChartPoints.map((p) => p.repsAtMaxWeight);
     const minReps = Math.max(1, Math.min(...repsArr));
     const maxReps = Math.max(minReps + 1, Math.max(...repsArr));
@@ -1961,8 +1898,7 @@ export default function ProgressScreen() {
     // Ağırlık Noktaları
     const wPoints = displayChartPoints.map((item, idx) => {
       const x = n === 1 ? plotLeft + plotWidth / 2 : plotLeft + (idx / (n - 1)) * plotWidth;
-      const ratio = (item.maxWeight - yWeightMin) / (yWeightMax - yWeightMin || 1);
-      const y = plotBottom - Math.max(0, Math.min(1, ratio)) * plotHeight;
+      const y = weightToChartY(item.maxWeight, yWeightMin, yWeightMax, plotTop, plotHeight);
       return {
         x,
         y,
@@ -2049,7 +1985,6 @@ export default function ProgressScreen() {
 
   const handleGraphLinkClick = useCallback(
     (exerciseName: string) => {
-      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
       const cleanName = exerciseName
         .replace(/\s*\((?:vücut ağırlığı|vucut agirligi|ağırlıklı|agirlikli|bodyweight|weighted)\)/gi, '')
         .trim();
@@ -2058,27 +1993,20 @@ export default function ProgressScreen() {
       );
       setUserSelectedExercise({ id: matched?.id, name: cleanName });
       setShowAllModal(false);
-      setActiveTab('progress');
-      triggerChartAnimation();
+      if (activeTabRef.current === 'progress') {
+        triggerChartAnimation();
+      } else {
+        switchMainTab('progress');
+      }
+      progressScrollRef.current?.scrollTo({ y: 0, animated: true });
     },
-    [selectableExercises, triggerChartAnimation]
+    [selectableExercises, triggerChartAnimation, switchMainTab]
   );
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-      <ScrollView
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
-        nestedScrollEnabled={true}
-        keyboardShouldPersistTaps="handled"
-      >
-        {/* Liste açıkken sayfa üzerinde dışarı dokunulduğunda listeyi kapatan tam sayfa katman */}
-        {exerciseDropdownMounted && (
-          <Pressable
-            style={[StyleSheet.absoluteFill, { zIndex: 120 }]}
-            onPress={() => closeExerciseDropdown()}
-          />
-        )}
+      {/* Sabit Üst Başlık ve Sekmeler (Her İki Sayfa Arası 120 FPS Kaydırma İçin) */}
+      <View style={styles.topChrome}>
         {/* ─── 1. Üst Başlık (Header - Ayarlar İkonu Olmadan) ─── */}
         <View style={styles.header}>
           <View>
@@ -2087,54 +2015,97 @@ export default function ProgressScreen() {
           </View>
         </View>
 
-        {/* ─── 2. Ana Sekmeler (Neon Mor Çerçeveli Butonlar) ─── */}
-        <View style={styles.mainTabs}>
+        {/* ─── 2. Ana Sekmeler (120Hz Kayar Neon Vurgu Kapsülü) ─── */}
+        <View
+          style={styles.mainTabs}
+          onLayout={(e) => {
+            const w = e.nativeEvent.layout.width;
+            if (w > 0 && Math.abs(w - mainTabsWidth) > 1) {
+              setMainTabsWidth(w);
+            }
+          }}
+        >
+          <Reanimated.View
+            pointerEvents="none"
+            style={[
+              styles.mainTabIndicator,
+              { width: singleMainTabWidth },
+              mainTabIndicatorAnimStyle,
+            ]}
+          />
+
           <Pressable
-            onPress={() => {
-              LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-              setActiveTab('progress');
-            }}
+            onPress={() => switchMainTab('progress')}
             style={({ pressed }) => [
               styles.mainTab,
-              activeTab === 'progress' && styles.activeMainTab,
               pressed && { opacity: 0.8, transform: [{ scale: 0.98 }] },
             ]}
           >
-            <Text
+            <Reanimated.Text
               style={[
                 styles.mainTabText,
                 activeTab === 'progress' && styles.activeMainTabText,
+                progressTabTextAnimStyle,
               ]}
               numberOfLines={1}
             >
               Grafik & İlerleme
-            </Text>
+            </Reanimated.Text>
           </Pressable>
           <Pressable
-            onPress={() => {
-              LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-              setActiveTab('records');
-            }}
+            onPress={() => switchMainTab('records')}
             style={({ pressed }) => [
               styles.mainTab,
-              activeTab === 'records' && styles.activeMainTab,
               pressed && { opacity: 0.8, transform: [{ scale: 0.98 }] },
             ]}
           >
-            <Text
+            <Reanimated.Text
               style={[
                 styles.mainTabText,
                 activeTab === 'records' && styles.activeMainTabText,
+                recordsTabTextAnimStyle,
               ]}
               numberOfLines={1}
             >
               Kişisel Rekorlar
-            </Text>
+            </Reanimated.Text>
           </Pressable>
         </View>
+      </View>
 
-        {activeTab === 'progress' ? (
-          <>
+      {/* ─── 120 FPS Yatay Scroll Görünümlü Sayfa Sahnesi (İki Sayfa Önceden Hazır) ─── */}
+      <View
+        style={styles.pagerViewport}
+        onLayout={(e) => {
+          const w = e.nativeEvent.layout.width;
+          if (w > 0 && Math.abs(w - stageWidth) > 1) {
+            setStageWidth(w);
+          }
+        }}
+      >
+        <Reanimated.View
+          style={[
+            styles.pagerTrack,
+            { width: pagerWidth * 2 },
+            pagerTrackAnimStyle,
+          ]}
+        >
+          {/* Sayfa 0: Grafik & İlerleme */}
+          <ScrollView
+            ref={progressScrollRef}
+            style={{ width: pagerWidth, flexGrow: 0, flexShrink: 0, height: '100%' }}
+            contentContainerStyle={styles.pagerPageContent}
+            showsVerticalScrollIndicator={false}
+            nestedScrollEnabled={true}
+            keyboardShouldPersistTaps="handled"
+          >
+            {/* Liste açıkken sayfa üzerinde dışarı dokunulduğunda listeyi kapatan tam sayfa katman */}
+            {exerciseDropdownMounted && (
+              <Pressable
+                style={[StyleSheet.absoluteFill, { zIndex: 120 }]}
+                onPress={() => closeExerciseDropdown()}
+              />
+            )}
             {/* ─── 3. En İyi İlerlemeler Bölümü (Görseldeki Birebir Yeni Tasarım) ─── */}
             <View style={styles.impSectionHeader}>
               <View style={styles.impSectionHeaderLeft}>
@@ -2523,8 +2494,8 @@ export default function ProgressScreen() {
                           key={`ytick-left-${idx}`}
                           style={[styles.fixedTickLeftWrapper, { top: tick.y - 7 }]}
                         >
-                          <Text style={styles.fixedTickLeftText}>
-                            {tick.val} kg
+                          <Text numberOfLines={1} style={styles.fixedTickLeftText}>
+                            {tick.label} kg
                           </Text>
                         </View>
                       ))}
@@ -3047,9 +3018,18 @@ export default function ProgressScreen() {
                 </View>
               )}
             </View>
-          </>
-        ) : (
-          /* ─── 5. Kişisel Rekorlar (PR) Bölümü (Web Platformu Tarzında Tablo) ─── */
+          </ScrollView>
+
+          {/* Sayfa 1: Kişisel Rekorlar (Önceden Hazır, Bağımsız Dikey Scroll) */}
+          <ScrollView
+            ref={recordsScrollRef}
+            style={{ width: pagerWidth, flexGrow: 0, flexShrink: 0, height: '100%' }}
+            contentContainerStyle={styles.pagerPageContent}
+            showsVerticalScrollIndicator={false}
+            nestedScrollEnabled={true}
+            keyboardShouldPersistTaps="handled"
+          >
+          {/* ─── 5. Kişisel Rekorlar (PR) Bölümü (Web Platformu Tarzında Tablo) ─── */}
           <View style={{ marginTop: 8 }}>
             <View style={styles.sectionHeader}>
               <View>
@@ -3066,88 +3046,114 @@ export default function ProgressScreen() {
             </View>
 
             {prGroups.length > 0 ? (
-              <>
-                {/* Tablo Sütun Başlıkları */}
+              <View style={styles.prTableContainer}>
+                {/* Minimalist Sütun Başlıkları */}
                 <View style={styles.tableHeaderRow}>
-                  <Text style={[styles.tableColHeader, { flex: 1 }]}>HAREKET & TARİH</Text>
-                  <Text style={[styles.tableColHeader, { width: 72, textAlign: 'right' }]}>AĞIRLIK</Text>
-                  <Text style={[styles.tableColHeader, { width: 64, textAlign: 'right' }]}>TEKRAR</Text>
+                  <Text style={[styles.tableColHeader, { flex: 1 }]}>HAREKET</Text>
+                  <Text style={[styles.tableColHeader, { width: 90, textAlign: 'right' }]}>AĞIRLIK</Text>
+                  <Text style={[styles.tableColHeader, { width: 70, textAlign: 'right' }]}>TEKRAR</Text>
                 </View>
 
-                {/* Gruplandırılmış Tablo (Başlıklara Basıldığında Kendi Satırlarını Kapatır) */}
-                {prGroups.map((group) => {
+                {/* Tek Birleşik Göz Yormayan Tablo */}
+                {prGroups.map((group, groupIndex) => {
                   const isCollapsed = Boolean(collapsedPrGroups[group.title]);
+                  const isLastGroup = groupIndex === prGroups.length - 1;
                   return (
-                    <View key={group.title} style={styles.prGroupWrapper}>
-                      {/* Web Tarzı Neon / Renkli Bölüm Başlığı (Açıp/Kapatılabilir) */}
+                    <View key={group.title}>
+                      {/* Sakin Kategori Ayırıcı Şerit (120Hz Reanimated Akordiyon Tetikleyici) */}
                       <Pressable
-                        style={[
-                          styles.prGroupBanner,
-                          {
-                            backgroundColor: group.badgeBg,
-                            borderLeftColor: group.borderColor,
-                          },
+                        style={({ pressed }) => [
+                          styles.prGroupDividerRow,
+                          pressed && styles.prGroupDividerRowPressed,
+                          isLastGroup && isCollapsed && { borderBottomWidth: 0 },
                         ]}
                         onPress={() => togglePrGroup(group.title)}
                       >
-                        <Text
-                          numberOfLines={1}
-                          style={[styles.prGroupBannerText, { color: group.textColor, flex: 1 }]}
-                        >
-                          {group.title}
-                        </Text>
-                        <Text style={[styles.prGroupChevron, { color: group.textColor }]}>
-                          {isCollapsed ? '⌄' : '⌃'}
-                        </Text>
+                        <View style={styles.prGroupDividerLeft}>
+                          <View style={[styles.prGroupDot, { backgroundColor: group.dotColor }]} />
+                          <Text numberOfLines={1} style={styles.prGroupDividerText}>
+                            {group.title}
+                          </Text>
+                        </View>
+                        <View style={styles.prGroupChevron}>
+                          <SmoothAccordionChevron isOpen={!isCollapsed}>
+                            <ChevronDownIcon size={13} color="#64748B" />
+                          </SmoothAccordionChevron>
+                        </View>
                       </Pressable>
 
-                      {/* Tablo Satırları (Kapatıldığında Gizlenir) */}
-                      {!isCollapsed && (
-                        <View style={styles.prTableContainer}>
-                          {group.items.map((record, index) => (
+                      {/* Rekor Satırları (Geçmiş Sayfası ile Aynı 120Hz Akordiyon Animasyonu) */}
+                      <SmoothAccordion isOpen={!isCollapsed} naturalHeightWhenSettled>
+                        {group.items.map((record, itemIndex) => {
+                          const isLastRow = isLastGroup && itemIndex === group.items.length - 1;
+                          return (
                             <Pressable
-                              key={record.name}
+                              key={`${group.title}-${record.name}-${itemIndex}`}
                               style={[
                                 styles.prTableRow,
-                                index === group.items.length - 1 && { borderBottomWidth: 0 },
+                                itemIndex % 2 === 1 && styles.prTableRowAlt,
+                                isLastRow && { borderBottomWidth: 0 },
                               ]}
                               onPress={() => handleGraphLinkClick(record.name)}
                             >
-                              {/* Hareket Adı (Gerekirse Kısaltılmış) & Altında Oluşturulma Tarihi */}
-                              <View style={{ flex: 1, paddingRight: 8 }}>
-                                <Text numberOfLines={1} style={styles.prExerciseName}>
-                                  {abbreviateExerciseName(record.name)}
+                              {/* Tam Hareket Adı & Altında Hedef Kas · Tarih (Tarih asla kesilmez) */}
+                              <View style={{ flex: 1 }}>
+                                <Text numberOfLines={2} style={styles.prExerciseName}>
+                                  {record.name}
                                 </Text>
-                                <Text style={styles.prDateAndMuscleText}>
-                                  {record.date} · {record.muscle}
-                                </Text>
+                                <View style={styles.prSubtitleRow}>
+                                  <Text
+                                    numberOfLines={1}
+                                    style={[styles.prDateAndMuscleText, styles.prSubtitleMuscle]}
+                                  >
+                                    {record.muscle}
+                                  </Text>
+                                  {Boolean(record.date) && (
+                                    <Text
+                                      numberOfLines={1}
+                                      style={[styles.prDateAndMuscleText, styles.prSubtitleDate]}
+                                    >
+                                      {` · ${record.date}`}
+                                    </Text>
+                                  )}
+                                </View>
                               </View>
 
                               {/* Ağırlık Sütunu */}
                               <View style={styles.prWeightCol}>
-                                <Text style={styles.prWeightValue}>{record.weight}</Text>
+                                <Text
+                                  numberOfLines={1}
+                                  adjustsFontSizeToFit
+                                  minimumFontScale={0.85}
+                                  style={styles.prWeightValue}
+                                >
+                                  {record.weight}
+                                </Text>
                               </View>
 
                               {/* Tekrar Sütunu */}
                               <View style={styles.prRepsCol}>
-                                <Text style={styles.prRepsValue}>{record.reps}</Text>
+                                <Text numberOfLines={1} style={styles.prRepsValue}>
+                                  {record.reps}
+                                </Text>
                               </View>
                             </Pressable>
-                          ))}
-                        </View>
-                      )}
+                          );
+                        })}
+                      </SmoothAccordion>
                     </View>
                   );
                 })}
-              </>
+              </View>
             ) : !loadTimedOut ? (
               <PersonalRecordsShimmer />
             ) : (
               <ConnectionErrorNotice onRetry={handleGlobalRetry} />
             )}
           </View>
-        )}
-      </ScrollView>
+          </ScrollView>
+        </Reanimated.View>
+      </View>
 
       {/* ─── 6. TÜM İLERLEMELER MODAL PANELİ (Sürükle-Bırak & Yüksek Akışlı) ─── */}
       <AllImprovementsBottomSheetModal
@@ -3251,10 +3257,22 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: C.bg,
   },
-  content: {
+  topChrome: {
     paddingHorizontal: 16,
     paddingTop: 10,
-    paddingBottom: 20,
+  },
+  pagerViewport: {
+    flex: 1,
+    overflow: 'hidden',
+  },
+  pagerTrack: {
+    flex: 1,
+    flexDirection: 'row',
+  },
+  pagerPageContent: {
+    paddingHorizontal: 16,
+    paddingTop: 4,
+    paddingBottom: 24,
   },
 
   /* ─── Header (Ayarlar İkonu Olmadan) ─── */
@@ -3276,11 +3294,12 @@ const styles = StyleSheet.create({
     marginTop: 3,
   },
 
-  /* ─── Ana Sekmeler (Neon Mor Çerçeveli Butonlar) ─── */
+  /* ─── Ana Sekmeler (Kayar Neon Vurgu Kapsülü + Mor Çerçeve) ─── */
   mainTabs: {
+    position: 'relative',
     flexDirection: 'row',
     gap: 10,
-    marginBottom: 18,
+    marginBottom: 14,
   },
   mainTab: {
     flex: 1,
@@ -3290,10 +3309,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: 12,
     borderWidth: 1.5,
-    borderColor: 'rgba(168, 85, 247, 0.40)',
-    backgroundColor: 'rgba(168, 85, 247, 0.06)',
+    borderColor: 'rgba(168, 85, 247, 0.34)',
+    backgroundColor: 'rgba(168, 85, 247, 0.05)',
   },
-  activeMainTab: {
+  mainTabIndicator: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: 12,
     borderColor: '#C084FC',
     borderWidth: 1.8,
     backgroundColor: 'rgba(168, 85, 247, 0.22)',
@@ -4037,7 +4061,7 @@ const styles = StyleSheet.create({
     height: 180,
   },
   fixedYAxisLeft: {
-    width: 32,
+    width: 38,
     height: 180,
     position: 'relative',
     justifyContent: 'flex-start',
@@ -4326,88 +4350,121 @@ const styles = StyleSheet.create({
     color: '#34D399',
   },
 
-  /* ─── Kişisel Rekorlar Sekmesi (Web Platformu Tarzında Tablo) ─── */
+  /* ─── Kişisel Rekorlar Tablosu (Minimalist Göz Yormayan Tek Tablo) ─── */
+  prTableContainer: {
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.14)',
+    backgroundColor: '#0D1220',
+    overflow: 'hidden',
+  },
   tableHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    marginBottom: 4,
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    backgroundColor: '#11182A',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(148, 163, 184, 0.12)',
   },
   tableColHeader: {
-    color: C.muted,
-    fontSize: 9.5,
+    color: '#7C8BA1',
+    fontSize: 10,
     fontWeight: '800',
-    letterSpacing: 0.5,
+    letterSpacing: 0.7,
   },
-  prGroupWrapper: {
-    marginBottom: 12,
-  },
-  prGroupBanner: {
+  prGroupDividerRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     paddingVertical: 8,
-    borderLeftWidth: 4,
-    borderRadius: 6,
-    marginBottom: 4,
+    backgroundColor: '#101728',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(148, 163, 184, 0.08)',
   },
-  prGroupBannerText: {
+  prGroupDividerRowPressed: {
+    backgroundColor: '#141D33',
+  },
+  prGroupDividerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    gap: 8,
+  },
+  prGroupDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  prGroupDividerText: {
+    color: '#94A3B8',
     fontSize: 10.5,
     fontWeight: '800',
-    letterSpacing: 0.6,
+    letterSpacing: 0.8,
   },
   prGroupChevron: {
-    fontSize: 14,
-    fontWeight: '800',
-    marginLeft: 6,
-  },
-  prTableContainer: {
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    backgroundColor: C.surface,
-    overflow: 'hidden',
+    marginLeft: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   prTableRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    backgroundColor: '#0D1220',
     borderBottomWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.05)',
+    borderBottomColor: 'rgba(148, 163, 184, 0.07)',
+  },
+  prTableRowAlt: {
+    backgroundColor: '#101626',
   },
   prExerciseName: {
-    color: C.text,
-    fontSize: 12.5,
+    color: '#F1F5F9',
+    fontSize: 13,
     fontWeight: '700',
+    lineHeight: 17,
+  },
+  prSubtitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 3,
   },
   prDateAndMuscleText: {
-    color: C.muted,
-    fontSize: 9.5,
-    marginTop: 2,
+    color: '#7C8BA1',
+    fontSize: 11,
     fontWeight: '500',
   },
+  prSubtitleMuscle: {
+    flexShrink: 1,
+  },
+  prSubtitleDate: {
+    flexShrink: 0,
+  },
   prWeightCol: {
-    width: 72,
+    width: 90,
     alignItems: 'flex-end',
     justifyContent: 'center',
   },
   prWeightValue: {
-    color: C.mint,
-    fontSize: 12.5,
-    fontWeight: '800',
+    color: '#34D399',
+    fontSize: 13,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   prRepsCol: {
-    width: 64,
+    width: 70,
     alignItems: 'flex-end',
     justifyContent: 'center',
   },
   prRepsValue: {
-    color: C.cyan,
-    fontSize: 12,
-    fontWeight: '700',
+    color: '#7DD3FC',
+    fontSize: 12.5,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
 
   /* ─── Modal / Panel (Hafif Bulanık Arka Plan, Alt Tabaka Görünür, Yeni Sayfa Hissi Yok) ─── */

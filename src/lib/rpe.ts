@@ -17,6 +17,33 @@ export function formatTrDate(value: unknown): string {
   return raw || '—';
 }
 
+/**
+ * Saat dilimi içeren ISO/SQLite zaman damgasını cihazın yerel takvim tarihine çevirir ("29.11.2026").
+ * Salt tarih ("YYYY-MM-DD") verilirse gün kaydırmadan doğrudan `formatTrDate` sonucunu döner.
+ */
+export function formatLocalTimestampTrDate(value: unknown): string {
+  const str = String(value ?? '').trim();
+  if (!str) return '—';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    return formatTrDate(str);
+  }
+
+  let parseable = str;
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?$/.test(str)) {
+    parseable = `${str.replace(' ', 'T')}Z`;
+  }
+
+  const parsed = new Date(parseable);
+  if (Number.isNaN(parsed.getTime())) {
+    return formatTrDate(str);
+  }
+
+  const day = String(parsed.getDate()).padStart(2, '0');
+  const month = String(parsed.getMonth() + 1).padStart(2, '0');
+  const year = parsed.getFullYear();
+  return `${day}.${month}.${year}`;
+}
+
 // ─── RIR → RPE dönüşümü ─────────────────────────────────────────────────────
 
 /**

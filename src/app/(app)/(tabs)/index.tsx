@@ -27,6 +27,10 @@ import Svg, {
 import { useAuth } from '@/auth/auth-provider';
 import { useUser } from '@/hooks/use-user';
 import { useWorkouts } from '@/hooks/use-workouts';
+import {
+  DEFAULT_WEEKLY_SCHEDULE,
+  parseCustomProgramWeeks,
+} from '@/lib/custom-program';
 
 // ─── Minimalist Vektörel İkonlar ───
 function BellIcon({ size = 18, color = '#A98BFF' }: { size?: number; color?: string }) {
@@ -294,17 +298,6 @@ const SESSION_DEFAULT_FOCUS: Record<string, string> = {
   rest: 'Toparlanma ve Dinlenme',
   other: 'Genel Kuvvet & Hipertrofi',
 };
-
-// Standart Web / Uzman Önerisi Split (Özel programı olmayan veya yeni kayıt olan kullanıcılar için)
-const DEFAULT_WEEKLY_SCHEDULE = [
-  { day: 'Pazartesi', type: 'Push Day', focus: 'Göğüs, Omuz, Triceps', isRest: false },
-  { day: 'Salı', type: 'Pull Day', focus: 'Latissimus, Üst Sırt, Biceps', isRest: false },
-  { day: 'Çarşamba', type: 'Dinlenme Günü', focus: 'Dinlenme & Toparlanma', isRest: true },
-  { day: 'Perşembe', type: 'Push Day', focus: 'Göğüs, Omuz, Triceps', isRest: false },
-  { day: 'Cuma', type: 'Legs Day', focus: 'Quadriceps, Hamstring, Gluteus, Calf', isRest: false },
-  { day: 'Cumartesi', type: 'Legs Day', focus: 'Quadriceps, Hamstring, Gluteus, Calf', isRest: false },
-  { day: 'Pazar', type: 'Pull Day', focus: 'Latissimus, Üst Sırt, Biceps', isRest: false },
-];
 
 type HeroExerciseItem = {
   index: number;
@@ -772,20 +765,23 @@ export default function DashboardScreen() {
 
   // Haftalık Program Pager Ref & Aktif İndeks (0: 4 Hafta Önce, ..., 4: Bu Hafta)
   const weekScrollRef = useRef<any>(null);
-  const weekScrollX = useRef(new Animated.Value(4 * initialBoardInnerWidth)).current;
+  const [weekScrollX] = useState(() => new Animated.Value(4 * initialBoardInnerWidth));
   const isProgrammaticWeekScrollRef = useRef<boolean>(false);
   const [activeWeekIndex, setActiveWeekIndex] = useState<number>(4);
 
   // Aylık Takip Pager Ref & Aktif İndeks (0: 11 Ay Önce, ..., 11: Bu Ay)
   const monthScrollRef = useRef<any>(null);
-  const monthScrollX = useRef(new Animated.Value(11 * initialBoardInnerWidth)).current;
+  const [monthScrollX] = useState(() => new Animated.Value(11 * initialBoardInnerWidth));
   const isProgrammaticMonthScrollRef = useRef<boolean>(false);
   const [activeMonthIndex, setActiveMonthIndex] = useState<number>(11);
   // Gün kartı daima seçili kalır (varsayılan: bugün)
   const [selectedMonthIso, setSelectedMonthIso] = useState<string>(todayIso);
   const [displayedDetailIso, setDisplayedDetailIso] = useState<string>(todayIso);
   const displayedDetailIsoRef = useRef<string>(displayedDetailIso);
-  displayedDetailIsoRef.current = displayedDetailIso;
+
+  useEffect(() => {
+    displayedDetailIsoRef.current = displayedDetailIso;
+  }, [displayedDetailIso]);
 
   // Seçili gün detay kartı içeriği için yavaş, yumuşak (soft cross-dissolve) geçiş animasyonu
   const [monthDetailFadeAnim] = useState(() => new Animated.Value(1));
@@ -845,10 +841,22 @@ export default function DashboardScreen() {
     setSelectedMonthIso((prev) => (prev === cellIso ? prev : cellIso));
   }, []);
 
+  const activeWeekIndexRef = useRef(activeWeekIndex);
+  const activeMonthIndexRef = useRef(activeMonthIndex);
+
+  useEffect(() => {
+    activeWeekIndexRef.current = activeWeekIndex;
+  }, [activeWeekIndex]);
+
+  useEffect(() => {
+    activeMonthIndexRef.current = activeMonthIndex;
+  }, [activeMonthIndex]);
+
   const handlePrevWeek = () => {
     if (activeWeekIndex > 0) {
       const target = activeWeekIndex - 1;
       isProgrammaticWeekScrollRef.current = true;
+      activeWeekIndexRef.current = target;
       setActiveWeekIndex(target);
       weekScrollRef.current?.scrollTo({ x: target * containerWidth, animated: true });
     }
@@ -858,15 +866,11 @@ export default function DashboardScreen() {
     if (activeWeekIndex < 4) {
       const target = activeWeekIndex + 1;
       isProgrammaticWeekScrollRef.current = true;
+      activeWeekIndexRef.current = target;
       setActiveWeekIndex(target);
       weekScrollRef.current?.scrollTo({ x: target * containerWidth, animated: true });
     }
   };
-
-  const activeWeekIndexRef = useRef(activeWeekIndex);
-  activeWeekIndexRef.current = activeWeekIndex;
-  const activeMonthIndexRef = useRef(activeMonthIndex);
-  activeMonthIndexRef.current = activeMonthIndex;
 
   // İlk çizim ve genişlik değişimlerinde hafta pager'ını hizala (sekme değişiminde sıfırlama yok)
   useEffect(() => {
@@ -875,6 +879,21 @@ export default function DashboardScreen() {
       weekScrollRef.current?.scrollTo({ x: targetX, animated: false });
       weekScrollX.setValue(targetX);
     });
+  }, [containerWidth, weekScrollX]);
+
+  // Haftalık yatay kaydırmada aktif hafta başlığını canlı güncelle
+  useEffect(() => {
+    const listenerId = weekScrollX.addListener(({ value }) => {
+      if (isProgrammaticWeekScrollRef.current || containerWidth <= 0) return;
+      const idx = Math.max(0, Math.min(4, Math.round(value / containerWidth)));
+      if (idx !== activeWeekIndexRef.current) {
+        activeWeekIndexRef.current = idx;
+        setActiveWeekIndex(idx);
+      }
+    });
+    return () => {
+      weekScrollX.removeListener(listenerId);
+    };
   }, [containerWidth, weekScrollX]);
 
   // İlk çizim ve genişlik değişimlerinde aylık pager'ı hizala (sekme değişiminde sıfırlama yok)
@@ -898,28 +917,11 @@ export default function DashboardScreen() {
   // ─── KULLANICININ ÖZEL PROGRAMI VEYA STANDART UZMAN SPLİTİ ───
   const userCustomSplit = user?.custom_split;
   const { baseProgram, hasCustomProgram, programBadgeText } = useMemo(() => {
-    let rawDays: any[] = [];
-    let customFound = false;
-
-    if (userCustomSplit) {
-      try {
-        const parsed = JSON.parse(userCustomSplit);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          rawDays = Array.isArray(parsed[0]) ? parsed[0] : parsed;
-          if (rawDays.length >= 7) {
-            customFound = true;
-          }
-        }
-      } catch (e) {
-        console.warn('custom_split parse hatası:', e);
-      }
-    }
-
-    const program = customFound ? rawDays.slice(0, 7) : DEFAULT_WEEKLY_SCHEDULE;
+    const parsed = parseCustomProgramWeeks(userCustomSplit);
     return {
-      baseProgram: program,
-      hasCustomProgram: customFound,
-      programBadgeText: customFound ? 'Özel Programım' : 'Uzman Önerisi',
+      baseProgram: parsed.firstWeekDashboardDays,
+      hasCustomProgram: parsed.hasCustomProgram,
+      programBadgeText: parsed.hasCustomProgram ? 'Özel Programım' : 'Uzman Önerisi',
     };
   }, [userCustomSplit]);
 
@@ -1326,6 +1328,7 @@ export default function DashboardScreen() {
 
   const syncMonthIndexAndSelection = React.useCallback(
     (targetIdx: number) => {
+      activeMonthIndexRef.current = targetIdx;
       setActiveMonthIndex(targetIdx);
       const targetMonthIso = allMonthsData[targetIdx]?.monthIso;
       if (!targetMonthIso) return;
@@ -1338,6 +1341,21 @@ export default function DashboardScreen() {
     },
     [allMonthsData, todayIso]
   );
+
+  // Aylık yatay kaydırmada aktif ay başlığını ve gün seçimini canlı güncelle
+  useEffect(() => {
+    const maxIndex = Math.max(0, allMonthsData.length - 1);
+    const listenerId = monthScrollX.addListener(({ value }) => {
+      if (isProgrammaticMonthScrollRef.current || monthGridWidth <= 0) return;
+      const idx = Math.max(0, Math.min(maxIndex, Math.round(value / monthGridWidth)));
+      if (idx !== activeMonthIndexRef.current) {
+        syncMonthIndexAndSelection(idx);
+      }
+    });
+    return () => {
+      monthScrollX.removeListener(listenerId);
+    };
+  }, [allMonthsData.length, monthGridWidth, monthScrollX, syncMonthIndexAndSelection]);
 
   const handlePrevMonth = () => {
     if (activeMonthIndex > 0) {
@@ -1679,8 +1697,11 @@ export default function DashboardScreen() {
           <View style={styles.sectionTitleRow}>
             <Text style={styles.sectionTitle}>Antrenman Programım</Text>
             <TouchableOpacity
-              style={styles.programSourceTag}
-              activeOpacity={0.7}
+              style={styles.programSourceButton}
+              activeOpacity={0.65}
+              hitSlop={{ top: 10, bottom: 10, left: 8, right: 12 }}
+              accessibilityRole="button"
+              accessibilityLabel={`${programBadgeText}, mevcut programı görüntüle ve düzenle`}
               onPress={() => router.push('/(app)/program/custom')}
             >
               <Text style={styles.programSourceText}>{programBadgeText}</Text>
@@ -1856,23 +1877,14 @@ export default function DashboardScreen() {
                     }}
                     onScroll={Animated.event(
                       [{ nativeEvent: { contentOffset: { x: weekScrollX } } }],
-                      {
-                        useNativeDriver: Platform.OS !== 'web',
-                        listener: (e: any) => {
-                          if (isProgrammaticWeekScrollRef.current) return;
-                          const x = e.nativeEvent.contentOffset.x;
-                          const idx = Math.max(0, Math.min(4, Math.round(x / containerWidth)));
-                          if (idx !== activeWeekIndexRef.current) {
-                            setActiveWeekIndex(idx);
-                          }
-                        },
-                      }
+                      { useNativeDriver: Platform.OS !== 'web' }
                     )}
                     onMomentumScrollEnd={(e) => {
                       isProgrammaticWeekScrollRef.current = false;
                       const x = e.nativeEvent.contentOffset.x;
                       const idx = Math.max(0, Math.min(4, Math.round(x / containerWidth)));
                       if (idx !== activeWeekIndexRef.current) {
+                        activeWeekIndexRef.current = idx;
                         setActiveWeekIndex(idx);
                       }
                     }}
@@ -1989,17 +2001,7 @@ export default function DashboardScreen() {
                     }}
                     onScroll={Animated.event(
                       [{ nativeEvent: { contentOffset: { x: monthScrollX } } }],
-                      {
-                        useNativeDriver: Platform.OS !== 'web',
-                        listener: (e: any) => {
-                          if (isProgrammaticMonthScrollRef.current) return;
-                          const x = e.nativeEvent.contentOffset.x;
-                          const idx = Math.max(0, Math.min(allMonthsData.length - 1, Math.round(x / monthGridWidth)));
-                          if (idx !== activeMonthIndexRef.current) {
-                            syncMonthIndexAndSelection(idx);
-                          }
-                        },
-                      }
+                      { useNativeDriver: Platform.OS !== 'web' }
                     )}
                     onMomentumScrollEnd={(e) => {
                       isProgrammaticMonthScrollRef.current = false;
@@ -2469,25 +2471,24 @@ const styles = StyleSheet.create({
   sectionTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
   },
   sectionTitle: {
     fontSize: 15,
     fontWeight: '800',
     color: '#FFFFFF',
   },
-  programSourceTag: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
-    backgroundColor: 'rgba(169, 139, 255, 0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(169, 139, 255, 0.35)',
+  programSourceButton: {
+    paddingVertical: 2,
+    paddingHorizontal: 0,
+    backgroundColor: 'transparent',
+    justifyContent: 'center',
   },
   programSourceText: {
-    fontSize: 9,
+    fontSize: 11.5,
     fontWeight: '700',
     color: '#A98BFF',
+    letterSpacing: 0.1,
   },
   segmentedTabs: {
     flexDirection: 'row',

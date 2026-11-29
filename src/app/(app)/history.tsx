@@ -11,9 +11,11 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
+  type StyleProp,
   StyleSheet,
   Text,
   TextInput,
+  type TextStyle,
   View,
 } from 'react-native';
 import Animated, {
@@ -21,16 +23,15 @@ import Animated, {
   Keyframe,
   useAnimatedStyle,
   useSharedValue,
-  withDelay,
   withTiming,
 } from 'react-native-reanimated';
-import { scheduleOnRN } from 'react-native-worklets';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BlurView } from 'expo-blur';
 import { useFocusEffect, useRouter } from 'expo-router';
 import Svg, { Path, Rect } from 'react-native-svg';
 
 import { Skeleton } from '@/components/ui/skeleton';
+import { SmoothAccordion } from '@/components/ui/smooth-accordion';
 import { useWorkouts } from '@/hooks/use-workouts';
 import {
   buildWorkoutHierarchy,
@@ -38,178 +39,9 @@ import {
   formatWeekdayShortTR,
   MONTHS_TR,
 } from '@/lib/history-groups';
+import { parseSetRepsInput, parseSetWeightInput } from '@/lib/number';
 import { workoutDraft } from '@/lib/workout-draft';
 import type { ExerciseEntry, Workout } from '@/types/workout';
-
-type SmoothAccordionBodyProps = {
-  isOpen: boolean;
-  animateOnMount: boolean;
-  naturalHeightWhenSettled: boolean;
-  onExited: () => void;
-  children: React.ReactNode;
-};
-
-function SmoothAccordionBody({
-  isOpen,
-  animateOnMount,
-  naturalHeightWhenSettled,
-  onExited,
-  children,
-}: SmoothAccordionBodyProps) {
-  const [isSettledOpen, setIsSettledOpen] = useState(
-    naturalHeightWhenSettled && isOpen && !animateOnMount
-  );
-  const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
-
-  if (prevIsOpen !== isOpen) {
-    setPrevIsOpen(isOpen);
-    if (isSettledOpen) {
-      setIsSettledOpen(false);
-    }
-  }
-
-  const startOpenImmediate = isOpen && !animateOnMount;
-  const measuredHeight = useSharedValue(0);
-  const heightProgress = useSharedValue(startOpenImmediate ? 1 : 0);
-  const contentOpacity = useSharedValue(startOpenImmediate ? 1 : 0);
-  const contentDriftY = useSharedValue(startOpenImmediate ? 0 : -8);
-
-  useEffect(() => {
-    if (isSettledOpen) return;
-
-    if (isOpen) {
-      heightProgress.value = withTiming(1, {
-        duration: 480,
-        easing: Easing.inOut(Easing.quad),
-      });
-      contentOpacity.value = withDelay(
-        90,
-        withTiming(
-          1,
-          {
-            duration: 540,
-            easing: Easing.inOut(Easing.quad),
-          },
-          (finished) => {
-            if (finished && naturalHeightWhenSettled) {
-              scheduleOnRN(setIsSettledOpen, true);
-            }
-          }
-        )
-      );
-      contentDriftY.value = withDelay(
-        90,
-        withTiming(0, {
-          duration: 540,
-          easing: Easing.inOut(Easing.quad),
-        })
-      );
-    } else {
-      contentOpacity.value = withTiming(0, {
-        duration: 240,
-        easing: Easing.out(Easing.ease),
-      });
-      contentDriftY.value = withTiming(-6, {
-        duration: 240,
-        easing: Easing.out(Easing.ease),
-      });
-      heightProgress.value = withDelay(
-        60,
-        withTiming(
-          0,
-          {
-            duration: 480,
-            easing: Easing.inOut(Easing.quad),
-          },
-          (finished) => {
-            if (finished) {
-              scheduleOnRN(onExited);
-            }
-          }
-        )
-      );
-    }
-  }, [
-    isOpen,
-    isSettledOpen,
-    naturalHeightWhenSettled,
-    heightProgress,
-    contentOpacity,
-    contentDriftY,
-    onExited,
-  ]);
-
-  const outerStyle = useAnimatedStyle(() => ({
-    height: measuredHeight.value * heightProgress.value,
-    overflow: 'hidden',
-  }));
-
-  const innerStyle = useAnimatedStyle(() => ({
-    opacity: contentOpacity.value,
-    transform: [{ translateY: contentDriftY.value }],
-  }));
-
-  return (
-    <Animated.View
-      style={[
-        styles.accordionOuter,
-        isSettledOpen ? styles.accordionOuterNatural : outerStyle,
-      ]}
-    >
-      <Animated.View
-        onLayout={(e) => {
-          const h = Math.ceil(e.nativeEvent.layout.height);
-          if (h > 0 && Math.abs(h - measuredHeight.value) > 1) {
-            measuredHeight.value = h;
-          }
-        }}
-        style={[
-          isSettledOpen ? styles.accordionInnerNatural : styles.accordionInner,
-          innerStyle,
-        ]}
-      >
-        {children}
-      </Animated.View>
-    </Animated.View>
-  );
-}
-
-// 120Hz Saf UI-Thread Reanimated Akordiyon (Kapalıyken 0 hook / 0 worklet maliyeti)
-const SmoothAccordion = React.memo(function SmoothAccordion({
-  isOpen,
-  naturalHeightWhenSettled = false,
-  children,
-}: {
-  isOpen: boolean;
-  naturalHeightWhenSettled?: boolean;
-  children: React.ReactNode;
-}) {
-  const [hasMounted, setHasMounted] = useState(isOpen);
-  const [animateOnMount, setAnimateOnMount] = useState(false);
-
-  if (isOpen && !hasMounted) {
-    setHasMounted(true);
-    setAnimateOnMount(true);
-  }
-
-  const handleExited = useCallback(() => {
-    setHasMounted(false);
-    setAnimateOnMount(false);
-  }, []);
-
-  if (!hasMounted) return null;
-
-  return (
-    <SmoothAccordionBody
-      isOpen={isOpen}
-      animateOnMount={animateOnMount}
-      naturalHeightWhenSettled={naturalHeightWhenSettled}
-      onExited={handleExited}
-    >
-      {children}
-    </SmoothAccordionBody>
-  );
-});
 
 // Önceden önbelleğe alınmış giriş animasyonları (her kart için ayrı Keyframe allocate etmez)
 const SLIDE_DOWN_KEYFRAMES = Array.from({ length: 9 }, (_, i) =>
@@ -984,6 +816,55 @@ function DeleteWorkoutConfirmModal({
   );
 }
 
+function HistoryNumberInput({
+  value,
+  mode,
+  style,
+  placeholder = '0',
+  onChangeText,
+}: {
+  value?: number;
+  mode: 'weight' | 'reps';
+  style: StyleProp<TextStyle>;
+  placeholder?: string;
+  onChangeText: (text: string) => void;
+}) {
+  const [text, setText] = useState<string>(() =>
+    value !== undefined && Number.isFinite(value) ? String(value) : ''
+  );
+  const [prevValue, setPrevValue] = useState(value);
+
+  if (prevValue !== value) {
+    setPrevValue(value);
+    const currentNum =
+      mode === 'weight'
+        ? parseFloat(text.replace(',', '.')) || 0
+        : parseInt(text, 10) || 0;
+    const incoming = value ?? 0;
+    if (incoming !== currentNum) {
+      setText(value !== undefined && Number.isFinite(value) ? String(value) : '');
+    }
+  }
+
+  const handleChange = (raw: string) => {
+    const parsed =
+      mode === 'weight' ? parseSetWeightInput(raw) : parseSetRepsInput(raw);
+    setText(parsed.text);
+    onChangeText(parsed.text);
+  };
+
+  return (
+    <TextInput
+      style={style}
+      value={text}
+      onChangeText={handleChange}
+      keyboardType={mode === 'weight' ? 'decimal-pad' : 'number-pad'}
+      placeholder={placeholder}
+      placeholderTextColor={colors.textDim}
+    />
+  );
+}
+
 // ─── Seans Kartı Bileşeni (React.memo ile Yüksek Performanslı, Tetikleme Gecikmesiz) ───
 
 type SessionCardItemProps = {
@@ -1213,10 +1094,10 @@ const SessionCardItem = React.memo(function SessionCardItem({
                   </Text>
 
                   <View style={styles.tableHeaderRow}>
-                    <Text style={[styles.thText, styles.colSet]}>SET</Text>
-                    <Text style={[styles.thText, styles.colWeight]}>AĞIRLIK</Text>
-                    <Text style={[styles.thText, styles.colReps]}>TEKRAR</Text>
-                    <Text style={[styles.thText, styles.colRir]}>RIR</Text>
+                    <Text style={[styles.thText, styles.colSet]} numberOfLines={1}>SET</Text>
+                    <Text style={[styles.thText, styles.colWeight]} numberOfLines={1}>AĞIRLIK</Text>
+                    <Text style={[styles.thText, styles.colReps]} numberOfLines={1}>TEKRAR</Text>
+                    <Text style={[styles.thText, styles.colRir]} numberOfLines={1}>RIR</Text>
                   </View>
 
                   {sets.map((set, sIdx) => {
@@ -1225,26 +1106,24 @@ const SessionCardItem = React.memo(function SessionCardItem({
 
                     return (
                       <View key={sIdx} style={styles.tableRow}>
-                        <Text style={styles.colSetText}>{sIdx + 1}. Set</Text>
+                        <Text style={styles.colSetText} numberOfLines={1}>{sIdx + 1}. Set</Text>
 
                         <View style={styles.colWeightContainer}>
                           {isEditing ? (
                             <View style={styles.editInputBox}>
-                              <TextInput
+                              <HistoryNumberInput
                                 style={styles.editTextInput}
-                                value={set.weight_kg !== undefined ? String(set.weight_kg) : ''}
+                                value={set.weight_kg}
+                                mode="weight"
                                 onChangeText={(txt) =>
                                   onSetChange(workout.id, exIdx, sIdx, 'weight_kg', txt)
                                 }
-                                keyboardType="numeric"
-                                placeholder="0"
-                                placeholderTextColor={colors.textDim}
                               />
                               <Text style={styles.editUnitLabel}>kg</Text>
                             </View>
                           ) : (
                             <View style={styles.weightBadge}>
-                              <Text style={styles.weightBadgeText}>
+                              <Text style={styles.weightBadgeText} numberOfLines={1}>
                                 {isBw ? 'V. Ağ.' : `${wKg} kg`}
                               </Text>
                             </View>
@@ -1254,21 +1133,19 @@ const SessionCardItem = React.memo(function SessionCardItem({
                         <View style={styles.colRepsContainer}>
                           {isEditing ? (
                             <View style={styles.editInputBox}>
-                              <TextInput
+                              <HistoryNumberInput
                                 style={styles.editTextInput}
-                                value={set.reps !== undefined ? String(set.reps) : ''}
+                                value={set.reps}
+                                mode="reps"
                                 onChangeText={(txt) =>
                                   onSetChange(workout.id, exIdx, sIdx, 'reps', txt)
                                 }
-                                keyboardType="numeric"
-                                placeholder="0"
-                                placeholderTextColor={colors.textDim}
                               />
                               <Text style={styles.editUnitLabel}>Tkr</Text>
                             </View>
                           ) : (
                             <View style={styles.repsBadge}>
-                              <Text style={styles.repsBadgeText}>
+                              <Text style={styles.repsBadgeText} numberOfLines={1}>
                                 {set.reps || 0} Tekrar
                               </Text>
                             </View>
@@ -1296,7 +1173,7 @@ const SessionCardItem = React.memo(function SessionCardItem({
                             </View>
                           ) : (
                             <View style={styles.rirBadge}>
-                              <Text style={styles.rirBadgeText}>
+                              <Text style={styles.rirBadgeText} numberOfLines={1}>
                                 {set.rir === 0 || set.rir ? `${set.rir} RIR` : '—'}
                               </Text>
                             </View>
@@ -1624,14 +1501,25 @@ export default function HistoryScreen() {
     field: 'weight_kg' | 'reps' | 'rir',
     rawText: string
   ) => {
-    const num = rawText === '' ? 0 : Number(rawText.replace(',', '.'));
+    let nextValue: number | null;
+    if (field === 'weight_kg') {
+      nextValue = parseSetWeightInput(rawText).value;
+    } else if (field === 'reps') {
+      nextValue = parseSetRepsInput(rawText).value;
+    } else if (rawText === '') {
+      nextValue = null;
+    } else {
+      const parsedRir = Number(rawText.replace(',', '.'));
+      nextValue = Number.isFinite(parsedRir) ? Math.max(0, Math.trunc(parsedRir)) : 0;
+    }
+
     setEditingData((prev) => {
       const wExs: ExerciseEntry[] = prev[workoutId] ? JSON.parse(JSON.stringify(prev[workoutId])) : [];
       if (!wExs[exIdx] || !wExs[exIdx].sets_data[setIdx]) return prev;
 
       wExs[exIdx].sets_data[setIdx] = {
         ...wExs[exIdx].sets_data[setIdx],
-        [field]: field === 'rir' && rawText === '' ? null : num,
+        [field]: nextValue,
       };
 
       return { ...prev, [workoutId]: wExs };
@@ -2468,23 +2356,6 @@ const styles = StyleSheet.create({
     letterSpacing: 0.2,
   },
 
-  accordionOuter: {
-    position: 'relative',
-    overflow: 'hidden',
-  },
-  accordionOuterNatural: {
-    overflow: 'visible',
-  },
-  accordionInner: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-  },
-  accordionInnerNatural: {
-    position: 'relative',
-  },
-
   /* ─── 1. Aşama: Özet Görünüm (Görsel 1) ─── */
   summaryTopSpacer: {
     paddingTop: 10,
@@ -2620,6 +2491,7 @@ const styles = StyleSheet.create({
   tableHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 4,
     paddingBottom: 6,
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(255, 255, 255, 0.05)',
@@ -2634,13 +2506,14 @@ const styles = StyleSheet.create({
   tableRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 4,
     paddingVertical: 4,
   },
   colSet: {
-    width: 58,
+    width: 44,
   },
   colSetText: {
-    width: 58,
+    width: 44,
     fontSize: 12,
     color: colors.textMuted,
     fontWeight: '600',
@@ -2659,9 +2532,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.weightGreenBorder,
     borderRadius: 8,
-    paddingHorizontal: 8,
+    paddingHorizontal: 6,
     paddingVertical: 3,
-    minWidth: 54,
+    minWidth: 50,
     alignItems: 'center',
   },
   weightBadgeText: {
@@ -2670,11 +2543,11 @@ const styles = StyleSheet.create({
     color: colors.weightGreen,
   },
   colReps: {
-    flex: 1,
+    flex: 1.35,
     textAlign: 'center',
   },
   colRepsContainer: {
-    flex: 1,
+    flex: 1.35,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2683,9 +2556,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.repsBlueBorder,
     borderRadius: 8,
-    paddingHorizontal: 8,
+    paddingHorizontal: 6,
     paddingVertical: 3,
-    minWidth: 58,
+    minWidth: 66,
     alignItems: 'center',
   },
   repsBadgeText: {
@@ -2694,11 +2567,11 @@ const styles = StyleSheet.create({
     color: colors.repsBlue,
   },
   colRir: {
-    width: 54,
+    width: 46,
     textAlign: 'center',
   },
   colRirContainer: {
-    width: 54,
+    width: 46,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2707,9 +2580,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.rirAmberBorder,
     borderRadius: 8,
-    paddingHorizontal: 7,
+    paddingHorizontal: 5,
     paddingVertical: 3,
-    minWidth: 46,
+    minWidth: 40,
     alignItems: 'center',
   },
   rirBadgeText: {
@@ -2730,7 +2603,8 @@ const styles = StyleSheet.create({
     height: 28,
   },
   editRirInputBox: {
-    width: 46,
+    width: 44,
+    paddingHorizontal: 4,
   },
   editTextInput: {
     color: colors.text,

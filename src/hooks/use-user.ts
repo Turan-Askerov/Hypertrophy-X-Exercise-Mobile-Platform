@@ -84,6 +84,14 @@ export function useUser() {
   const changePasswordConfirmMutation = useMutation({
     mutationFn: (data: ChangePasswordConfirmRequest) =>
       usersApi.confirmChangePassword(data),
+    onSuccess: (res) => {
+      if (res?.password_changed_at) {
+        queryClient.setQueryData<User>(USER_QUERY_KEY, (prev) =>
+          prev ? { ...prev, password_changed_at: res.password_changed_at } : prev,
+        );
+      }
+      queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
+    },
   });
 
   const deleteAccountReqMutation = useMutation({

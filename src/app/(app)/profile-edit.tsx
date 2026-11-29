@@ -19,6 +19,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
+import { ProfileSaveSuccessModal } from '@/components/profile/profile-save-success-modal';
 import { Card } from '@/components/ui/card';
 import { useUser } from '@/hooks/use-user';
 
@@ -160,6 +161,14 @@ export default function ProfileEditScreen() {
   const [draftAvatarUri, setDraftAvatarUri] = useState<string | undefined>(undefined);
   const [pickedFileName, setPickedFileName] = useState<string | null>(null);
   const [isInputFocused, setIsInputFocused] = useState(false);
+  const [saveSuccessSummary, setSaveSuccessSummary] = useState<{
+    displayName: string;
+    username?: string | null;
+    email?: string | null;
+    avatarUri?: string | null;
+    nicknameChanged: boolean;
+    avatarChanged: boolean;
+  } | null>(null);
 
   const nickname = draftNickname ?? initialNickname;
   const trimmedNickname = nickname.trim();
@@ -226,6 +235,15 @@ export default function ProfileEditScreen() {
     const payloadNickname =
       trimmedNickname === (user.username ?? '').trim() ? '' : trimmedNickname;
 
+    const savedSummary = {
+      displayName: trimmedNickname || (user.username ?? '').trim() || 'Sporcu',
+      username: user.username,
+      email: user.email,
+      avatarUri: displayedAvatarUri,
+      nicknameChanged: hasNicknameChange,
+      avatarChanged: hasAvatarChange,
+    };
+
     try {
       await updateProfile({
         ...(hasNicknameChange ? { nickname: payloadNickname } : {}),
@@ -234,12 +252,15 @@ export default function ProfileEditScreen() {
       setDraftNickname(null);
       setDraftAvatarUri(undefined);
       setPickedFileName(null);
-      Alert.alert('Başarılı', 'Profil bilgileriniz kaydedildi.', [
-        { text: 'Tamam', onPress: () => router.back() },
-      ]);
+      setSaveSuccessSummary(savedSummary);
     } catch (err: any) {
       Alert.alert('Hata', err?.message || 'Profil bilgileri güncellenemedi.');
     }
+  };
+
+  const handleCloseSaveSuccessModal = () => {
+    setSaveSuccessSummary(null);
+    router.back();
   };
 
   return (
@@ -454,6 +475,17 @@ export default function ProfileEditScreen() {
           </TouchableOpacity>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <ProfileSaveSuccessModal
+        visible={saveSuccessSummary !== null}
+        displayName={saveSuccessSummary?.displayName ?? displayTitle}
+        username={saveSuccessSummary?.username}
+        email={saveSuccessSummary?.email}
+        avatarUri={saveSuccessSummary?.avatarUri}
+        nicknameChanged={saveSuccessSummary?.nicknameChanged ?? false}
+        avatarChanged={saveSuccessSummary?.avatarChanged ?? false}
+        onClose={handleCloseSaveSuccessModal}
+      />
     </SafeAreaView>
   );
 }

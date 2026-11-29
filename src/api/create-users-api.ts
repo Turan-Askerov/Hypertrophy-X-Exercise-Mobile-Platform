@@ -65,15 +65,16 @@ export function createUsersApi(client: ApiCaller) {
 
   function confirmChangePassword(
     data: ChangePasswordConfirmRequest
-  ): Promise<{ success: boolean; message: string }> {
-    return client.call<{ success: boolean; message: string }>(
-      "/api/auth/change-password/confirm",
-      {
-        method: "POST",
-        body: data,
-        auth: true,
-      }
-    );
+  ): Promise<{ success: boolean; message: string; password_changed_at?: string }> {
+    return client.call<{
+      success: boolean;
+      message: string;
+      password_changed_at?: string;
+    }>("/api/auth/change-password/confirm", {
+      method: "POST",
+      body: data,
+      auth: true,
+    });
   }
 
   function requestDeleteAccount(

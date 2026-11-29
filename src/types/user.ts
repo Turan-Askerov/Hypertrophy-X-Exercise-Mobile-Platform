@@ -26,6 +26,7 @@ export type User = {
   is_admin: number;
   created_at: string;
   updated_at: string;
+  password_changed_at?: string | null;
   age: number;
   gender: string;
   height: number;

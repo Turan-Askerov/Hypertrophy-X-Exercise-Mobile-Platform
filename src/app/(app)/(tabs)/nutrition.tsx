@@ -3,6 +3,7 @@ import {
   Alert,
   Animated,
   Easing,
+  Keyboard,
   KeyboardAvoidingView,
   LayoutChangeEvent,
   Modal,
@@ -23,6 +24,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from 'expo-router';
 import Svg, { Circle, Line, Path } from 'react-native-svg';
 
+import { NutritionChartBar } from '@/components/nutrition/nutrition-chart-bar';
+import { NutritionSaveSuccessModal } from '@/components/nutrition/nutrition-save-success-modal';
 import { useNutrition } from '@/hooks/use-nutrition';
 import { useUser } from '@/hooks/use-user';
 
@@ -1785,6 +1788,25 @@ export default function NutritionScreen() {
   const todayIso = useMemo(() => getTodayIsoString(), []);
   const [selectedDate, setSelectedDate] = useState<string>(todayIso);
   const [showDatePicker, setShowDatePicker] = useState<boolean>(false);
+  const [saveSuccessModal, setSaveSuccessModal] = useState<{
+    visible: boolean;
+    isUpdating: boolean;
+    dateIso: string;
+    calories: number;
+    protein: number;
+    carbs: number;
+    fat: number;
+    notes: string;
+  }>({
+    visible: false,
+    isUpdating: false,
+    dateIso: todayIso,
+    calories: 0,
+    protein: 0,
+    carbs: 0,
+    fat: 0,
+    notes: '',
+  });
 
   // Sayfaya her odaklanıldığında animasyonu tetiklemek için focusKey
   const [focusKey, setFocusKey] = useState(0);
@@ -1873,8 +1895,9 @@ export default function NutritionScreen() {
 
   // ─── Animasyon Değerleri (useState ile kararlı referanslar) ───
   const [barAnim] = useState(() => new Animated.Value(0));
-  const [tooltipAnim] = useState(() => new Animated.Value(1));
-  const [selectedBarAnim] = useState(() => new Animated.Value(1));
+  const [tooltipAnim] = useState(() => new Animated.Value(0));
+  const [tooltipXAnim] = useState(() => new Animated.Value(0));
+  const tooltipAnchoredRef = useRef(false);
   const [weekSlideAnim] = useState(() => new Animated.Value(0));
   const [weekOpacityAnim] = useState(() => new Animated.Value(1));
 
@@ -2177,35 +2200,6 @@ export default function NutritionScreen() {
     return null;
   }, [isPanelDismissed, activeBarIndex, chartDays, selectedDate, statPeriod]);
 
-  // Seçili Bar & Tooltip Yumuşak Süzülme ve Yaylanma Animasyonu
-  const playBarSelectAnimation = useCallback(() => {
-    selectedBarAnim.stopAnimation();
-    tooltipAnim.stopAnimation();
-
-    selectedBarAnim.setValue(0);
-    tooltipAnim.setValue(0);
-
-    Animated.parallel([
-      Animated.timing(selectedBarAnim, {
-        toValue: 1,
-        duration: 240,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: Platform.OS !== 'web',
-      }),
-      Animated.timing(tooltipAnim, {
-        toValue: 1,
-        duration: 240,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: Platform.OS !== 'web',
-      }),
-    ]).start();
-  }, [selectedBarAnim, tooltipAnim]);
-
-  // Metrik veya Dönem Değiştiğinde Animasyonu Yumuşakça Başlat
-  useEffect(() => {
-    playBarSelectAnimation();
-  }, [selectedMetric, statPeriod, activeWeekOffset, activeMonth, activeYear, playBarSelectAnimation]);
-
   const inspectedDay = resolvedActiveIndex !== null ? chartDays[resolvedActiveIndex] || null : null;
 
   // Tooltip Konumu ve Ok Hizalaması (Çubuğun Tam Merkezine Piksel Hassasiyetinde)
@@ -2241,6 +2235,69 @@ export default function NutritionScreen() {
       isReadyWithPixels: true,
     };
   }, [resolvedActiveIndex, chartDays.length, chartCanvasWidth, measuredTooltipWidth]);
+
+  // Tooltip Görüntü Anlık Durumu (Çubuk geçişlerinde kayma, kapanışta yumuşak sönme için)
+  const [tooltipSnapshot, setTooltipSnapshot] = useState<{
+    day: NonNullable<typeof inspectedDay>;
+    arrowOffset: number;
+  } | null>(null);
+
+  if (inspectedDay && isReadyWithPixels) {
+    if (
+      !tooltipSnapshot ||
+      tooltipSnapshot.day !== inspectedDay ||
+      tooltipSnapshot.arrowOffset !== arrowOffset
+    ) {
+      setTooltipSnapshot({ day: inspectedDay, arrowOffset });
+    }
+  }
+
+  useEffect(() => {
+    const useNative = Platform.OS !== 'web';
+    tooltipAnim.stopAnimation();
+    tooltipXAnim.stopAnimation();
+
+    if (inspectedDay && isReadyWithPixels) {
+      if (!tooltipAnchoredRef.current) {
+        tooltipAnchoredRef.current = true;
+        tooltipXAnim.setValue(cardLeft);
+        tooltipAnim.setValue(0);
+        Animated.timing(tooltipAnim, {
+          toValue: 1,
+          duration: 240,
+          easing: Easing.bezier(0.22, 1, 0.36, 1),
+          useNativeDriver: useNative,
+        }).start();
+      } else {
+        Animated.parallel([
+          Animated.timing(tooltipXAnim, {
+            toValue: cardLeft,
+            duration: 280,
+            easing: Easing.bezier(0.22, 1, 0.36, 1),
+            useNativeDriver: useNative,
+          }),
+          Animated.timing(tooltipAnim, {
+            toValue: 1,
+            duration: 200,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: useNative,
+          }),
+        ]).start();
+      }
+    } else {
+      Animated.timing(tooltipAnim, {
+        toValue: 0,
+        duration: 180,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: useNative,
+      }).start(({ finished }) => {
+        if (finished) {
+          tooltipAnchoredRef.current = false;
+          setTooltipSnapshot(null);
+        }
+      });
+    }
+  }, [inspectedDay, isReadyWithPixels, cardLeft, tooltipAnim, tooltipXAnim]);
 
   // X Ekseni Etiketleri
   const xAxisLabels = useMemo(() => {
@@ -2376,7 +2433,6 @@ export default function NutritionScreen() {
     const foundIdx = chartDays.findIndex((d) => d.date === dateStr);
     if (foundIdx >= 0) {
       setActiveBarIndex(foundIdx);
-      playBarSelectAnimation();
     } else {
       setActiveBarIndex(null);
     }
@@ -2410,7 +2466,6 @@ export default function NutritionScreen() {
         setSelectedDate(newDate);
         setIsPanelDismissed(false);
         setActiveBarIndex(null);
-        playBarSelectAnimation();
 
         if (statPeriod === 'monthly') {
           const monthPart = newDate.slice(0, 7);
@@ -2436,7 +2491,7 @@ export default function NutritionScreen() {
         ]).start();
       });
     },
-    [selectedDate, statPeriod, activeMonth, weekSlideAnim, weekOpacityAnim, playBarSelectAnimation]
+    [selectedDate, statPeriod, activeMonth, weekSlideAnim, weekOpacityAnim]
   );
 
   const weekPanResponder = useMemo(
@@ -2495,8 +2550,8 @@ export default function NutritionScreen() {
   );
 
   // Grafikte Bir Bara Dokunulduğunda
-  // Çubuk seçilir, yumuşak animasyon anında (0ms) tetiklenir ve o günün bilgileri üst kartlara aktarılır.
-  // Seçili olan çubuğa tekrar basıldığında ise gösterge paneli kapanır.
+  // Seçili çubuk kendi renginde parlayıp yumuşakça yanıp söner, tooltip kayarak yeni çubuğa geçer.
+  // Seçili olan çubuğa tekrar basıldığında ise tüm göstergeler yumuşakça kapanır.
   const handleBarPress = useCallback(
     (index: number, dateStr: string) => {
       // Eğer gösterge paneli açıksa ve kullanıcı o an seçili olan çubuğa bastıysa -> paneli kapat
@@ -2507,14 +2562,13 @@ export default function NutritionScreen() {
       }
       // Farklı bir çubuğa tıklandıysa veya panel kapalıyken tıklandıysa -> paneli aç ve o günü seç
       setIsPanelDismissed(false);
-      playBarSelectAnimation();
       setActiveBarIndex(index);
       if (statPeriod === 'weekly' || statPeriod === 'monthly') {
         setDraftLog(null);
         setSelectedDate(dateStr);
       }
     },
-    [isPanelDismissed, resolvedActiveIndex, statPeriod, playBarSelectAnimation]
+    [isPanelDismissed, resolvedActiveIndex, statPeriod]
   );
 
   // Kaydetme Eylemi (Kaydet Butonu)
@@ -2533,6 +2587,13 @@ export default function NutritionScreen() {
       const safeProtein = Math.min(MAX_MACRO_LIMITS.protein, Math.max(0, formData.protein));
       const safeCarbs = Math.min(MAX_MACRO_LIMITS.carbs, Math.max(0, formData.carbs));
       const safeFat = Math.min(MAX_MACRO_LIMITS.fat, Math.max(0, formData.fat));
+      const cleanNotes = formData.notes.trim();
+      const wasExistingLog =
+        activeLog.calories > 0 ||
+        activeLog.protein > 0 ||
+        activeLog.carbs > 0 ||
+        activeLog.fat > 0 ||
+        activeLog.notes.trim().length > 0;
 
       try {
         await saveLog({
@@ -2541,15 +2602,25 @@ export default function NutritionScreen() {
           protein: safeProtein,
           carbs: safeCarbs,
           fat: safeFat,
-          notes: formData.notes,
+          notes: cleanNotes,
         });
+        Keyboard.dismiss();
         setDraftLog(null);
-        Alert.alert('Başarılı', `${selectedDate} beslenme verileri kaydedildi.`);
+        setSaveSuccessModal({
+          visible: true,
+          isUpdating: wasExistingLog,
+          dateIso: selectedDate,
+          calories: safeCalories,
+          protein: safeProtein,
+          carbs: safeCarbs,
+          fat: safeFat,
+          notes: cleanNotes,
+        });
       } catch (err: any) {
         Alert.alert('Hata', err?.message || 'Beslenme verisi kaydedilemedi.');
       }
     },
-    [selectedDate, saveLog]
+    [selectedDate, saveLog, activeLog]
   );
 
   return (
@@ -2961,31 +3032,27 @@ export default function NutritionScreen() {
 
                 {/* Çubuklarla Birebir Aynı Genişlik ve Konumdaki Tooltip Çizim Alanı */}
                 <View style={styles.tooltipCanvas} onLayout={handleCanvasLayout}>
-                  {inspectedDay && (
+                  {tooltipSnapshot && (
                     <Animated.View
                       key="chart-tooltip"
+                      pointerEvents={inspectedDay ? 'auto' : 'none'}
                       style={[
                         styles.tooltipWrapper,
-                        isReadyWithPixels
-                          ? { left: cardLeft }
-                          : {
-                              left: `${cardLeft}%`,
-                              transform: [{ translateX: -measuredTooltipWidth / 2 }],
-                            },
                         {
+                          left: 0,
                           opacity: tooltipAnim,
                           transform: [
-                            ...(!isReadyWithPixels ? [{ translateX: -measuredTooltipWidth / 2 }] : []),
+                            { translateX: tooltipXAnim },
                             {
                               translateY: tooltipAnim.interpolate({
                                 inputRange: [0, 1],
-                                outputRange: [12, 0],
+                                outputRange: [10, 0],
                               }),
                             },
                             {
                               scale: tooltipAnim.interpolate({
                                 inputRange: [0, 1],
-                                outputRange: [0.93, 1],
+                                outputRange: [0.94, 1],
                               }),
                             },
                           ],
@@ -3009,11 +3076,11 @@ export default function NutritionScreen() {
                       >
                         <Text style={styles.tooltipValueText}>
                           {selectedMetric === 'calories'
-                            ? `${formatNumberTR(inspectedDay.calories)} Kcal`
-                            : `${formatNumberTR(inspectedDay[selectedMetric])} g`}
+                            ? `${formatNumberTR(tooltipSnapshot.day.calories)} Kcal`
+                            : `${formatNumberTR(tooltipSnapshot.day[selectedMetric])} g`}
                         </Text>
                         <Text style={[styles.tooltipDateText, { color: activeMetricColor }]}>
-                          {inspectedDay.displayDate}
+                          {tooltipSnapshot.day.displayDate}
                         </Text>
                       </View>
                       <View
@@ -3021,7 +3088,7 @@ export default function NutritionScreen() {
                           styles.tooltipArrow,
                           {
                             borderTopColor: activeMetricColor,
-                            marginLeft: Math.max(0, arrowOffset - 5),
+                            marginLeft: Math.max(0, tooltipSnapshot.arrowOffset - 5),
                           },
                         ]}
                       />
@@ -3056,7 +3123,7 @@ export default function NutritionScreen() {
                     />
                   ))}
 
-                  {/* Çubuklar Satırı (X Ekseninden Yukarıya Süzülen 60-120 FPS GPU Hızlandırmalı Animasyon) */}
+                  {/* Çubuklar Satırı (Kendi Renginde Yumuşak Geçiş & Yanıp Sönme Animasyonu) */}
                   <View style={styles.barsRow}>
                     {chartDays.map((item, index) => {
                       const isInspected = resolvedActiveIndex !== null && index === resolvedActiveIndex;
@@ -3064,133 +3131,29 @@ export default function NutritionScreen() {
                         ? Math.max(4, Math.round((item.value / yMax) * CHART_HEIGHT))
                         : 0;
                       const targetHeight = barHeight > 0 ? barHeight : 2;
-
-                      // Çubuğun tabandan yukarıya 60-120fps GPU animasyonu (Native Driver)
-                      const translateY = barAnim.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [targetHeight / 2, 0],
-                      });
-
-                      const scaleY = barAnim.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [0, 1],
-                      });
-
+                      const barWidth =
+                        statPeriod === 'weekly'
+                          ? 14
+                          : statPeriod === 'yearly'
+                          ? 11
+                          : chartDays.length > 28
+                          ? 4.2
+                          : 5.5;
 
                       return (
-                        <Pressable
+                        <NutritionChartBar
                           key={item.key}
-                          style={styles.barSlot}
-                          unstable_pressDelay={0}
-                          android_disableSound={true}
-                          hitSlop={{
-                            top: 25,
-                            bottom: 25,
-                            left: statPeriod === 'monthly' ? 3 : 6,
-                            right: statPeriod === 'monthly' ? 3 : 6,
-                          }}
+                          targetHeight={targetHeight}
+                          hasData={barHeight > 0}
+                          barWidth={barWidth}
+                          activeMetricColor={activeMetricColor}
+                          isInspected={isInspected}
+                          hasAnyInspected={resolvedActiveIndex !== null}
+                          barAnim={barAnim}
+                          chartHeight={CHART_HEIGHT}
+                          horizontalHitSlop={statPeriod === 'monthly' ? 3 : 6}
                           onPress={() => handleBarPress(index, item.date)}
-                        >
-                          {/* Çubuğun Tepesine Ulaşan İnce Gösterge Çizgisi (Yumuşak Geçişli) */}
-                          {isInspected && (
-                            <Animated.View
-                              style={[
-                                styles.neonIndicatorLine,
-                                {
-                                  bottom: targetHeight,
-                                  height: Math.max(0, CHART_HEIGHT - targetHeight),
-                                  opacity: selectedBarAnim.interpolate({
-                                    inputRange: [0, 0.3, 1],
-                                    outputRange: [0, 0.5, 0.9],
-                                  }),
-                                  transform: [
-                                    {
-                                      scaleY: selectedBarAnim.interpolate({
-                                        inputRange: [0, 1],
-                                        outputRange: [0.15, 1],
-                                      }),
-                                    },
-                                  ],
-                                  backgroundColor: activeMetricColor,
-                                },
-                              ]}
-                            />
-                          )}
-
-                          {/* İnce Çubuk (60-120 FPS GPU Hızlandırmalı, Yumuşak Seçilme Animasyonlu) */}
-                          <Animated.View
-                            style={[
-                              styles.barPill,
-                              {
-                                height: targetHeight,
-                                backgroundColor:
-                                  barHeight > 0
-                                    ? isInspected
-                                      ? '#FFFFFF'
-                                      : activeMetricColor
-                                    : `${activeMetricColor}24`,
-                                shadowColor: isInspected || barHeight > 0 ? activeMetricColor : 'transparent',
-                                shadowOffset: { width: 0, height: 0 },
-                                shadowOpacity: isInspected ? 0.85 : 0.35,
-                                shadowRadius: isInspected ? 5 : 2,
-                                width:
-                                  statPeriod === 'weekly'
-                                    ? 14
-                                    : statPeriod === 'yearly'
-                                    ? 11
-                                    : chartDays.length > 28
-                                    ? 4.2
-                                    : 5.5,
-                                transform: [
-                                  { translateY },
-                                  { scaleY },
-                                  {
-                                    scale: isInspected
-                                      ? selectedBarAnim.interpolate({
-                                          inputRange: [0, 0.4, 1],
-                                          outputRange: [0.96, 1.05, 1],
-                                        })
-                                      : 1,
-                                  },
-                                ],
-                              },
-                            ]}
-                          />
-
-                          {/* Seçili Bar Tepe Işıltı Kapsülü (Yumuşak Genişleme) */}
-                          {isInspected && (
-                            <Animated.View
-                              style={{
-                                position: 'absolute',
-                                bottom: Math.max(0, targetHeight - 2),
-                                width:
-                                  (statPeriod === 'weekly'
-                                    ? 14
-                                    : statPeriod === 'yearly'
-                                    ? 11
-                                    : chartDays.length > 28
-                                    ? 4.2
-                                    : 5.5) + 4,
-                                height: 4,
-                                borderRadius: 2,
-                                backgroundColor: '#FFFFFF',
-                                shadowColor: activeMetricColor,
-                                shadowOffset: { width: 0, height: 0 },
-                                shadowOpacity: 1,
-                                shadowRadius: 5,
-                                opacity: selectedBarAnim,
-                                transform: [
-                                  {
-                                    scale: selectedBarAnim.interpolate({
-                                      inputRange: [0, 1],
-                                      outputRange: [0.35, 1],
-                                    }),
-                                  },
-                                ],
-                              }}
-                            />
-                          )}
-                        </Pressable>
+                        />
                       );
                     })}
                   </View>
@@ -3234,12 +3197,24 @@ export default function NutritionScreen() {
             const foundIdx = chartDays.findIndex((d) => d.date === newDate);
             if (foundIdx >= 0) {
               setActiveBarIndex(foundIdx);
-              playBarSelectAnimation();
             } else {
               setActiveBarIndex(null);
             }
           }}
           onClose={() => setShowDatePicker(false)}
+        />
+
+        {/* Kayıt Sonrası Neon Zümrüt Beslenme Başarı Panosu */}
+        <NutritionSaveSuccessModal
+          visible={saveSuccessModal.visible}
+          isUpdating={saveSuccessModal.isUpdating}
+          dateIso={saveSuccessModal.dateIso}
+          calories={saveSuccessModal.calories}
+          protein={saveSuccessModal.protein}
+          carbs={saveSuccessModal.carbs}
+          fat={saveSuccessModal.fat}
+          notes={saveSuccessModal.notes}
+          onClose={() => setSaveSuccessModal((prev) => ({ ...prev, visible: false }))}
         />
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -4057,21 +4032,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-end',
     justifyContent: 'space-between',
-  },
-  barSlot: {
-    flex: 1,
-    height: '100%',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    position: 'relative',
-  },
-  neonIndicatorLine: {
-    position: 'absolute',
-    width: 1.5,
-    backgroundColor: '#C084FC',
-  },
-  barPill: {
-    borderRadius: 999,
   },
 
   /* ─── X Ekseni Etiketleri ─── */

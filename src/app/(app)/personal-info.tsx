@@ -21,6 +21,7 @@ import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import Svg, { Circle, Defs, LinearGradient, Path, Stop } from 'react-native-svg';
 
+import { PersonalInfoSaveSuccessModal } from '@/components/profile/personal-info-save-success-modal';
 import { Card } from '@/components/ui/card';
 import { useUser } from '@/hooks/use-user';
 import { formatTrDate } from '@/lib/rpe';
@@ -410,6 +411,17 @@ export default function PersonalInfoScreen() {
   const [formSessionTimeMins, setFormSessionTimeMins] = useState(60);
   const [activeDropdown, setActiveDropdown] = useState<'goal' | 'level' | null>(null);
   const [isDurationOpen, setIsDurationOpen] = useState(false);
+  const [saveSuccessSummary, setSaveSuccessSummary] = useState<{
+    gender: 'male' | 'female';
+    age: number | null;
+    height: number | null;
+    weight: number | null;
+    targetWeight: number | null;
+    goalLabel: string;
+    fitnessLevelLabel: string;
+    daysPerWeek: number;
+    sessionTimeMins: number;
+  } | null>(null);
 
   // Kullanıcı bilgileri
   const gender = normalizeGender(user?.gender);
@@ -706,7 +718,7 @@ export default function PersonalInfoScreen() {
   }, [backdropAnim, estimatedSheetHeight, keyboardShift, sheetHeight, translateY]);
 
   // Yüksek akışlı pürüzsüz kapanış animasyonu
-  const closeSheet = useCallback(() => {
+  const closeSheet = useCallback((onAfterClose?: () => void) => {
     Keyboard.dismiss();
 
     // Klavyenin açık olması durumunda dahi panonun ekranın tamamen altına inmesini sağlar
@@ -740,6 +752,9 @@ export default function PersonalInfoScreen() {
       durationAnim.setValue(0);
       keyboardShift.setValue(0);
       translateY.setValue(sheetHeight || estimatedSheetHeight);
+      if (typeof onAfterClose === 'function') {
+        onAfterClose();
+      }
     });
   }, [backdropAnim, dropdownAnim, durationAnim, estimatedSheetHeight, keyboardShift, sheetHeight, translateY]);
 
@@ -950,20 +965,37 @@ export default function PersonalInfoScreen() {
     const rawHeight = normalizeNum(formHeight);
     const rawWeight = normalizeNum(formWeight);
 
+    const parsedAge = formAge ? parseInt(formAge, 10) : null;
+    const parsedHeight = rawHeight ? parseFloat(rawHeight) : null;
+    const parsedWeight = rawWeight ? parseFloat(rawWeight) : null;
+
+    const savedSummary = {
+      gender: formGender,
+      age: parsedAge !== null && Number.isFinite(parsedAge) ? parsedAge : null,
+      height: parsedHeight !== null && Number.isFinite(parsedHeight) ? parsedHeight : null,
+      weight: parsedWeight !== null && Number.isFinite(parsedWeight) ? parsedWeight : null,
+      targetWeight: parsedTargetWeight > 0 ? parsedTargetWeight : null,
+      goalLabel: formatGoal(formGoal),
+      fitnessLevelLabel: formatFitnessLevel(formFitnessLevel),
+      daysPerWeek: formDaysPerWeek,
+      sessionTimeMins: formSessionTimeMins,
+    };
+
     try {
       await updateProfile({
         gender: formGender,
-        age: formAge ? parseInt(formAge, 10) : null,
-        height: rawHeight ? parseFloat(rawHeight) : null,
-        weight: rawWeight ? parseFloat(rawWeight) : null,
+        age: savedSummary.age,
+        height: savedSummary.height,
+        weight: savedSummary.weight,
         target_weight: parsedTargetWeight,
         fitness_level: formFitnessLevel,
         goal: formGoal,
         days_per_week: formDaysPerWeek,
         session_time_mins: formSessionTimeMins,
       });
-      closeSheet();
-      Alert.alert('Başarılı', 'Kişisel bilgileriniz güncellendi.');
+      closeSheet(() => {
+        setSaveSuccessSummary(savedSummary);
+      });
     } catch (err: any) {
       Alert.alert('Hata', err?.message || 'Bilgiler kaydedilemedi.');
     }
@@ -1254,7 +1286,7 @@ export default function PersonalInfoScreen() {
         visible={isEditModalVisible}
         transparent
         animationType="none"
-        onRequestClose={closeSheet}
+        onRequestClose={() => closeSheet()}
         statusBarTranslucent
       >
         <View
@@ -1719,6 +1751,22 @@ export default function PersonalInfoScreen() {
           </Animated.View>
         </View>
       </Modal>
+
+      <PersonalInfoSaveSuccessModal
+        visible={saveSuccessSummary !== null}
+        gender={saveSuccessSummary?.gender ?? gender}
+        age={saveSuccessSummary?.age ?? null}
+        height={saveSuccessSummary?.height ?? null}
+        weight={saveSuccessSummary?.weight ?? null}
+        targetWeight={saveSuccessSummary?.targetWeight ?? null}
+        goalLabel={saveSuccessSummary?.goalLabel ?? formatGoal(user?.goal)}
+        fitnessLevelLabel={
+          saveSuccessSummary?.fitnessLevelLabel ?? formatFitnessLevel(user?.fitness_level)
+        }
+        daysPerWeek={saveSuccessSummary?.daysPerWeek ?? formDaysPerWeek}
+        sessionTimeMins={saveSuccessSummary?.sessionTimeMins ?? formSessionTimeMins}
+        onClose={() => setSaveSuccessSummary(null)}
+      />
     </SafeAreaView>
   );
 }

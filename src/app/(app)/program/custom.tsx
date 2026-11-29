@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Keyboard,
@@ -23,6 +23,12 @@ import Animated, {
 
 import { useProgram } from '@/hooks/use-program';
 import { useUser } from '@/hooks/use-user';
+import {
+  DEFAULT_WEEKLY_SCHEDULE,
+  WEEKDAYS,
+  isRestDayLabel,
+  parseCustomProgramWeeks,
+} from '@/lib/custom-program';
 import type { CustomDay } from '@/types/program';
 
 // ─── Renk Token'ları ───
@@ -61,25 +67,7 @@ const colors = {
   dangerBorder: 'rgba(239, 68, 68, 0.35)',
 };
 
-const WEEKDAYS = [
-  'Pazartesi',
-  'Salı',
-  'Çarşamba',
-  'Perşembe',
-  'Cuma',
-  'Cumartesi',
-  'Pazar',
-];
-
-const DEFAULT_DAYS: CustomDay[] = [
-  { day: 'Pazartesi', type: 'Push', focus: 'Göğüs, Omuz, Triceps', isRest: false },
-  { day: 'Salı', type: 'Pull', focus: 'Sırt, Arka Omuz, Biceps', isRest: false },
-  { day: 'Çarşamba', type: 'Dinlenme', focus: 'Toparlanma', isRest: true },
-  { day: 'Perşembe', type: 'Legs', focus: 'Quadriceps, Hamstring, Calf', isRest: false },
-  { day: 'Cuma', type: 'Üst Vücut', focus: 'Göğüs, Sırt, Kollar', isRest: false },
-  { day: 'Cumartesi', type: 'Dinlenme', focus: 'Aktif Dinlenme', isRest: true },
-  { day: 'Pazar', type: 'Dinlenme', focus: 'Toparlanma', isRest: true },
-];
+const DEFAULT_DAYS: CustomDay[] = DEFAULT_WEEKLY_SCHEDULE;
 
 const QUICK_SESSION_TYPES = [
   'Push',
@@ -119,22 +107,27 @@ export default function CustomProgramBuilderScreen() {
   const { user } = useUser();
   const { saveCustomProgram, isSaving } = useProgram();
 
-  // Kullanıcının kayıtlı custom_split'i varsa parse et
-  const parseInitialWeeks = (): CustomDay[][] => {
-    if (!user?.custom_split) return [DEFAULT_DAYS];
-    try {
-      const parsed = JSON.parse(user.custom_split);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed;
-      }
-    } catch {
-      // Parse hatasında varsayılan
-    }
-    return [DEFAULT_DAYS];
-  };
+  // Kullanıcının mevcut programını haftalık düzen ve textbox değerleriyle yükle
+  const { weeks: loadedWeeks } = useMemo(
+    () => parseCustomProgramWeeks(user?.custom_split),
+    [user?.custom_split]
+  );
+  const loadedSplitSignature = useMemo(() => JSON.stringify(loadedWeeks), [loadedWeeks]);
 
-  const [weeks, setWeeks] = useState<CustomDay[][]>(parseInitialWeeks);
+  const hasEditedRef = useRef(false);
+  const lastSyncedSignatureRef = useRef(loadedSplitSignature);
+
+  const [weeks, setWeeks] = useState<CustomDay[][]>(() => loadedWeeks);
   const [activeWeekIndex, setActiveWeekIndex] = useState(0);
+
+  // Kullanıcı henüz değişiklik yapmadıysa sunucudan gelen güncel programı textbox'lara yansıt
+  useEffect(() => {
+    if (hasEditedRef.current) return;
+    if (lastSyncedSignatureRef.current === loadedSplitSignature) return;
+    lastSyncedSignatureRef.current = loadedSplitSignature;
+    setWeeks(loadedWeeks);
+    setActiveWeekIndex((prev) => Math.min(prev, Math.max(0, loadedWeeks.length - 1)));
+  }, [loadedWeeks, loadedSplitSignature]);
 
   const scrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
   const daysListY = useRef<number>(0);
@@ -175,35 +168,48 @@ export default function CustomProgramBuilderScreen() {
   const currentWeek = weeks[activeWeekIndex] ?? DEFAULT_DAYS;
 
   const handleUpdateDay = (dayIndex: number, updated: Partial<CustomDay>) => {
-    const nextWeeks = [...weeks];
-    const nextWeek = [...(nextWeeks[activeWeekIndex] ?? DEFAULT_DAYS)];
-    nextWeek[dayIndex] = { ...nextWeek[dayIndex], ...updated };
-    nextWeeks[activeWeekIndex] = nextWeek;
-    setWeeks(nextWeeks);
+    hasEditedRef.current = true;
+    setWeeks((prevWeeks) => {
+      const nextWeeks = [...prevWeeks];
+      const nextWeek = [...(nextWeeks[activeWeekIndex] ?? DEFAULT_DAYS)];
+      nextWeek[dayIndex] = { ...nextWeek[dayIndex], ...updated };
+      nextWeeks[activeWeekIndex] = nextWeek;
+      return nextWeeks;
+    });
   };
 
   const handleToggleRest = (dayIndex: number) => {
+    hasEditedRef.current = true;
     const dayData = currentWeek[dayIndex];
     const isCurrentlyRest = dayData?.isRest ?? true;
+    const hasCustomType = Boolean(dayData?.type?.trim()) && !isRestDayLabel(dayData?.type);
+    const hasCustomFocus =
+      Boolean(dayData?.focus?.trim()) &&
+      dayData?.focus !== 'Toparlanma' &&
+      dayData?.focus !== 'Dinlenme' &&
+      dayData?.focus !== 'Dinlenme & Toparlanma';
+
     handleUpdateDay(dayIndex, {
       isRest: !isCurrentlyRest,
       type: !isCurrentlyRest
         ? 'Dinlenme'
-        : dayData?.type && dayData.type !== 'Dinlenme'
+        : hasCustomType
         ? dayData.type
         : 'Push',
       focus: !isCurrentlyRest
         ? 'Toparlanma'
-        : dayData?.focus && dayData.focus !== 'Toparlanma'
+        : hasCustomFocus
         ? dayData.focus
         : 'Göğüs, Omuz',
     });
   };
 
   const handleAddWeek = () => {
+    hasEditedRef.current = true;
     const copy = currentWeek.map((d, i) => ({ ...d, day: WEEKDAYS[i] }));
-    setWeeks([...weeks, copy]);
-    setActiveWeekIndex(weeks.length);
+    const nextIdx = weeks.length;
+    setWeeks((prevWeeks) => [...prevWeeks, copy]);
+    setActiveWeekIndex(nextIdx);
   };
 
   const handleRemoveWeek = (weekIdx: number) => {
@@ -211,8 +217,8 @@ export default function CustomProgramBuilderScreen() {
       Alert.alert('Uyarı', 'En az 1 haftalık program bulunmalıdır.');
       return;
     }
-    const nextWeeks = weeks.filter((_, i) => i !== weekIdx);
-    setWeeks(nextWeeks);
+    hasEditedRef.current = true;
+    setWeeks((prevWeeks) => prevWeeks.filter((_, i) => i !== weekIdx));
     setActiveWeekIndex(Math.max(0, weekIdx - 1));
   };
 
@@ -222,6 +228,8 @@ export default function CustomProgramBuilderScreen() {
       await saveCustomProgram({
         program: weeks,
       });
+      lastSyncedSignatureRef.current = JSON.stringify(weeks);
+      hasEditedRef.current = false;
       Alert.alert('Başarılı! 🎉', 'Özel programınız başarıyla kaydedildi.', [
         {
           text: 'Tamam',
@@ -387,7 +395,7 @@ export default function CustomProgramBuilderScreen() {
                         <Text style={styles.inputLabel}>OTURUM TİPİ</Text>
                         <TextInput
                           style={styles.input}
-                          value={dayData.type}
+                          value={dayData.type ?? ''}
                           onChangeText={(text) => handleUpdateDay(idx, { type: text })}
                           onFocus={() => scrollToInput(idx, 'type')}
                           placeholder="Örn: Push, Pull, Göğüs-Biceps"
@@ -429,7 +437,7 @@ export default function CustomProgramBuilderScreen() {
                         <Text style={styles.inputLabel}>ODAK KASLAR / NOTLAR</Text>
                         <TextInput
                           style={styles.input}
-                          value={dayData.focus}
+                          value={dayData.focus ?? ''}
                           onChangeText={(text) => handleUpdateDay(idx, { focus: text })}
                           onFocus={() => scrollToInput(idx, 'focus')}
                           placeholder="Örn: Göğüs, Omuz, Triceps"

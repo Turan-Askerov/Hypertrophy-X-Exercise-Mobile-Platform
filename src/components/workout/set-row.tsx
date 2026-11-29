@@ -10,6 +10,12 @@ import {
 } from 'react-native';
 
 import { AppColors, Colors, Radius, Typography } from '@/constants/theme';
+import {
+  clampSetReps,
+  clampSetWeight,
+  parseSetRepsInput,
+  parseSetWeightInput,
+} from '@/lib/number';
 import type { SetData } from '@/types/workout';
 
 export type SetRowProps = {
@@ -51,8 +57,9 @@ export const SetRow = React.memo(function SetRow({
   useEffect(() => {
     setWeightStr((prev) => {
       const currentNum = parseFloat(prev.replace(',', '.')) || 0;
-      if (set.weight_kg !== currentNum) {
-        return set.weight_kg > 0 ? String(set.weight_kg) : '';
+      const boundedWeight = clampSetWeight(set.weight_kg);
+      if (boundedWeight !== currentNum) {
+        return boundedWeight > 0 ? String(boundedWeight) : '';
       }
       return prev;
     });
@@ -61,29 +68,29 @@ export const SetRow = React.memo(function SetRow({
   useEffect(() => {
     setRepsStr((prev) => {
       const currentNum = parseInt(prev, 10) || 0;
-      if (set.reps !== currentNum) {
-        return set.reps > 0 ? String(set.reps) : '';
+      const boundedReps = clampSetReps(set.reps);
+      if (boundedReps !== currentNum) {
+        return boundedReps > 0 ? String(boundedReps) : '';
       }
       return prev;
     });
   }, [set.reps]);
 
   const handleWeightChange = (text: string) => {
-    setWeightStr(text);
-    const clean = text.replace(',', '.');
-    const val = parseFloat(clean);
+    const { text: nextText, value } = parseSetWeightInput(text);
+    setWeightStr(nextText);
     onChange({
       ...set,
-      weight_kg: isNaN(val) ? 0 : Math.max(0, val),
+      weight_kg: value,
     });
   };
 
   const handleRepsChange = (text: string) => {
-    setRepsStr(text);
-    const val = parseInt(text, 10);
+    const { text: nextText, value } = parseSetRepsInput(text);
+    setRepsStr(nextText);
     onChange({
       ...set,
-      reps: isNaN(val) ? 0 : Math.max(0, val),
+      reps: value,
     });
   };
 

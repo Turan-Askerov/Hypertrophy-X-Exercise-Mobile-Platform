@@ -1,4 +1,5 @@
 import { getNextAvailableSupersetLetter } from "../constants/superset.ts";
+import { clampSetReps, clampSetWeight } from "./number.ts";
 import type { Exercise } from "../types/exercise.ts";
 import type { ExerciseEntry, WorkoutCreate } from "../types/workout.ts";
 
@@ -106,7 +107,14 @@ export const workoutDraft = {
 
   updateExercise(index: number, updated: ExerciseEntry) {
     const next = [...currentDraft.exercises];
-    next[index] = updated;
+    next[index] = {
+      ...updated,
+      sets_data: (updated.sets_data ?? []).map((s) => ({
+        ...s,
+        weight_kg: clampSetWeight(s.weight_kg),
+        reps: clampSetReps(s.reps),
+      })),
+    };
     currentDraft = { ...currentDraft, exercises: next };
     notify();
   },
@@ -263,6 +271,8 @@ export const workoutDraft = {
         ...e,
         sets_data: e.sets_data.map((s) => ({
           ...s,
+          weight_kg: clampSetWeight(s.weight_kg),
+          reps: clampSetReps(s.reps),
           _id: s._id || generateSetId(),
         })),
       })),

@@ -16,6 +16,7 @@ Ana numaralandırma bu dosyadır. Alt adımlar 4.1, 4.2 gibi yazılır.
   - [x] 4.6 Son kontroller (dayanıklılık, güvenlik gözden geçirme)
   - [x] 4.7 İlk gerçek veri: antrenman geçmişini çekme (Aşama 4'ün çıktısı)
   - [ ] Backend hazırlığı: refresh token, API sürümleme, hx_pass temizliği (web), /register/confirm ve /reset-password hız sınırı (yayın öncesi)
+  - [ ] Gelecek Planı (RPG / Seçenek 2): XP, seviye, unvan ve kırmızı kartlı split serisi hesabının (`/api/rpg` veya `/api/user` içinde `rpg_state`, yerel `tz`/tarih desteğiyle) backend'de merkezileştirilip Web + Mobil'in tek kaynaktan beslenmesi (şu an Seçenek 1 ile `src/lib/rpg.ts` Web ile birebir eşitlenmiştir)
 - [x] **Aşama 5: Çekirdek özellik: antrenman kaydı.**
   - [x] 5.0 Tasarım temeli (renk, yazı, boşluk sabitleri, Radius, AppColors)
   - [x] 5.1 RIR→RPE ve hacim hesabı (TypeScript'e port, unit testli: rpe.test.ts, volume.test.ts)

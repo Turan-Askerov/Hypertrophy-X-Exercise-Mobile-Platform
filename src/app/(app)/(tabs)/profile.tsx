@@ -25,14 +25,18 @@ import Svg, { Path, Circle, Rect } from 'react-native-svg';
 
 import { authApi } from '@/api/auth';
 import { useAuth } from '@/auth/auth-provider';
+import { ProfileAvatarViewerModal } from '@/components/profile/profile-avatar-viewer-modal';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { ModernSwitch } from '@/components/ui/modern-switch';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spacing } from '@/constants/theme';
+import { useExercises } from '@/hooks/use-exercises';
+import { useExpertData } from '@/hooks/use-expert';
 import { useUser } from '@/hooks/use-user';
 import { useWorkouts } from '@/hooks/use-workouts';
+import { calculateRpgState } from '@/lib/rpg';
 import { formatTrDate } from '@/lib/rpe';
 
 // ─── Renk Token'ları (Geçmiş & Beslenme Sayfaları ile Birebir Uyumlu Cyber Dark) ───
@@ -468,106 +472,8 @@ const GOAL_OPTIONS = [
   },
 ] as const;
 
-// ─── RPG & XP Hesaplama Fonksiyonu ───
-
-const LEVEL_THRESHOLDS = [0, 500, 1000, 5000, 15000, 35000, 75000];
-const LEVEL_TITLES = [
-  'Çaylak',
-  'Çaylak',
-  'Demir Bükücü',
-  'Çelik İradesi',
-  'Spartalı',
-  'Titan',
-  'Yarı Tanrı',
-  'Olimposlu',
-];
-
-function calculateRpgState(workouts: any[]) {
-  const sorted = [...(workouts || [])].sort(
-    (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
-  );
-
-  let totalXP = 0;
-  sorted.forEach((w) => {
-    let exercises: any[] = [];
-    try {
-      if (typeof w.exercises === 'string') {
-        exercises = JSON.parse(w.exercises);
-      } else if (Array.isArray(w.exercises)) {
-        exercises = w.exercises;
-      }
-    } catch {
-      exercises = [];
-    }
-
-    const completedSets = exercises.reduce((acc: number, ex: any) => {
-      const sets = Array.isArray(ex.sets) ? ex.sets : [];
-      return acc + sets.filter((s: any) => s && (s.completed ?? true)).length;
-    }, 0);
-
-    totalXP += 50 + completedSets * 10;
-  });
-
-  let currentLevel = 1;
-  for (let i = LEVEL_THRESHOLDS.length - 1; i >= 0; i--) {
-    if (totalXP >= LEVEL_THRESHOLDS[i]) {
-      currentLevel = i + 1;
-      break;
-    }
-  }
-
-  const levelTitle = LEVEL_TITLES[currentLevel - 1] || 'Efsane';
-  const currentThreshold = LEVEL_THRESHOLDS[currentLevel - 1] || 0;
-  const nextThreshold = LEVEL_THRESHOLDS[currentLevel] || currentThreshold * 2;
-  const levelSize = nextThreshold - currentThreshold;
-  const xpInCurrentLevel = Math.max(0, totalXP - currentThreshold);
-  const progressPercent = Math.min(
-    100,
-    Math.max(0, Math.round((xpInCurrentLevel / (levelSize || 1)) * 100))
-  );
-  const xpLeft = Math.max(0, nextThreshold - totalXP);
-
-  // Seri Hesaplama
-  let streakWeeks = 0;
-  if (sorted.length > 0) {
-    const today = new Date();
-    const workoutWeeks = new Set<string>();
-    sorted.forEach((w) => {
-      const d = new Date(w.date);
-      const startOfYear = new Date(d.getFullYear(), 0, 1);
-      const weekNo = Math.ceil(
-        ((d.getTime() - startOfYear.getTime()) / 86400000 + startOfYear.getDay() + 1) / 7
-      );
-      workoutWeeks.add(`${d.getFullYear()}-W${weekNo}`);
-    });
-
-    const currStartOfYear = new Date(today.getFullYear(), 0, 1);
-    let checkWeek = Math.ceil(
-      ((today.getTime() - currStartOfYear.getTime()) / 86400000 + currStartOfYear.getDay() + 1) / 7
-    );
-    let checkYear = today.getFullYear();
-
-    while (workoutWeeks.has(`${checkYear}-W${checkWeek}`)) {
-      streakWeeks++;
-      checkWeek--;
-      if (checkWeek <= 0) {
-        checkYear--;
-        checkWeek = 52;
-      }
-    }
-  }
-
-  return {
-    totalXP,
-    currentLevel,
-    levelTitle,
-    xpInCurrentLevel,
-    levelSize,
-    progressPercent,
-    xpLeft,
-    streakWeeks,
-  };
-}
+// RPG & XP hesaplaması Web ile 1:1 uyumlu ortak `src/lib/rpg.ts` modülüne taşındı.
+// Gelecek planı (Seçenek 2 — Backend API merkezileştirme) notu `src/lib/rpg.ts` ve `docs/` altındadır.
 
 function normalizeFitnessLevel(raw?: string | null): string {
   if (!raw) return 'Intermediate';
@@ -1690,6 +1596,8 @@ export default function ProfileScreen() {
   const router = useRouter();
   const { signOut, state: authState } = useAuth();
   const { workouts } = useWorkouts();
+  const { exercises: catalogExercises } = useExercises();
+  const { expertData } = useExpertData();
   const {
     user,
     loading,
@@ -1739,6 +1647,7 @@ export default function ProfileScreen() {
   const [deleteMaskedEmail, setDeleteMaskedEmail] = useState('');
   const [logoutConfirmVisible, setLogoutConfirmVisible] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [avatarViewerVisible, setAvatarViewerVisible] = useState(false);
 
   // Aktif kullanıcı adı (user veya auth oturumundan)
   const currentUsername = useMemo(() => {
@@ -1773,8 +1682,17 @@ export default function ProfileScreen() {
     };
   }, []);
 
-  // RPG & XP Durumu
-  const rpgState = useMemo(() => calculateRpgState(workouts), [workouts]);
+  // RPG & XP Durumu (Web ile 1:1 uyumlu: kalibrasyon, overload XP, unvan ve kırmızı kartlı seri)
+  const rpgState = useMemo(
+    () =>
+      calculateRpgState({
+        workouts,
+        exercises: catalogExercises,
+        user,
+        expertRecommendation: expertData?.recommendation,
+      }),
+    [workouts, catalogExercises, user, expertData?.recommendation]
+  );
 
   // ─── Dinamik Kullanıcı Antrenman & Devamlılık İstatistikleri ───
   const workoutStats = useMemo(() => {
@@ -2135,7 +2053,13 @@ export default function ProfileScreen() {
            ═══════════════════════════════════════════════ */}
         <Card style={styles.userCard}>
           <View style={styles.userCardTopRow}>
-            <View style={styles.avatarCircle}>
+            <TouchableOpacity
+              style={styles.avatarCircle}
+              onPress={() => setAvatarViewerVisible(true)}
+              activeOpacity={0.85}
+              accessibilityRole="button"
+              accessibilityLabel="Profil fotoğrafını büyüt"
+            >
               {user.avatar_url?.trim() ? (
                 <Image
                   source={{ uri: user.avatar_url.trim() }}
@@ -2147,7 +2071,7 @@ export default function ProfileScreen() {
                   {(user.nickname?.trim() || user.username || 'HX').slice(0, 2).toUpperCase()}
                 </Text>
               )}
-            </View>
+            </TouchableOpacity>
 
             <View style={styles.userInfo}>
               <View style={styles.nameRow}>
@@ -2179,9 +2103,23 @@ export default function ProfileScreen() {
               <View>
                 <Text style={styles.rpgLabel}>GELİŞİM SEVİYESİ</Text>
                 <View style={styles.rpgTitleRow}>
-                  <Text style={styles.rpgLevelTitle}>{rpgState.levelTitle}</Text>
-                  <View style={styles.rpgLevelBadge}>
-                    <Text style={styles.rpgLevelBadgeText}>LVL {rpgState.currentLevel}</Text>
+                  <Text style={styles.rpgLevelTitle}>
+                    {rpgState.isCalibrationComplete ? rpgState.levelTitle : '10 Kas Kalibrasyonu'}
+                  </Text>
+                  <View
+                    style={[
+                      styles.rpgLevelBadge,
+                      !rpgState.isCalibrationComplete && styles.rpgLevelBadgeLocked,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.rpgLevelBadgeText,
+                        !rpgState.isCalibrationComplete && styles.rpgLevelBadgeLockedText,
+                      ]}
+                    >
+                      {rpgState.isCalibrationComplete ? `LVL ${rpgState.currentLevel}` : '🔒 KİLİTLİ'}
+                    </Text>
                   </View>
                 </View>
               </View>
@@ -2195,16 +2133,29 @@ export default function ProfileScreen() {
 
             <View style={styles.rpgProgressSection}>
               <View style={styles.rpgProgressHeader}>
-                <Text style={styles.rpgProgressLabel}>SEVİYE İLERLEMESİ</Text>
+                <Text style={styles.rpgProgressLabel}>
+                  {rpgState.isCalibrationComplete
+                    ? 'SEVİYE İLERLEMESİ'
+                    : 'KALİBRASYON İLERLEMESİ'}
+                </Text>
                 <Text style={styles.rpgProgressValue}>
-                  {rpgState.xpInCurrentLevel} / {rpgState.levelSize} XP (%{rpgState.progressPercent})
+                  {rpgState.isCalibrationComplete
+                    ? `${rpgState.xpInCurrentLevel} / ${rpgState.levelSize} XP (%${rpgState.progressPercent})`
+                    : `${rpgState.completedCount} / ${rpgState.totalRequired} Kas (%${rpgState.calibrationPercent})`}
                 </Text>
               </View>
               <View style={styles.rpgProgressBarTrack}>
                 <View
                   style={[
                     styles.rpgProgressBarFill,
-                    { width: `${rpgState.progressPercent}%` },
+                    !rpgState.isCalibrationComplete && styles.rpgProgressBarFillLocked,
+                    {
+                      width: `${
+                        rpgState.isCalibrationComplete
+                          ? rpgState.progressPercent
+                          : rpgState.calibrationPercent
+                      }%`,
+                    },
                   ]}
                 />
               </View>
@@ -2212,9 +2163,17 @@ export default function ProfileScreen() {
 
             <View style={styles.rpgBottomRow}>
               <Text style={styles.rpgNextText}>
-                🎯 Seviye {rpgState.currentLevel + 1} için {rpgState.xpLeft} XP kaldı
+                {!rpgState.isCalibrationComplete
+                  ? `🎯 Açılması için ${rpgState.totalRequired - rpgState.completedCount} kas kaldı`
+                  : rpgState.nextTarget > rpgState.prevTarget && rpgState.xpLeft > 0
+                  ? `🎯 Seviye ${rpgState.currentLevel + 1} için ${rpgState.xpLeft} XP kaldı`
+                  : '👑 Maksimum seviyeye ulaştın!'}
               </Text>
-              <Text style={styles.rpgTotalXpText}>{rpgState.totalXP} XP Toplam</Text>
+              <Text style={styles.rpgTotalXpText}>
+                {rpgState.isCalibrationComplete
+                  ? `${rpgState.totalXP} XP Toplam`
+                  : `${rpgState.completedCount}/${rpgState.totalRequired} Kas`}
+              </Text>
             </View>
           </View>
 
@@ -2836,6 +2795,16 @@ export default function ProfileScreen() {
         onConfirm={handleLogout}
         onCancel={() => setLogoutConfirmVisible(false)}
       />
+
+      {/* 11. INSTAGRAM TARZI PROFİL FOTOĞRAFI BÜYÜTME PANOSU */}
+      <ProfileAvatarViewerModal
+        visible={avatarViewerVisible}
+        avatarUri={user.avatar_url}
+        displayName={user.nickname?.trim() || user.username}
+        username={user.username}
+        onClose={() => setAvatarViewerVisible(false)}
+        onEditPress={() => router.push('/profile-edit')}
+      />
     </SafeAreaView>
   );
 }
@@ -3010,6 +2979,13 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: colors.purpleLight,
   },
+  rpgLevelBadgeLocked: {
+    backgroundColor: colors.amberBg,
+    borderColor: colors.amberBorder,
+  },
+  rpgLevelBadgeLockedText: {
+    color: colors.amberLight,
+  },
   rpgStreakPill: {
     backgroundColor: colors.dangerBg,
     paddingHorizontal: 9,
@@ -3052,6 +3028,9 @@ const styles = StyleSheet.create({
     height: '100%',
     backgroundColor: colors.purpleLight,
     borderRadius: 4,
+  },
+  rpgProgressBarFillLocked: {
+    backgroundColor: colors.amberLight,
   },
   rpgBottomRow: {
     flexDirection: 'row',

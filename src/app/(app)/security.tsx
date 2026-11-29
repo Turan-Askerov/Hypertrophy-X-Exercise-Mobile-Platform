@@ -18,7 +18,7 @@ import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { useUser } from '@/hooks/use-user';
-import { formatTrDate } from '@/lib/rpe';
+import { formatLocalTimestampTrDate } from '@/lib/rpe';
 
 // ─── Renk Token'ları (Cyber Dark Paleti) ───
 const colors = {
@@ -233,11 +233,15 @@ export default function SecurityScreen() {
 
   const [localPasswordChangedDate, setLocalPasswordChangedDate] = useState<string | null>(null);
 
-  const lastPasswordDate =
+  const resolvedPasswordTimestamp =
     localPasswordChangedDate ||
-    (user?.updated_at ? formatTrDate(user.updated_at) : null) ||
-    (user?.created_at ? formatTrDate(user.created_at) : null) ||
-    'Bilinmiyor';
+    user?.password_changed_at ||
+    user?.created_at ||
+    null;
+
+  const lastPasswordDate = resolvedPasswordTimestamp
+    ? formatLocalTimestampTrDate(resolvedPasswordTimestamp)
+    : 'Bilinmiyor';
 
   // ─── Klavye ve Scroll Yönetimi ───
   const scrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
@@ -378,7 +382,7 @@ export default function SecurityScreen() {
         code: trimmedCode,
       });
       Alert.alert('Başarılı', res.message || 'Şifreniz başarıyla güncellendi.');
-      setLocalPasswordChangedDate(formatTrDate(new Date().toISOString()));
+      setLocalPasswordChangedDate(res.password_changed_at || new Date().toISOString());
       setPasswordStep('request');
       setOldPassword('');
       setNewPassword('');

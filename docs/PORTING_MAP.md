@@ -27,6 +27,7 @@ frontend/index.html satır numaraları yaklaşıktır (~).
 | `src/lib/number.ts` | backend/expert_system/recommendation.py (_number) | toNumber ve sayı yardımcıları |
 | `src/lib/volume.ts` | frontend/index.html ~32113 | canlı antrenman istatistikleri: set ve hacim toplamları |
 | `src/lib/priority.ts` | backend/expert_system/evaluator.py | öncelik değerinden ton: Koruma/Kontrollü/Planlanabilir |
+| `src/lib/rpg.ts` | frontend/index.html ~32309-32748 | 10 kas kalibrasyonu, compound/overload XP, seviye, unvan ve kırmızı kartlı split serisi |
 | `src/db/schema.ts` | backend/postgres_schema.py | cihazdaki yerel tablo şeması (offline aşaması) |
 | `src/db/client.ts` | backend/core/database.py | yerel SQLite bağlantısı (offline aşaması) |
 | `src/sync/queue.ts` | backend/routers/workouts.py | bekleyen işlem kuyruğu (offline aşaması) |
@@ -73,3 +74,8 @@ frontend/index.html satır numaraları yaklaşıktır (~).
 | — (mobilde yok) | backend/Procfile, railway.toml, render.yaml | sunucu dağıtımı; mobilde app.json ve ileride eas.json |
 | — (mobilde yok) | backend/requirements.txt | mobilde package.json karşılığıdır |
 | — (mobilde yok) | backend/tests/* | mobil testler test aracı kurulunca __tests__/ içine gelir |
+
+## Gelecek Planı (RPG / Seviye Merkezileştirme — Seçenek 2)
+
+- **Mevcut durum (Seçenek 1):** RPG, 10 kas kalibrasyonu, overload XP, unvanlar ve kırmızı kartlı split serisi mobil tarafta [`src/lib/rpg.ts`](../src/lib/rpg.ts) içinde Web ([`frontend/index.html`](../../Hypertrophy-X-v4.0/frontend/index.html)) ile birebir eşitlenmiştir; yeni API sözleşmesi açılmamıştır.
+- **Gelecek planı (Seçenek 2):** Puanlama kuralları sık güncellenecekse veya liderlik tablosu / sunucu doğrulaması gerekecekse, bu hesap backend üzerinde ortak bir `/api/rpg` (veya `/api/user` yanıtında `rpg_state`) endpoint'ine taşınarak Web ve Mobil tek kaynaktan beslenmelidir (streak için yerel `tz` / tarih parametresi geçilmelidir).
