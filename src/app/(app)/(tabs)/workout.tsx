@@ -40,17 +40,19 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import Svg, { Path } from 'react-native-svg';
 
-import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import {
+  ConfirmDialog,
+  FinishWorkoutDialog,
+  FutureDateModal,
+  WorkoutSaveSuccessModal,
+  WorkoutValidationModal,
+} from '@/components/ui/alert-panels';
 import { ExerciseList } from '@/components/workout/exercise-list';
-import { FinishWorkoutDialog } from '@/components/workout/finish-workout-dialog';
-import { FutureDateModal } from '@/components/workout/future-date-modal';
 import { GymPickerModal } from '@/components/workout/gym-picker-modal';
 import { LiveStatsBar } from '@/components/workout/live-stats-bar';
 import { RestTimer } from '@/components/workout/rest-timer';
 import { WorkoutCalendarModal } from '@/components/workout/workout-calendar-modal';
 import { WorkoutCalendarView } from '@/components/workout/workout-calendar-view';
-import { WorkoutSaveSuccessModal } from '@/components/workout/workout-save-success-modal';
-import { WorkoutValidationModal } from '@/components/workout/workout-validation-modal';
 import { WorkoutTimerBar } from '@/components/workout/workout-timer-bar';
 import { WorkoutNote } from '@/components/workout/workout-note';
 import { AppColors, Radius, Spacing, Typography } from '@/constants/theme';

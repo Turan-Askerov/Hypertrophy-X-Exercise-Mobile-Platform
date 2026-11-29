@@ -291,6 +291,19 @@ function CalendarIcon({ color = colors.cyan, size = 14 }: { color?: string; size
   );
 }
 
+function ExpertPulseIcon({ color = colors.emeraldLight, size = 20 }: { color?: string; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
+      <Path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="2.2"
+        d="M3 12h4l3-7 4 14 3-7h4"
+      />
+    </Svg>
+  );
+}
+
 export default function ProgramPoolScreen() {
   const router = useRouter();
   const { user } = useUser();
@@ -408,6 +421,30 @@ export default function ProgramPoolScreen() {
                 </View>
                 <Text style={styles.createOwnSubtitle}>
                   Gün gün kendi split ve kas odaklarınızı sıfırdan oluşturun →
+                </Text>
+              </View>
+            </View>
+          </TouchableOpacity>
+
+          {/* 2. UZMAN SİSTEMİ SPLIT ÖNERİSİ KARTI */}
+          <TouchableOpacity
+            style={styles.expertSplitHeroBtn}
+            onPress={() => router.push('/(app)/analyze?tab=split' as any)}
+            activeOpacity={0.82}
+          >
+            <View style={styles.createOwnHeroLeft}>
+              <View style={styles.expertSplitIconCircle}>
+                <ExpertPulseIcon size={20} color={colors.emeraldLight} />
+              </View>
+              <View style={styles.createOwnTextGroup}>
+                <View style={styles.createOwnTitleRow}>
+                  <Text style={styles.createOwnTitle}>Uzman Sistemi Split Önerisi</Text>
+                  <View style={styles.expertSplitBadge}>
+                    <Text style={styles.expertSplitBadgeText}>Akıllı</Text>
+                  </View>
+                </View>
+                <Text style={styles.expertSplitSubtitle}>
+                  Ekipman, hedef kas ve sakatlık durumuna göre sana özel split →
                 </Text>
               </View>
             </View>
@@ -669,13 +706,55 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: 'rgba(168, 85, 247, 0.45)',
     padding: 16,
-    marginBottom: 22,
+    marginBottom: 12,
     overflow: 'hidden',
     shadowColor: colors.purple,
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
     shadowRadius: 10,
     elevation: 0,
+  },
+  expertSplitHeroBtn: {
+    backgroundColor: '#0E1A1E',
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderColor: 'rgba(52, 211, 153, 0.42)',
+    padding: 16,
+    marginBottom: 22,
+    overflow: 'hidden',
+    shadowColor: colors.emeraldLight,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 10,
+    elevation: 0,
+  },
+  expertSplitIconCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(16, 185, 129, 0.18)',
+    borderWidth: 1.2,
+    borderColor: colors.emeraldLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  expertSplitBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+    backgroundColor: colors.emeraldLight,
+  },
+  expertSplitBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#080B14',
+  },
+  expertSplitSubtitle: {
+    fontSize: 12,
+    color: '#A7F3D0',
+    marginTop: 3,
+    lineHeight: 16,
+    fontWeight: '500',
   },
   createOwnHeroLeft: {
     flexDirection: 'row',

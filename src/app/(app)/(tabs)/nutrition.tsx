@@ -25,7 +25,7 @@ import { useFocusEffect } from 'expo-router';
 import Svg, { Circle, Line, Path } from 'react-native-svg';
 
 import { NutritionChartBar } from '@/components/nutrition/nutrition-chart-bar';
-import { NutritionSaveSuccessModal } from '@/components/nutrition/nutrition-save-success-modal';
+import { NutritionSaveSuccessModal } from '@/components/ui/alert-panels';
 import { useNutrition } from '@/hooks/use-nutrition';
 import { useUser } from '@/hooks/use-user';
 

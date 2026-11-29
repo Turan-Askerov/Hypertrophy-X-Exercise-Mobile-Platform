@@ -35,7 +35,7 @@ frontend/index.html satır numaraları yaklaşıktır (~).
 | `src/components/ui/card.tsx` | frontend/index.html (kart stilleri) | ortak kart |
 | `src/components/ui/text-field.tsx` | frontend/index.html (form alanları) | metin ve sayı girişi |
 | `src/components/ui/date-picker-sheet.tsx` | frontend/index.html ~32157 ve ~35114 | tarih seçici (antrenman ve beslenme için ortak) |
-| `src/components/ui/confirm-dialog.tsx` | frontend/index.html ~33242 | silme onay penceresi |
+| `src/components/ui/alert-panels.tsx` | frontend/index.html ~33242 | ortak uyarı, kalıcı silme, doğrulama ve başarı özet panoları (ConfirmDialog, DangerConfirmModal, SuccessSummaryModal ve alt panolar) |
 | `src/components/ui/segmented-control.tsx` | frontend/index.html ~35791 | haftalık/aylık/genel zaman dilimi seçici |
 | `src/components/ui/progress-bar.tsx` | frontend/index.html ~35484 | makro ilerleme çubuğu |
 | `src/components/ui/skeleton.tsx` | yeni (webde yok) | yükleniyor iskeleti |

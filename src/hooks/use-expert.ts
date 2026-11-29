@@ -2,10 +2,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { expertApi } from '@/api/expert';
 import type {
   ExpertDataState,
+  SaveDomsRequest,
   SaveEquipmentPreferencesRequest,
   SaveGoalsRequest,
   SaveGymRequest,
+  SaveInjuryRequest,
   SaveMovementPreferencesRequest,
+  UpdateDomsEntryRequest,
 } from '@/types/expert';
 
 export const EXPERT_DATA_QUERY_KEY = ['expert', 'data'];
@@ -64,6 +67,84 @@ export function useExpertData() {
     },
   });
 
+  const upsertDomsMutation = useMutation({
+    mutationFn: (data: SaveDomsRequest) => expertApi.upsertDoms(data),
+    onSuccess: (updatedState) => {
+      queryClient.setQueryData(EXPERT_DATA_QUERY_KEY, updatedState);
+    },
+  });
+
+  const saveDomsBatchMutation = useMutation({
+    mutationFn: async (items: SaveDomsRequest[]) => {
+      let latestState: ExpertDataState | null = null;
+      for (const item of items) {
+        latestState = await expertApi.upsertDoms(item);
+      }
+      return latestState ?? (await expertApi.getExpertData());
+    },
+    onSuccess: (updatedState) => {
+      queryClient.setQueryData(EXPERT_DATA_QUERY_KEY, updatedState);
+    },
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: EXPERT_DATA_QUERY_KEY });
+    },
+  });
+
+  const updateDomsEntryMutation = useMutation({
+    mutationFn: ({
+      reportDate,
+      muscleGroup,
+      data,
+    }: {
+      reportDate: string;
+      muscleGroup: string;
+      data: UpdateDomsEntryRequest;
+    }) => expertApi.updateDomsEntry(reportDate, muscleGroup, data),
+    onSuccess: (updatedState) => {
+      queryClient.setQueryData(EXPERT_DATA_QUERY_KEY, updatedState);
+    },
+  });
+
+  const deleteDomsEntryMutation = useMutation({
+    mutationFn: ({
+      reportDate,
+      muscleGroup,
+    }: {
+      reportDate: string;
+      muscleGroup: string;
+    }) => expertApi.deleteDomsEntry(reportDate, muscleGroup),
+    onSuccess: (updatedState) => {
+      queryClient.setQueryData(EXPERT_DATA_QUERY_KEY, updatedState);
+    },
+  });
+
+  const createInjuryMutation = useMutation({
+    mutationFn: (data: SaveInjuryRequest) => expertApi.createInjury(data),
+    onSuccess: (updatedState) => {
+      queryClient.setQueryData(EXPERT_DATA_QUERY_KEY, updatedState);
+    },
+  });
+
+  const updateInjuryMutation = useMutation({
+    mutationFn: ({
+      injuryId,
+      data,
+    }: {
+      injuryId: string;
+      data: SaveInjuryRequest;
+    }) => expertApi.updateInjury(injuryId, data),
+    onSuccess: (updatedState) => {
+      queryClient.setQueryData(EXPERT_DATA_QUERY_KEY, updatedState);
+    },
+  });
+
+  const deleteInjuryMutation = useMutation({
+    mutationFn: (injuryId: string) => expertApi.deleteInjury(injuryId),
+    onSuccess: (updatedState) => {
+      queryClient.setQueryData(EXPERT_DATA_QUERY_KEY, updatedState);
+    },
+  });
+
   return {
     ...query,
     expertData: query.data,
@@ -73,5 +154,12 @@ export function useExpertData() {
     saveEquipmentMutation,
     saveMovementMutation,
     saveGoalsMutation,
+    upsertDomsMutation,
+    saveDomsBatchMutation,
+    updateDomsEntryMutation,
+    deleteDomsEntryMutation,
+    createInjuryMutation,
+    updateInjuryMutation,
+    deleteInjuryMutation,
   };
 }

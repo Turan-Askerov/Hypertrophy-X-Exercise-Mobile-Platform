@@ -12,7 +12,7 @@ import Svg, { Path } from 'react-native-svg';
 
 import { Radius } from '@/constants/theme';
 import { formatTrDate } from '@/lib/rpe';
-import { FutureDateModal } from './future-date-modal';
+import { FutureDateModal } from '@/components/ui/alert-panels';
 
 export type WorkoutCalendarViewProps = {
   selectedDate: string; // ISO "YYYY-MM-DD"

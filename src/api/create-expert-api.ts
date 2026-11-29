@@ -1,9 +1,12 @@
 import type {
   ExpertDataState,
+  SaveDomsRequest,
   SaveEquipmentPreferencesRequest,
   SaveGoalsRequest,
   SaveGymRequest,
+  SaveInjuryRequest,
   SaveMovementPreferencesRequest,
+  UpdateDomsEntryRequest,
 } from '../types/expert';
 import type { ApiCaller } from './create-auth-api';
 
@@ -66,6 +69,62 @@ export function createExpertApi(client: ApiCaller) {
     });
   }
 
+  function upsertDoms(data: SaveDomsRequest): Promise<ExpertDataState> {
+    return client.call<ExpertDataState>('/api/expert-data/doms', {
+      method: 'PUT',
+      body: data,
+      auth: true,
+    });
+  }
+
+  function updateDomsEntry(
+    reportDate: string,
+    muscleGroup: string,
+    data: UpdateDomsEntryRequest
+  ): Promise<ExpertDataState> {
+    return client.call<ExpertDataState>(
+      `/api/expert-data/doms/${encodeURIComponent(reportDate)}/${encodeURIComponent(muscleGroup)}`,
+      {
+        method: 'PUT',
+        body: data,
+        auth: true,
+      }
+    );
+  }
+
+  function deleteDomsEntry(reportDate: string, muscleGroup: string): Promise<ExpertDataState> {
+    return client.call<ExpertDataState>(
+      `/api/expert-data/doms/${encodeURIComponent(reportDate)}/${encodeURIComponent(muscleGroup)}`,
+      {
+        method: 'DELETE',
+        auth: true,
+      }
+    );
+  }
+
+  function createInjury(data: SaveInjuryRequest): Promise<ExpertDataState> {
+    return client.call<ExpertDataState>('/api/expert-data/injuries', {
+      method: 'POST',
+      body: data,
+      auth: true,
+    });
+  }
+
+  function updateInjury(injuryId: string, data: SaveInjuryRequest): Promise<ExpertDataState> {
+    return client.call<ExpertDataState>(`/api/expert-data/injuries/${encodeURIComponent(injuryId)}`, {
+      method: 'PUT',
+      body: data,
+      auth: true,
+    });
+  }
+
+  function deleteInjury(injuryId: string): Promise<ExpertDataState> {
+    return client.call<ExpertDataState>(`/api/expert-data/injuries/${encodeURIComponent(injuryId)}`, {
+      method: 'DELETE',
+      auth: true,
+    });
+  }
+
   return {
     getExpertData,
     createGym,
@@ -74,6 +133,12 @@ export function createExpertApi(client: ApiCaller) {
     saveEquipmentPreferences,
     saveMovementPreferences,
     saveGoals,
+    upsertDoms,
+    updateDomsEntry,
+    deleteDomsEntry,
+    createInjury,
+    updateInjury,
+    deleteInjury,
   };
 }
 

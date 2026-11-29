@@ -47,6 +47,20 @@ function BellIcon({ size = 18, color = '#A98BFF' }: { size?: number; color?: str
   );
 }
 
+function ExpertPulseIcon({ size = 15, color = '#C084FC' }: { size?: number; color?: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M3 12h4l3-7 4 14 3-7h4"
+        stroke={color}
+        strokeWidth={2.2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
 // ─── Ay İsmi Formatlayıcı (YYYY-MM -> "Kasım 2026") ───
 function formatMonthTR(yearMonth: string): string {
   const [y, m] = yearMonth.split('-').map(Number);
@@ -1539,13 +1553,25 @@ export default function DashboardScreen() {
             <Text style={styles.greetingDate}>{todayFormatted}</Text>
           </View>
 
-          <TouchableOpacity
-            style={styles.bellBtn}
-            activeOpacity={0.75}
-            onPress={() => setNotificationsModalOpen(true)}
-          >
-            <BellIcon size={18} color="#A98BFF" />
-          </TouchableOpacity>
+          <View style={styles.headerActions}>
+            <TouchableOpacity
+              style={styles.expertHeaderBtn}
+              activeOpacity={0.75}
+              onPress={() => router.push('/(app)/analyze' as any)}
+              accessibilityLabel="Uzman Sistemi"
+            >
+              <ExpertPulseIcon size={15} color="#C084FC" />
+              <Text style={styles.expertHeaderBtnText}>Analiz</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.bellBtn}
+              activeOpacity={0.75}
+              onPress={() => setNotificationsModalOpen(true)}
+            >
+              <BellIcon size={18} color="#A98BFF" />
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* ─── 2. HERO KART: BUGÜNÜN PLANI (Dinamik ve Uyumlaştırılmış) ─── */}
@@ -2214,6 +2240,27 @@ const styles = StyleSheet.create({
     color: '#8E99B5',
     marginTop: 2,
     fontWeight: '500',
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  expertHeaderBtn: {
+    height: 38,
+    paddingHorizontal: 11,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(168, 85, 247, 0.35)',
+    backgroundColor: 'rgba(139, 92, 246, 0.14)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  expertHeaderBtnText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#D8B4FE',
   },
   bellBtn: {
     width: 38,

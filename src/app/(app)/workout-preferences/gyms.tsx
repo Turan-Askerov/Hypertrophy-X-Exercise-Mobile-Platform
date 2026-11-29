@@ -23,6 +23,7 @@ import { useRouter } from 'expo-router';
 import Svg, { Path } from 'react-native-svg';
 
 import { useExpertData } from '@/hooks/use-expert';
+import { DangerConfirmModal } from '@/components/ui/alert-panels';
 import { ModernSwitch } from '@/components/ui/modern-switch';
 import type { Gym, GymEquipmentCatalogItem } from '@/types/expert';
 
@@ -577,6 +578,7 @@ export default function GymsScreen() {
   const [modalVisible, setModalVisible] = useState(false);
   const [modalKey, setModalKey] = useState(0);
   const [editingGym, setEditingGym] = useState<Gym | null>(null);
+  const [gymToDelete, setGymToDelete] = useState<Gym | null>(null);
   const [activeGymIndex, setActiveGymIndex] = useState(0);
 
   const openAddModal = () => {
@@ -607,24 +609,20 @@ export default function GymsScreen() {
   };
 
   const handleDeleteGym = (gym: Gym) => {
-    Alert.alert(
-      'Salonu Sil',
-      `"${gym.name}" salonunu silmek istediğine emin misin?`,
-      [
-        { text: 'Vazgeç', style: 'cancel' },
-        {
-          text: 'Sil',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await deleteGymMutation.mutateAsync(gym.id);
-            } catch (err: any) {
-              Alert.alert('Hata', err?.message || 'Salon silinemedi.');
-            }
-          },
-        },
-      ]
-    );
+    setGymToDelete(gym);
+  };
+
+  const handleConfirmDeleteGym = async () => {
+    if (!gymToDelete) return;
+    const targetGym = gymToDelete;
+    try {
+      await deleteGymMutation.mutateAsync(targetGym.id);
+      setGymToDelete(null);
+      setActiveGymIndex((prev) => Math.max(0, Math.min(prev, Math.max(0, gyms.length - 2))));
+    } catch (err: any) {
+      setGymToDelete(null);
+      Alert.alert('Hata', err?.message || 'Salon silinemedi.');
+    }
   };
 
   return (
@@ -942,6 +940,35 @@ export default function GymsScreen() {
         onClose={() => setModalVisible(false)}
         onSave={handleModalSave}
         isSaving={createGymMutation.isPending || updateGymMutation.isPending}
+      />
+
+      {/* Salon Silme Onay Panosu */}
+      <DangerConfirmModal
+        visible={gymToDelete !== null}
+        title="Salonu Silmeyi Onayla"
+        subtitle="Kayıtlı salon ve ekipman tanımı kaldırılacak"
+        highlightText={
+          gymToDelete
+            ? `"${gymToDelete.name}" (${gymToDelete.equipment.length} Ekipman${
+                gymToDelete.is_default ? ' · Varsayılan Salon' : ''
+              })`
+            : ''
+        }
+        descriptionText=" ve bu salona ait ekipman ayarları kalıcı olarak silinecektir."
+        warningText={
+          gymToDelete?.is_default
+            ? 'Bu varsayılan salonunuzdur. İşlem geri alınamaz; silmek istediğinize emin misiniz?'
+            : 'Bu işlem geri alınamaz. Salonu silmek istediğinize emin misiniz?'
+        }
+        cancelText="Vazgeç"
+        confirmText="Evet, Salonu Sil"
+        busy={deleteGymMutation.isPending}
+        onCancel={() => {
+          if (!deleteGymMutation.isPending) {
+            setGymToDelete(null);
+          }
+        }}
+        onConfirm={handleConfirmDeleteGym}
       />
     </SafeAreaView>
   );

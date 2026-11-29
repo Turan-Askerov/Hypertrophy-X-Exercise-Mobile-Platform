@@ -19,7 +19,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
-import { ProfileSaveSuccessModal } from '@/components/profile/profile-save-success-modal';
+import { ProfileSaveSuccessModal } from '@/components/ui/alert-panels';
 import { Card } from '@/components/ui/card';
 import { useUser } from '@/hooks/use-user';
 

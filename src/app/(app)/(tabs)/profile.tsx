@@ -28,7 +28,7 @@ import { useAuth } from '@/auth/auth-provider';
 import { ProfileAvatarViewerModal } from '@/components/profile/profile-avatar-viewer-modal';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { ConfirmDialog } from '@/components/ui/alert-panels';
 import { ModernSwitch } from '@/components/ui/modern-switch';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spacing } from '@/constants/theme';
@@ -165,6 +165,19 @@ function TrophyIcon({ color = colors.amberLight, size = 20 }: { color?: string; 
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 21h8m-4-4v4M5 4h14v4a7 7 0 01-14 0V4z" />
       <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 6H3a2 2 0 00-2 2v1a4 4 0 004 4h0m14-7h2a2 2 0 012 2v1a4 4 0 01-4 4h0" />
+    </Svg>
+  );
+}
+
+function ExpertPulseIcon({ color = colors.emeraldLight, size = 20 }: { color?: string; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
+      <Path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="2"
+        d="M3 12h4l3-7 4 14 3-7h4"
+      />
     </Svg>
   );
 }
@@ -2285,6 +2298,12 @@ export default function ProfileScreen() {
             title="Antrenman Tercihleri"
             subtitle="Kayıtlı salonlar, hareketler ve ekipmanlar"
             onPress={() => router.push('/(app)/workout-preferences' as any)}
+          />
+          <SettingItem
+            icon={<ExpertPulseIcon color={colors.emeraldLight} />}
+            title="Uzman Sistemi & Analiz"
+            subtitle="Kas ağrısı (DOMS), sakatlık durumu ve önerilen split"
+            onPress={() => router.push('/(app)/analyze' as any)}
           />
           <SettingItem
             icon={<ScaleIcon color={colors.purpleLight} />}

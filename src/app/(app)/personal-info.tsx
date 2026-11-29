@@ -21,7 +21,7 @@ import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import Svg, { Circle, Defs, LinearGradient, Path, Stop } from 'react-native-svg';
 
-import { PersonalInfoSaveSuccessModal } from '@/components/profile/personal-info-save-success-modal';
+import { PersonalInfoSaveSuccessModal } from '@/components/ui/alert-panels';
 import { Card } from '@/components/ui/card';
 import { useUser } from '@/hooks/use-user';
 import { formatTrDate } from '@/lib/rpe';

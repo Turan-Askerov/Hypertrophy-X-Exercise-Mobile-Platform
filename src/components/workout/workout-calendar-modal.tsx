@@ -13,7 +13,7 @@ import {
 import Svg, { Path } from 'react-native-svg';
 
 import { Radius, Spacing } from '@/constants/theme';
-import { FutureDateModal } from './future-date-modal';
+import { FutureDateModal } from '@/components/ui/alert-panels';
 
 export type WorkoutCalendarModalProps = {
   visible: boolean;

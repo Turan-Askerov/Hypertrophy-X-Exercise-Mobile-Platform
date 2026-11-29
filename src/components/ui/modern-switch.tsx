@@ -61,7 +61,7 @@ export function ModernSwitch({
 
   const translateX = anim.interpolate({
     inputRange: [0, 1],
-    outputRange: [2.5, 22.5],
+    outputRange: [3, 23],
   });
 
   return (
@@ -101,17 +101,17 @@ const styles = StyleSheet.create({
     width: 48,
     height: 28,
     borderRadius: 14,
-    borderWidth: 1.4,
+    borderWidth: 1,
     justifyContent: 'center',
   },
   thumb: {
     width: 20,
     height: 20,
     borderRadius: 10,
-    shadowColor: '#10B981',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.45,
-    shadowRadius: 3,
-    elevation: 3,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.3,
+    shadowRadius: 2.5,
+    elevation: 1,
   },
 });

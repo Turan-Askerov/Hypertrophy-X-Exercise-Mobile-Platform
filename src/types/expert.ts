@@ -38,6 +38,31 @@ export interface TargetMuscles {
   updated_at?: string;
 }
 
+export interface DomsDailyEntry {
+  muscle_group: string;
+  severity: number;
+  notes?: string;
+  updated_at?: string;
+}
+
+export interface DomsHistoryEntry extends DomsDailyEntry {
+  report_date: string;
+}
+
+export type InjuryType = 'tendon' | 'joint' | 'muscle_tissue' | 'bone' | 'nerve' | 'other';
+
+export interface InjuryRecord {
+  id: string;
+  area: string;
+  injury_type: InjuryType | string;
+  severity: number;
+  is_active: boolean;
+  started_on?: string | null;
+  notes?: string;
+  updated_at?: string;
+  created_at?: string;
+}
+
 export interface ExpertCatalog {
   primary_goals: Record<string, string>;
   detailed_muscles: DetailedMuscleCatalogItem[];
@@ -46,6 +71,11 @@ export interface ExpertCatalog {
   max_priority_muscles: number;
   injury_areas?: string[];
   injury_types?: Record<string, string>;
+  pain_scale?: {
+    min: number;
+    max: number;
+    labels: string[];
+  };
 }
 
 export interface ExpertDataState {
@@ -65,7 +95,8 @@ export interface ExpertDataState {
   equipment_source_label: string;
   target_muscles: TargetMuscles;
   catalog: ExpertCatalog;
-  injuries?: unknown[];
+  doms_daily?: Record<string, DomsDailyEntry[]>;
+  injuries?: InjuryRecord[];
   rpe_checkins?: unknown[];
   recommendation?: unknown;
   metrics?: unknown;
@@ -90,4 +121,23 @@ export interface SaveGoalsRequest {
   primary_goal: string;
   priority_muscles: string[];
   priority_note: string;
+}
+
+export interface SaveDomsRequest {
+  muscle_group: string;
+  severity: number;
+  notes?: string;
+}
+
+export interface UpdateDomsEntryRequest {
+  severity: number;
+  notes?: string;
+}
+
+export interface SaveInjuryRequest {
+  area: string;
+  injury_type: string;
+  severity: number;
+  is_active: boolean;
+  notes?: string;
 }
