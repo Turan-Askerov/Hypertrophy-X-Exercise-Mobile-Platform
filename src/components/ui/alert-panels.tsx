@@ -1100,7 +1100,9 @@ export function DangerConfirmModal({
               accessibilityRole="button"
               accessibilityLabel={cancelText}
             >
-              <Text style={dangerStyles.cancelBtnText}>{cancelText}</Text>
+              <Text style={dangerStyles.cancelBtnText} numberOfLines={1}>
+                {cancelText}
+              </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -1112,9 +1114,11 @@ export function DangerConfirmModal({
               accessibilityLabel={confirmText}
             >
               {busy ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
+                <ActivityIndicator size="small" color="#FB7185" />
               ) : (
-                <Text style={dangerStyles.confirmBtnText}>{confirmText}</Text>
+                <Text style={dangerStyles.confirmBtnText} numberOfLines={1}>
+                  {confirmText}
+                </Text>
               )}
             </TouchableOpacity>
           </View>
@@ -1222,36 +1226,41 @@ const dangerStyles = StyleSheet.create({
     gap: 10,
   },
   cancelBtn: {
-    backgroundColor: '#6D28D9',
-    borderWidth: 1,
-    borderColor: 'rgba(168, 85, 247, 0.4)',
-    borderRadius: 10,
-    paddingHorizontal: 20,
-    paddingVertical: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    borderWidth: 1.2,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    borderRadius: 12,
+    paddingHorizontal: 18,
+    paddingVertical: 10.5,
     alignItems: 'center',
     justifyContent: 'center',
-    minWidth: 85,
+    minWidth: 92,
   },
   cancelBtnText: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: '#94A3B8',
   },
   confirmBtn: {
-    backgroundColor: '#DC2626',
-    borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.35)',
-    borderRadius: 10,
-    paddingHorizontal: 20,
-    paddingVertical: 10,
+    backgroundColor: 'rgba(244, 63, 94, 0.14)',
+    borderWidth: 1.4,
+    borderColor: 'rgba(244, 63, 94, 0.65)',
+    borderRadius: 12,
+    paddingHorizontal: 18,
+    paddingVertical: 10.5,
     alignItems: 'center',
     justifyContent: 'center',
-    minWidth: 130,
+    minWidth: 120,
+    shadowColor: '#F43F5E',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
   },
   confirmBtnText: {
     fontSize: 13,
-    fontWeight: '700',
-    color: '#FFFFFF',
+    fontWeight: '800',
+    color: '#FB7185',
+    letterSpacing: 0.2,
   },
   btnDisabled: {
     opacity: 0.65,

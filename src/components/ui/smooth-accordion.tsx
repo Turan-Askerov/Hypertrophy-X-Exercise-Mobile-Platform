@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
   Easing,
@@ -24,9 +24,8 @@ function SmoothAccordionBody({
   onExited,
   children,
 }: SmoothAccordionBodyProps) {
-  const [isSettledOpen, setIsSettledOpen] = useState(
-    naturalHeightWhenSettled && isOpen && !animateOnMount
-  );
+  const startSettledOpen = naturalHeightWhenSettled && isOpen && !animateOnMount;
+  const [isSettledOpen, setIsSettledOpen] = useState(startSettledOpen);
   const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
 
   if (prevIsOpen !== isOpen) {
@@ -37,33 +36,45 @@ function SmoothAccordionBody({
   }
 
   const startOpenImmediate = isOpen && !animateOnMount;
+  const isOpenRef = useRef(isOpen);
   const measuredHeight = useSharedValue(0);
   const heightProgress = useSharedValue(startOpenImmediate ? 1 : 0);
   const contentOpacity = useSharedValue(startOpenImmediate ? 1 : 0);
   const contentDriftY = useSharedValue(startOpenImmediate ? 0 : -8);
+  const isNaturalMode = useSharedValue(startSettledOpen ? 1 : 0);
+
+  const handleSettledOpen = useCallback(() => {
+    if (!isOpenRef.current) return;
+    setIsSettledOpen(true);
+  }, []);
+
+  useLayoutEffect(() => {
+    isOpenRef.current = isOpen;
+    isNaturalMode.value = isSettledOpen && isOpen && naturalHeightWhenSettled ? 1 : 0;
+  }, [isOpen, isSettledOpen, naturalHeightWhenSettled, isNaturalMode]);
 
   useEffect(() => {
     if (isSettledOpen) return;
 
     if (isOpen) {
-      heightProgress.value = withTiming(1, {
-        duration: 480,
-        easing: Easing.inOut(Easing.quad),
-      });
+      heightProgress.value = withTiming(
+        1,
+        {
+          duration: 480,
+          easing: Easing.inOut(Easing.quad),
+        },
+        (finished) => {
+          if (finished && naturalHeightWhenSettled) {
+            scheduleOnRN(handleSettledOpen);
+          }
+        }
+      );
       contentOpacity.value = withDelay(
         90,
-        withTiming(
-          1,
-          {
-            duration: 540,
-            easing: Easing.inOut(Easing.quad),
-          },
-          (finished) => {
-            if (finished && naturalHeightWhenSettled) {
-              scheduleOnRN(setIsSettledOpen, true);
-            }
-          }
-        )
+        withTiming(1, {
+          duration: 540,
+          easing: Easing.inOut(Easing.quad),
+        })
       );
       contentDriftY.value = withDelay(
         90,
@@ -104,13 +115,22 @@ function SmoothAccordionBody({
     heightProgress,
     contentOpacity,
     contentDriftY,
+    handleSettledOpen,
     onExited,
   ]);
 
-  const outerStyle = useAnimatedStyle(() => ({
-    height: measuredHeight.value * heightProgress.value,
-    overflow: 'hidden',
-  }));
+  const outerStyle = useAnimatedStyle(() => {
+    if (isNaturalMode.value === 1) {
+      return {
+        height: 'auto' as const,
+        overflow: 'visible' as const,
+      };
+    }
+    return {
+      height: measuredHeight.value * heightProgress.value,
+      overflow: 'hidden' as const,
+    };
+  });
 
   const innerStyle = useAnimatedStyle(() => ({
     opacity: contentOpacity.value,
@@ -118,12 +138,7 @@ function SmoothAccordionBody({
   }));
 
   return (
-    <Animated.View
-      style={[
-        styles.accordionOuter,
-        isSettledOpen ? styles.accordionOuterNatural : outerStyle,
-      ]}
-    >
+    <Animated.View style={[styles.accordionOuter, outerStyle]}>
       <Animated.View
         onLayout={(e) => {
           const h = Math.ceil(e.nativeEvent.layout.height);
@@ -157,6 +172,11 @@ export const SmoothAccordion = React.memo(function SmoothAccordion({
 }) {
   const [hasMounted, setHasMounted] = useState(isOpen);
   const [animateOnMount, setAnimateOnMount] = useState(false);
+  const isOpenRef = useRef(isOpen);
+
+  useLayoutEffect(() => {
+    isOpenRef.current = isOpen;
+  }, [isOpen]);
 
   if (isOpen && !hasMounted) {
     setHasMounted(true);
@@ -164,6 +184,7 @@ export const SmoothAccordion = React.memo(function SmoothAccordion({
   }
 
   const handleExited = useCallback(() => {
+    if (isOpenRef.current) return;
     setHasMounted(false);
     setAnimateOnMount(false);
   }, []);
@@ -215,10 +236,6 @@ export const SmoothAccordionChevron = React.memo(function SmoothAccordionChevron
 const styles = StyleSheet.create({
   accordionOuter: {
     position: 'relative',
-    overflow: 'hidden',
-  },
-  accordionOuterNatural: {
-    overflow: 'visible',
   },
   accordionInner: {
     position: 'absolute',

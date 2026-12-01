@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Modal,
   Pressable,
   ScrollView,
@@ -15,6 +14,7 @@ import Svg, { Circle, Path } from 'react-native-svg';
 import { ModernSwitch } from '@/components/ui/modern-switch';
 import type { InjuryRecord, SaveInjuryRequest } from '@/types/expert';
 import {
+  AnimatedSaveButton,
   BoltIcon,
   CalendarMiniIcon,
   CheckIcon,
@@ -27,7 +27,6 @@ import {
   InjuryTypeIcon,
   MessageNoteIcon,
   PlusIcon,
-  ResetIcon,
   SeverityScalePicker,
   SeveritySegments,
   ShieldCheckIcon,
@@ -162,6 +161,7 @@ export function InjuriesHealthPane({
   const defaultArea = availableAreas[0] || 'Omuz';
   const [rawDraft, setDraft] = useState<InjuryDraft | null>(null);
   const [areaModalVisible, setAreaModalVisible] = useState(false);
+  const [typeModalVisible, setTypeModalVisible] = useState(false);
   const [areaQuery, setAreaQuery] = useState('');
   const [togglingId, setTogglingId] = useState<string | null>(null);
 
@@ -174,6 +174,12 @@ export function InjuriesHealthPane({
   const hasInjuries = items.length > 0;
   const showForm = !hasInjuries || draft !== null;
   const formDraft = draft ?? buildDefaultDraft(defaultArea);
+  const selectedTypeMeta = useMemo(
+    () =>
+      availableTypes.find((t) => t.id === formDraft.injury_type) ??
+      getInjuryTypeMeta(formDraft.injury_type, injuryTypes),
+    [availableTypes, formDraft.injury_type, injuryTypes]
+  );
 
   const activeCount = items.filter((item) => item.is_active !== false).length;
   const recoveredCount = items.length - activeCount;
@@ -203,11 +209,6 @@ export function InjuriesHealthPane({
 
   const handleCancelForm = () => {
     setDraft(null);
-  };
-
-  const handleClearForm = () => {
-    setDraft(buildDefaultDraft(defaultArea));
-    onToast('Sakatlık formu sıfırlandı.', 'success');
   };
 
   const handleSaveForm = async () => {
@@ -292,12 +293,16 @@ export function InjuriesHealthPane({
           <View style={styles.countersRow}>
             <View style={styles.counterPillActive}>
               <View style={styles.counterDotRed} />
-              <Text style={styles.counterTextRed}>{activeCount} Aktif Kısıt</Text>
+              <Text style={styles.counterTextRed} numberOfLines={1}>
+                {activeCount} Aktif Kısıt
+              </Text>
             </View>
             {recoveredCount > 0 ? (
               <View style={styles.counterPillPassive}>
                 <View style={styles.counterDotGreen} />
-                <Text style={styles.counterTextGreen}>{recoveredCount} İyileşen</Text>
+                <Text style={styles.counterTextGreen} numberOfLines={1}>
+                  {recoveredCount} İyileşen
+                </Text>
               </View>
             ) : null}
           </View>
@@ -308,8 +313,10 @@ export function InjuriesHealthPane({
               onPress={handleStartAdd}
               activeOpacity={0.8}
             >
-              <PlusIcon color="#FFFFFF" size={14} />
-              <Text style={styles.addHeaderBtnText}>Sakatlık Ekle</Text>
+              <PlusIcon color="#E9D5FF" size={13} />
+              <Text style={styles.addHeaderBtnText} numberOfLines={1}>
+                Sakatlık Ekle
+              </Text>
             </TouchableOpacity>
           ) : null}
         </View>
@@ -362,51 +369,69 @@ export function InjuriesHealthPane({
                       <Text style={styles.recordTitle} numberOfLines={1}>
                         {item.area}
                       </Text>
-                      <View
-                        style={[
-                          styles.typePill,
-                          { backgroundColor: typeMeta.bg, borderColor: typeMeta.border },
-                        ]}
-                      >
-                        <Text style={[styles.typePillText, { color: typeMeta.color }]}>
-                          {typeMeta.label}
-                        </Text>
-                      </View>
-                    </View>
-
-                    <View style={styles.recordDateRow}>
-                      <CalendarMiniIcon color={HEALTH_C.cyan} size={12} />
-                      <Text style={styles.recordDateText}>
-                        {item.started_on
-                          ? `Aktivasyon: ${formatHealthDate(item.started_on)}`
-                          : 'Kayıtlı'}
-                      </Text>
                     </View>
                   </View>
 
-                  {isEditing ? (
-                    <View style={styles.editingPill}>
-                      <Text style={styles.editingPillText}>Düzenleniyor</Text>
+                  <View style={styles.recordTopRight}>
+                    <View style={styles.switchContainer}>
+                      <ModernSwitch
+                        value={isActive}
+                        onValueChange={(nextVal) => handleToggleActive(item, nextVal)}
+                        disabled={isToggling}
+                        activeColor="#EF4444"
+                        activeTrackBg="rgba(239, 68, 68, 0.22)"
+                        activeBorderColor="rgba(239, 68, 68, 0.60)"
+                        activeThumbColor="#FFFFFF"
+                        inactiveColor="#10B981"
+                        inactiveTrackBg="rgba(16, 185, 129, 0.20)"
+                        inactiveBorderColor="rgba(16, 185, 129, 0.55)"
+                        inactiveThumbColor="#FFFFFF"
+                      />
+                      <Text
+                        style={[
+                          styles.switchStatusText,
+                          { color: isActive ? '#FB7185' : HEALTH_C.emeraldLight },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {isActive ? 'Aktif' : 'İyileşti'}
+                      </Text>
                     </View>
-                  ) : null}
+
+                    {isEditing ? (
+                      <View style={styles.editingPill}>
+                        <Text style={styles.editingPillText} numberOfLines={1}>
+                          Düzenleniyor
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
                 </View>
 
-                {/* Şiddet Göstergesi */}
-                <View
-                  style={[
-                    styles.severityPill,
-                    {
-                      alignSelf: 'flex-start',
-                      marginTop: 10,
-                      backgroundColor: `${sevMeta.color}1C`,
-                      borderColor: `${sevMeta.color}48`,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.severityPillText, { color: sevMeta.color }]}>
-                    {severity}/5 · {sevMeta.injuryShort}
-                  </Text>
-                  <SeveritySegments level={severity} color={sevMeta.color} />
+                {/* 2. Satır: Kayıt Tarihi + Tür Etiketi */}
+                <View style={styles.recordMetaRow}>
+                  <View style={styles.recordDateRow}>
+                    <CalendarMiniIcon color={HEALTH_C.cyan} size={12} />
+                    <Text style={styles.recordDateText} numberOfLines={1}>
+                      {item.started_on
+                        ? `Tarih: ${formatHealthDate(item.started_on)}`
+                        : 'Kayıtlı'}
+                    </Text>
+                  </View>
+
+                  <View
+                    style={[
+                      styles.typePill,
+                      { backgroundColor: typeMeta.bg, borderColor: typeMeta.border },
+                    ]}
+                  >
+                    <Text
+                      style={[styles.typePillText, { color: typeMeta.color }]}
+                      numberOfLines={1}
+                    >
+                      {typeMeta.label}
+                    </Text>
+                  </View>
                 </View>
 
                 {/* Klinik / Kişisel Not Balonu */}
@@ -417,30 +442,26 @@ export function InjuriesHealthPane({
                   </View>
                 ) : null}
 
-                {/* Alt Kontrol Satırı: Aktif/Pasif Switch + Düzenle / Sil */}
+                {/* Alt Kontrol Satırı: Şiddet Göstergesi + Düzenle / Sil */}
                 <View style={styles.recordFooter}>
-                  <View style={styles.switchContainer}>
-                    <ModernSwitch
-                      value={isActive}
-                      onValueChange={(nextVal) => handleToggleActive(item, nextVal)}
-                      disabled={isToggling}
-                      activeColor="#EF4444"
-                      activeTrackBg="rgba(239, 68, 68, 0.22)"
-                      activeBorderColor="rgba(239, 68, 68, 0.60)"
-                      activeThumbColor="#FFFFFF"
-                      inactiveColor="#10B981"
-                      inactiveTrackBg="rgba(16, 185, 129, 0.20)"
-                      inactiveBorderColor="rgba(16, 185, 129, 0.55)"
-                      inactiveThumbColor="#FFFFFF"
-                    />
+                  <View
+                    style={[
+                      styles.severityPill,
+                      {
+                        backgroundColor: `${sevMeta.color}1C`,
+                        borderColor: `${sevMeta.color}48`,
+                      },
+                    ]}
+                  >
                     <Text
-                      style={[
-                        styles.switchStatusText,
-                        { color: isActive ? '#FB7185' : HEALTH_C.emeraldLight },
-                      ]}
+                      style={[styles.severityPillText, { color: sevMeta.color }]}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.82}
                     >
-                      {isActive ? 'Hâlen Aktif' : 'İyileşti (Pasif)'}
+                      {severity}/5 · {sevMeta.injuryShort}
                     </Text>
+                    <SeveritySegments level={severity} color={sevMeta.color} />
                   </View>
 
                   <View style={styles.cardActionsRow}>
@@ -450,7 +471,9 @@ export function InjuriesHealthPane({
                       activeOpacity={0.75}
                     >
                       <EditPencilIcon color={HEALTH_C.purpleLight} size={12} />
-                      <Text style={styles.editRowBtnText}>Düzenle</Text>
+                      <Text style={styles.editRowBtnText} numberOfLines={1}>
+                        Düzenle
+                      </Text>
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={styles.deleteRowBtn}
@@ -458,7 +481,9 @@ export function InjuriesHealthPane({
                       activeOpacity={0.75}
                     >
                       <TrashIcon color="#FB7185" size={12} />
-                      <Text style={styles.deleteRowBtnText}>Sil</Text>
+                      <Text style={styles.deleteRowBtnText} numberOfLines={1}>
+                        Sil
+                      </Text>
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -494,9 +519,9 @@ export function InjuriesHealthPane({
     : hasInjuries
       ? 'Yeni Sakatlık / Kısıt Ekle'
       : 'Ağrı ve Geçici Kısıt Ekle';
-  const formBadge = hasInjuries ? 'Yeni Kayıt' : 'Kişisel Bildirim';
   const activeSev = clampSeverity(formDraft.severity);
   const sevColor = INPUT_SEVERITY_COLORS[activeSev] ?? '#10B981';
+  const isNewInjurySaveDisabled = !formDraft.id && activeSev < 1;
 
   return (
     <View style={styles.paneStack}>
@@ -517,20 +542,27 @@ export function InjuriesHealthPane({
               )}
             </View>
             <View style={styles.formHeaderTextCol}>
-              <Text style={styles.boardHeading}>{formTitle}</Text>
+              <View style={styles.formTitleDateRow}>
+                <Text
+                  style={styles.formHeading}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.82}
+                >
+                  {formTitle}
+                </Text>
+                <View style={styles.headerDatePill}>
+                  <CalendarMiniIcon color={HEALTH_C.cyan} size={11} />
+                  <Text style={styles.headerDatePillText} numberOfLines={1}>
+                    {formatHealthDate(formDraft.started_on || todayIso)}
+                  </Text>
+                </View>
+              </View>
               <Text style={styles.boardSub}>
                 Uzman sisteminin egzersiz taslağını güvenle optimize etmesi için durumu kaydet
               </Text>
             </View>
           </View>
-
-          {!formDraft.id ? (
-            <View style={[styles.modeBadge, styles.modeBadgeInfo]}>
-              <Text style={[styles.modeBadgeText, { color: HEALTH_C.cyan }]}>
-                {formBadge}
-              </Text>
-            </View>
-          ) : null}
         </View>
 
         <View style={styles.formBody}>
@@ -552,57 +584,44 @@ export function InjuriesHealthPane({
                 <View style={styles.dropdownIconBox}>
                   <TargetCrossIcon color={HEALTH_C.purpleLight} size={15} />
                 </View>
-                <Text style={styles.dropdownTriggerValue}>{formDraft.area}</Text>
+                <Text style={styles.dropdownTriggerValue} numberOfLines={1}>
+                  {formDraft.area}
+                </Text>
               </View>
               <ChevronDownIcon color={HEALTH_C.purpleLight} size={17} />
             </TouchableOpacity>
           </View>
 
-          {/* 2. SAKATLIK / KISIT TÜRÜ SEÇİM KARTLARI (Mobil 2 sütunlu hızlı dokunma) */}
+          {/* 2. SAKATLIK / KISIT TÜRÜ SEÇİCİ */}
           <View style={styles.fieldGroup}>
             <View style={styles.fieldLabelRow}>
               <ShieldIcon color={HEALTH_C.purpleLight} size={13} />
               <Text style={styles.fieldLabelText}>SAKATLIK / KISIT TÜRÜ</Text>
             </View>
-            <View style={styles.typeGrid}>
-              {availableTypes.map((typeOption) => {
-                const isSelected = formDraft.injury_type === typeOption.id;
-                return (
-                  <TouchableOpacity
-                    key={typeOption.id}
-                    style={[
-                      styles.typeOptionChip,
-                      isSelected && {
-                        backgroundColor: typeOption.bg,
-                        borderColor: typeOption.border,
-                      },
-                    ]}
-                    onPress={() =>
-                      setDraft({
-                        ...formDraft,
-                        injury_type: typeOption.id,
-                      })
-                    }
-                    activeOpacity={0.78}
-                  >
-                    <InjuryTypeIcon
-                      type={typeOption.id}
-                      color={isSelected ? typeOption.color : HEALTH_C.textMuted}
-                      size={15}
-                    />
-                    <Text
-                      style={[
-                        styles.typeOptionText,
-                        isSelected && { color: '#FFFFFF', fontWeight: '800' },
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {typeOption.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
+            <TouchableOpacity
+              style={styles.dropdownTrigger}
+              onPress={() => setTypeModalVisible(true)}
+              activeOpacity={0.78}
+            >
+              <View style={styles.dropdownTriggerLeft}>
+                <View
+                  style={[
+                    styles.dropdownIconBox,
+                    { backgroundColor: selectedTypeMeta.bg, borderColor: selectedTypeMeta.border },
+                  ]}
+                >
+                  <InjuryTypeIcon
+                    type={selectedTypeMeta.id}
+                    color={selectedTypeMeta.color}
+                    size={15}
+                  />
+                </View>
+                <Text style={styles.dropdownTriggerValue} numberOfLines={1}>
+                  {selectedTypeMeta.label}
+                </Text>
+              </View>
+              <ChevronDownIcon color={HEALTH_C.purpleLight} size={17} />
+            </TouchableOpacity>
           </View>
 
           {/* 3. ETKİLENME SEVİYESİ (0–5 Skalası) */}
@@ -610,10 +629,12 @@ export function InjuriesHealthPane({
             <View style={styles.scaleCardHeader}>
               <View style={styles.scaleCardLabelRow}>
                 <BoltIcon color="#FBBF24" size={14} />
-                <Text style={styles.scaleCardLabel}>ETKİLENME SEVİYESİ</Text>
+                <Text style={styles.scaleCardLabel} numberOfLines={1}>
+                  ETKİLENME SEVİYESİ
+                </Text>
               </View>
               <View style={[styles.scaleScoreBadge, { borderColor: `${sevColor}55` }]}>
-                <Text style={[styles.scaleScoreText, { color: sevColor }]}>
+                <Text style={[styles.scaleScoreText, { color: sevColor }]} numberOfLines={1}>
                   {activeSev}/5 · {getBoardSeverityMeta(activeSev).injuryShort}
                 </Text>
               </View>
@@ -631,23 +652,19 @@ export function InjuriesHealthPane({
             />
           </View>
 
-          {/* 4. KAYIT TARİHİ BİLGİSİ */}
-          <View style={styles.dateMetaLine}>
-            <CalendarMiniIcon color={HEALTH_C.cyan} size={13} />
-            <Text style={styles.dateMetaLabel}>
-              Kayıt Tarihi:{' '}
-              <Text style={styles.dateMetaValue}>
-                {formatHealthDate(formDraft.started_on || todayIso)}
-              </Text>
-            </Text>
-          </View>
-
-          {/* 5. KLİNİK / KİŞİSEL NOTLAR */}
+          {/* 4. KLİNİK / KİŞİSEL NOTLAR */}
           <View style={styles.fieldGroup}>
             <View style={styles.notesLabelHeader}>
-              <View style={styles.fieldLabelRow}>
+              <View style={[styles.fieldLabelRow, { flex: 1, minWidth: 0 }]}>
                 <DocNotesIcon color="#A78BFA" size={13} />
-                <Text style={styles.fieldLabelText}>KLİNİK / KİŞİSEL NOTLAR · İSTEĞE BAĞLI</Text>
+                <Text
+                  style={styles.fieldLabelText}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.84}
+                >
+                  KLİNİK / KİŞİSEL NOTLAR · İSTEĞE BAĞLI
+                </Text>
               </View>
               <Text style={styles.notesCounter}>{formDraft.notes.length}/500</Text>
             </View>
@@ -668,9 +685,9 @@ export function InjuriesHealthPane({
             />
           </View>
 
-          {/* 6. KAYDET / TEMİZLE / VAZGEÇ */}
-          {formDraft.id ? (
-            <View style={styles.editActionsRow}>
+          {/* 5. PANOYA DÖN / VAZGEÇ VE KAYDET */}
+          <View style={styles.editActionsRow}>
+            {formDraft.id || hasInjuries ? (
               <TouchableOpacity
                 style={styles.editCancelBtn}
                 onPress={handleCancelForm}
@@ -678,62 +695,24 @@ export function InjuriesHealthPane({
                 activeOpacity={0.78}
               >
                 <CloseIcon color="#94A3B8" size={14} />
-                <Text style={styles.editCancelBtnText}>Vazgeç</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.editPrimarySaveBtn, isSubmitting && styles.btnDisabled]}
-                onPress={handleSaveForm}
-                disabled={isSubmitting}
-                activeOpacity={0.8}
-              >
-                {isSubmitting ? (
-                  <ActivityIndicator size="small" color={HEALTH_C.emeraldLight} />
-                ) : (
-                  <CheckIcon color={HEALTH_C.emeraldLight} size={15} />
-                )}
-                <Text style={styles.primarySaveBtnText}>Kaydı Güncelle</Text>
-              </TouchableOpacity>
-            </View>
-          ) : (
-            <View style={styles.formActionsCol}>
-              <TouchableOpacity
-                style={[styles.primarySaveBtn, isSubmitting && styles.btnDisabled]}
-                onPress={handleSaveForm}
-                disabled={isSubmitting}
-                activeOpacity={0.8}
-              >
-                {isSubmitting ? (
-                  <ActivityIndicator size="small" color={HEALTH_C.emeraldLight} />
-                ) : (
-                  <CheckIcon color={HEALTH_C.emeraldLight} size={15} />
-                )}
-                <Text style={styles.primarySaveBtnText}>Sakatlık Kaydet</Text>
-              </TouchableOpacity>
-
-              <View style={styles.secondaryActionsRow}>
-                <TouchableOpacity
-                  style={styles.clearBtn}
-                  onPress={handleClearForm}
-                  activeOpacity={0.78}
+                <Text
+                  style={styles.editCancelBtnText}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.85}
                 >
-                  <ResetIcon color={HEALTH_C.dangerLight} size={14} />
-                  <Text style={styles.clearBtnText}>Temizle</Text>
-                </TouchableOpacity>
+                  {formDraft.id ? 'Vazgeç' : 'Panoya Dön'}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
 
-                {hasInjuries ? (
-                  <TouchableOpacity
-                    style={styles.cancelBtn}
-                    onPress={handleCancelForm}
-                    activeOpacity={0.78}
-                  >
-                    <CloseIcon color={HEALTH_C.purpleLight} size={14} />
-                    <Text style={styles.cancelBtnText}>Panoya Dön</Text>
-                  </TouchableOpacity>
-                ) : null}
-              </View>
-            </View>
-          )}
+            <AnimatedSaveButton
+              label={formDraft.id ? 'Kaydı Güncelle' : 'Sakatlık Kaydet'}
+              disabled={isNewInjurySaveDisabled}
+              loading={isSubmitting}
+              onPress={handleSaveForm}
+            />
+          </View>
 
           {/* 7. GÜVENLİK UYARISI */}
           <HealthTipCard
@@ -743,9 +722,6 @@ export function InjuriesHealthPane({
           />
         </View>
       </View>
-
-      {/* Düzenleme modundayken sakatlık panosu gizlenir; yalnızca düzenleme panosu gösterilir */}
-      {!formDraft.id ? renderBoardCard(false) : null}
 
       {/* Bölge Seçim Modalı */}
       <Modal
@@ -823,6 +799,75 @@ export function InjuriesHealthPane({
           </Pressable>
         </Pressable>
       </Modal>
+
+      {/* Sakatlık / Kısıt Türü Seçim Modalı */}
+      <Modal
+        visible={typeModalVisible}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setTypeModalVisible(false)}
+      >
+        <Pressable
+          style={styles.modalBackdrop}
+          onPress={() => setTypeModalVisible(false)}
+        >
+          <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.modalHeader}>
+              <View style={styles.modalTitleGroup}>
+                <ShieldIcon color={HEALTH_C.purpleLight} size={18} />
+                <Text style={styles.modalTitle}>Sakatlık / Kısıt Türü Seç</Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setTypeModalVisible(false)}
+                style={styles.modalCloseBtn}
+                activeOpacity={0.75}
+              >
+                <CloseIcon color={HEALTH_C.textMuted} size={16} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.modalAreasGrid}>
+              {availableTypes.map((typeOption) => {
+                const isSelected = typeOption.id === formDraft.injury_type;
+                return (
+                  <TouchableOpacity
+                    key={typeOption.id}
+                    style={[
+                      styles.areaOptionChip,
+                      isSelected && {
+                        backgroundColor: typeOption.bg,
+                        borderColor: typeOption.border,
+                      },
+                    ]}
+                    onPress={() => {
+                      setDraft({
+                        ...formDraft,
+                        injury_type: typeOption.id,
+                      });
+                      setTypeModalVisible(false);
+                    }}
+                    activeOpacity={0.75}
+                  >
+                    <InjuryTypeIcon
+                      type={typeOption.id}
+                      color={isSelected ? typeOption.color : HEALTH_C.textMuted}
+                      size={15}
+                    />
+                    <Text
+                      style={[styles.areaOptionText, isSelected && styles.areaOptionTextActive]}
+                      numberOfLines={1}
+                    >
+                      {typeOption.label}
+                    </Text>
+                    {isSelected ? <CheckIcon color={typeOption.color} size={13} /> : null}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -892,25 +937,27 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: 10,
+    flexWrap: 'nowrap',
+    gap: 6,
   },
   countersRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 8,
+    flexWrap: 'nowrap',
+    flexShrink: 1,
+    gap: 6,
   },
   counterPillActive: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 11,
-    paddingVertical: 5,
+    gap: 5,
+    paddingHorizontal: 8.5,
+    paddingVertical: 4.5,
     borderRadius: 999,
     backgroundColor: 'rgba(239, 68, 68, 0.16)',
     borderWidth: 1,
     borderColor: 'rgba(239, 68, 68, 0.45)',
+    flexShrink: 1,
   },
   counterDotRed: {
     width: 6,
@@ -919,20 +966,21 @@ const styles = StyleSheet.create({
     backgroundColor: '#EF4444',
   },
   counterTextRed: {
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '800',
     color: '#FF6B81',
   },
   counterPillPassive: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 11,
-    paddingVertical: 5,
+    gap: 5,
+    paddingHorizontal: 8.5,
+    paddingVertical: 4.5,
     borderRadius: 999,
     backgroundColor: 'rgba(16, 185, 129, 0.16)',
     borderWidth: 1,
     borderColor: 'rgba(16, 185, 129, 0.45)',
+    flexShrink: 1,
   },
   counterDotGreen: {
     width: 6,
@@ -941,25 +989,30 @@ const styles = StyleSheet.create({
     backgroundColor: '#10B981',
   },
   counterTextGreen: {
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '800',
     color: '#34D399',
   },
   addHeaderBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 13,
-    paddingVertical: 8,
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
     borderRadius: 10,
-    backgroundColor: '#7C3AED',
-    borderWidth: 1,
-    borderColor: 'rgba(192, 132, 252, 0.45)',
+    backgroundColor: 'rgba(139, 92, 246, 0.16)',
+    borderWidth: 1.4,
+    borderColor: 'rgba(192, 132, 252, 0.72)',
+    flexShrink: 0,
+    shadowColor: '#A855F7',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
   },
   addHeaderBtnText: {
-    fontSize: 12.5,
+    fontSize: 12,
     fontWeight: '800',
-    color: '#FFFFFF',
+    color: '#E9D5FF',
   },
 
   // ─── Boş Durum ───
@@ -1040,40 +1093,57 @@ const styles = StyleSheet.create({
   },
   recordTopRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
+    flexWrap: 'nowrap',
     gap: 8,
   },
   recordMainCol: {
     flex: 1,
     minWidth: 0,
   },
+  recordTopRight: {
+    alignItems: 'flex-end',
+    flexShrink: 0,
+    gap: 5,
+  },
   recordTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 7,
+    flexWrap: 'nowrap',
+    gap: 6,
   },
   recordTitle: {
+    flexShrink: 1,
     fontSize: 15,
     fontWeight: '800',
     color: '#FFFFFF',
   },
   typePill: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingHorizontal: 7.5,
+    paddingVertical: 2.5,
     borderRadius: 7,
     borderWidth: 1,
+    flexShrink: 0,
   },
   typePillText: {
     fontSize: 10.5,
     fontWeight: '800',
   },
+  recordMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'nowrap',
+    gap: 8,
+    marginTop: 8,
+  },
   recordDateRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'nowrap',
+    flexShrink: 1,
     gap: 5,
-    marginTop: 6,
   },
   recordDateText: {
     fontSize: 11.5,
@@ -1096,15 +1166,17 @@ const styles = StyleSheet.create({
   severityPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
-    paddingHorizontal: 9,
-    paddingVertical: 4.5,
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
     borderRadius: 8,
     borderWidth: 1,
+    flexShrink: 1,
   },
   severityPillText: {
-    fontSize: 11.5,
+    fontSize: 11,
     fontWeight: '800',
+    flexShrink: 1,
   },
   notesBubble: {
     flexDirection: 'row',
@@ -1133,34 +1205,36 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: 10,
+    flexWrap: 'nowrap',
+    gap: 6,
   },
   switchContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 9,
-    paddingVertical: 4.5,
+    gap: 5,
+    paddingHorizontal: 7,
+    paddingVertical: 3.5,
     borderRadius: 10,
     backgroundColor: 'rgba(15, 23, 42, 0.60)',
     borderWidth: 1,
     borderColor: 'rgba(108, 99, 255, 0.22)',
+    flexShrink: 0,
   },
   switchStatusText: {
-    fontSize: 11.5,
+    fontSize: 10.5,
     fontWeight: '800',
   },
   cardActionsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
+    flexShrink: 0,
+    gap: 6,
   },
   editRowBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
+    gap: 4,
+    paddingHorizontal: 8.5,
     paddingVertical: 6,
     borderRadius: 8,
     backgroundColor: 'rgba(139, 92, 246, 0.12)',
@@ -1175,8 +1249,8 @@ const styles = StyleSheet.create({
   deleteRowBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
+    gap: 4,
+    paddingHorizontal: 8.5,
     paddingVertical: 6,
     borderRadius: 8,
     backgroundColor: 'rgba(244, 63, 94, 0.10)',
@@ -1219,21 +1293,39 @@ const styles = StyleSheet.create({
   },
   formHeaderTextCol: {
     flex: 1,
+    minWidth: 0,
   },
-  modeBadge: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-    borderWidth: 1,
+  formTitleDateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'nowrap',
+    gap: 8,
   },
-  modeBadgeInfo: {
-    backgroundColor: 'rgba(56, 189, 248, 0.14)',
-    borderColor: 'rgba(56, 189, 248, 0.38)',
-  },
-  modeBadgeText: {
-    fontSize: 11,
+  formHeading: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 15.5,
     fontWeight: '800',
+    color: '#FFFFFF',
+    letterSpacing: -0.2,
+  },
+  headerDatePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    flexShrink: 0,
+    paddingHorizontal: 8,
+    paddingVertical: 3.5,
+    borderRadius: 8,
+    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.32)',
+  },
+  headerDatePillText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: '#E0F2FE',
   },
   formBody: {
     marginTop: 14,
@@ -1248,6 +1340,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   fieldLabelText: {
+    flexShrink: 1,
     fontSize: 11,
     fontWeight: '800',
     color: HEALTH_C.textSecondary,
@@ -1265,6 +1358,8 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(139, 92, 246, 0.38)',
   },
   dropdownTriggerLeft: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
@@ -1280,34 +1375,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   dropdownTriggerValue: {
+    flexShrink: 1,
     fontSize: 14.5,
     fontWeight: '700',
     color: '#FFFFFF',
-  },
-  typeGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  typeOptionChip: {
-    flexGrow: 1,
-    flexBasis: '46%',
-    minWidth: 130,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 11,
-    paddingVertical: 10,
-    borderRadius: 11,
-    backgroundColor: HEALTH_C.cardInner,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-  },
-  typeOptionText: {
-    flex: 1,
-    fontSize: 12.5,
-    fontWeight: '700',
-    color: HEALTH_C.textSecondary,
   },
   scaleCard: {
     backgroundColor: HEALTH_C.cardInner,
@@ -1321,14 +1392,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: 8,
+    flexWrap: 'nowrap',
+    gap: 6,
   },
   scaleCardLabelRow: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    flexShrink: 1,
   },
   scaleCardLabel: {
     fontSize: 11,
@@ -1337,6 +1409,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.4,
   },
   scaleScoreBadge: {
+    flexShrink: 0,
     paddingHorizontal: 9,
     paddingVertical: 3,
     borderRadius: 8,
@@ -1347,27 +1420,15 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '800',
   },
-  dateMetaLine: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 2,
-  },
-  dateMetaLabel: {
-    fontSize: 12,
-    color: HEALTH_C.textSecondary,
-  },
-  dateMetaValue: {
-    color: '#FFFFFF',
-    fontWeight: '700',
-  },
   notesLabelHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    flexWrap: 'nowrap',
+    gap: 6,
   },
   notesCounter: {
+    flexShrink: 0,
     fontSize: 10.5,
     fontWeight: '700',
     color: HEALTH_C.textDim,
@@ -1387,23 +1448,11 @@ const styles = StyleSheet.create({
   editActionsRow: {
     flexDirection: 'row',
     alignItems: 'stretch',
+    flexWrap: 'nowrap',
     gap: 10,
     paddingTop: 12,
     borderTopWidth: 1,
     borderTopColor: 'rgba(108, 99, 255, 0.14)',
-  },
-  editPrimarySaveBtn: {
-    flex: 1.25,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-    paddingVertical: 11.5,
-    paddingHorizontal: 12,
-    borderRadius: 13,
-    backgroundColor: 'rgba(16, 185, 129, 0.14)',
-    borderWidth: 1.2,
-    borderColor: 'rgba(16, 185, 129, 0.42)',
   },
   editCancelBtn: {
     flex: 1,
@@ -1413,81 +1462,15 @@ const styles = StyleSheet.create({
     gap: 7,
     paddingVertical: 11.5,
     paddingHorizontal: 12,
-    borderRadius: 13,
+    borderRadius: 12,
     backgroundColor: 'rgba(255, 255, 255, 0.06)',
     borderWidth: 1.2,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
+    borderColor: 'rgba(255, 255, 255, 0.14)',
   },
   editCancelBtnText: {
     fontSize: 13,
     fontWeight: '700',
     color: '#94A3B8',
-  },
-  formActionsCol: {
-    gap: 10,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(108, 99, 255, 0.14)',
-  },
-  primarySaveBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: 11,
-    backgroundColor: 'rgba(16, 185, 129, 0.14)',
-    borderWidth: 1.2,
-    borderColor: 'rgba(16, 185, 129, 0.42)',
-  },
-  primarySaveBtnText: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#6EE7B7',
-  },
-  secondaryActionsRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  clearBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-    paddingVertical: 10.5,
-    paddingHorizontal: 12,
-    borderRadius: 10,
-    backgroundColor: HEALTH_C.dangerBg,
-    borderWidth: 1,
-    borderColor: HEALTH_C.dangerBorder,
-  },
-  clearBtnText: {
-    fontSize: 12.5,
-    fontWeight: '700',
-    color: HEALTH_C.dangerLight,
-  },
-  cancelBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-    paddingVertical: 10.5,
-    paddingHorizontal: 12,
-    borderRadius: 10,
-    backgroundColor: HEALTH_C.purpleBg,
-    borderWidth: 1,
-    borderColor: HEALTH_C.purpleBorder,
-  },
-  cancelBtnText: {
-    fontSize: 12.5,
-    fontWeight: '700',
-    color: HEALTH_C.purpleLight,
-  },
-  btnDisabled: {
-    opacity: 0.6,
   },
   tipsCol: {
     gap: 8,
@@ -1557,7 +1540,9 @@ const styles = StyleSheet.create({
     paddingBottom: 6,
   },
   areaOptionChip: {
-    width: '48%',
+    flexGrow: 1,
+    flexBasis: '46%',
+    minWidth: 120,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,

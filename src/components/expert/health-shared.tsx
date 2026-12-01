@@ -1,8 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
+  Pressable,
+  type StyleProp,
   StyleSheet,
   Text,
   View,
+  type ViewStyle,
 } from 'react-native';
 import {
   GestureDetector,
@@ -12,6 +16,7 @@ import {
 } from 'react-native-gesture-handler';
 import Reanimated, {
   Easing as ReanimatedEasing,
+  interpolateColor,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -520,8 +525,9 @@ export function SeverityScalePicker({
                     { color: isCurrent ? activeColor : stepColor, opacity: isCurrent ? 1 : 0.72 },
                     isCurrent && { fontWeight: '800' },
                   ]}
+                  numberOfLines={1}
                   adjustsFontSizeToFit
-                  minimumFontScale={0.78}
+                  minimumFontScale={0.72}
                 >
                   {shortText}
                 </Text>
@@ -531,6 +537,77 @@ export function SeverityScalePicker({
         </View>
       )}
     </View>
+  );
+}
+
+// ─── Yumuşak Geçişli Etkin/Devre Dışı Kaydet Düğmesi ───
+interface AnimatedSaveButtonProps {
+  label: string;
+  disabled?: boolean;
+  loading?: boolean;
+  onPress: () => void;
+  style?: StyleProp<ViewStyle>;
+}
+
+export function AnimatedSaveButton({
+  label,
+  disabled = false,
+  loading = false,
+  onPress,
+  style,
+}: AnimatedSaveButtonProps) {
+  const isDisabled = disabled || loading;
+  const enabledProgress = useSharedValue(disabled ? 0 : 1);
+
+  useEffect(() => {
+    enabledProgress.value = withTiming(disabled ? 0 : 1, {
+      duration: 240,
+      easing: ReanimatedEasing.out(ReanimatedEasing.cubic),
+    });
+  }, [disabled, enabledProgress]);
+
+  const animatedBtnStyle = useAnimatedStyle(() => ({
+    backgroundColor: interpolateColor(
+      enabledProgress.value,
+      [0, 1],
+      ['rgba(148, 163, 184, 0.08)', 'rgba(16, 185, 129, 0.14)']
+    ),
+    borderColor: interpolateColor(
+      enabledProgress.value,
+      [0, 1],
+      ['rgba(148, 163, 184, 0.22)', 'rgba(16, 185, 129, 0.55)']
+    ),
+    opacity: 0.58 + enabledProgress.value * 0.42,
+  }));
+
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={isDisabled}
+      style={({ pressed }) => [
+        sharedStyles.animatedSavePressable,
+        style,
+        pressed && !isDisabled && { opacity: 0.82 },
+      ]}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: isDisabled }}
+    >
+      <Reanimated.View style={[sharedStyles.animatedSaveBtn, animatedBtnStyle]}>
+        {loading ? (
+          <ActivityIndicator size="small" color={HEALTH_C.emeraldLight} />
+        ) : (
+          <CheckIcon color={disabled ? '#94A3B8' : HEALTH_C.emeraldLight} size={15} />
+        )}
+        <Text
+          style={[sharedStyles.animatedSaveText, disabled && sharedStyles.animatedSaveTextDisabled]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.85}
+        >
+          {label}
+        </Text>
+      </Reanimated.View>
+    </Pressable>
   );
 }
 
@@ -618,26 +695,6 @@ export function HealthDeletePreviewCard({
           </View>
           <View
             style={[
-              sharedStyles.sevPill,
-              { backgroundColor: `${sevMeta.color}1C`, borderColor: `${sevMeta.color}55` },
-            ]}
-          >
-            <Text style={[sharedStyles.sevPillText, { color: sevMeta.color }]}>
-              {pain}/5 · {sevMeta.short}
-            </Text>
-            <SeveritySegments level={pain} color={sevMeta.color} />
-          </View>
-        </View>
-
-        <View style={sharedStyles.deleteMetaRow}>
-          <View style={sharedStyles.datePill}>
-            <CalendarMiniIcon color={HEALTH_C.cyan} size={12} />
-            <Text style={sharedStyles.datePillText}>
-              Kayıt Günü: <Text style={sharedStyles.dateBold}>{formatHealthDate(domsEntry.report_date)}</Text>
-            </Text>
-          </View>
-          <View
-            style={[
               sharedStyles.stateBadge,
               isActive
                 ? { backgroundColor: `${sevMeta.color}22`, borderColor: `${sevMeta.color}66` }
@@ -655,9 +712,30 @@ export function HealthDeletePreviewCard({
                 sharedStyles.stateText,
                 { color: isActive ? sevMeta.color : HEALTH_C.emeraldLight },
               ]}
+              numberOfLines={1}
             >
               {isActive ? 'Aktif DOMS' : 'Toparlandı'}
             </Text>
+          </View>
+        </View>
+
+        <View style={sharedStyles.deleteMetaRow}>
+          <View style={sharedStyles.datePill}>
+            <CalendarMiniIcon color={HEALTH_C.cyan} size={12} />
+            <Text style={sharedStyles.datePillText} numberOfLines={1}>
+              Kayıt: <Text style={sharedStyles.dateBold}>{formatHealthDate(domsEntry.report_date)}</Text>
+            </Text>
+          </View>
+          <View
+            style={[
+              sharedStyles.sevPill,
+              { backgroundColor: `${sevMeta.color}1C`, borderColor: `${sevMeta.color}55` },
+            ]}
+          >
+            <Text style={[sharedStyles.sevPillText, { color: sevMeta.color }]} numberOfLines={1}>
+              {pain}/5 · {sevMeta.short}
+            </Text>
+            <SeveritySegments level={pain} color={sevMeta.color} />
           </View>
         </View>
       </View>
@@ -906,6 +984,7 @@ const sharedStyles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: 8,
     borderWidth: 1,
+    flexShrink: 0,
   },
   sevPillText: {
     fontSize: 11,
@@ -941,13 +1020,15 @@ const sharedStyles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: 8,
+    flexWrap: 'nowrap',
+    gap: 6,
   },
   datePill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
+    flexShrink: 1,
+    minWidth: 0,
   },
   datePillText: {
     fontSize: 11,
@@ -965,6 +1046,7 @@ const sharedStyles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: 999,
     borderWidth: 1,
+    flexShrink: 0,
   },
   stateBadgePassive: {
     backgroundColor: 'rgba(16, 185, 129, 0.14)',
@@ -982,5 +1064,27 @@ const sharedStyles = StyleSheet.create({
   stateText: {
     fontSize: 10.5,
     fontWeight: '800',
+  },
+  animatedSavePressable: {
+    flex: 1.2,
+  },
+  animatedSaveBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingVertical: 11.5,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    borderWidth: 1.3,
+  },
+  animatedSaveText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#6EE7B7',
+  },
+  animatedSaveTextDisabled: {
+    color: '#94A3B8',
   },
 });

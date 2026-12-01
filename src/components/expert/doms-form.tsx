@@ -16,6 +16,7 @@ import type {
   SaveDomsRequest,
 } from '@/types/expert';
 import {
+  AnimatedSaveButton,
   BoltIcon,
   CalendarMiniIcon,
   CheckIcon,
@@ -25,18 +26,15 @@ import {
   HealthTipCard,
   INPUT_SEVERITY_COLORS,
   PlusIcon,
-  ResetIcon,
   SeverityScalePicker,
   SeveritySegments,
   ShieldCheckIcon,
   TrashIcon,
-  buildChangedDomsBatch,
   clampSeverity,
   computeHealthCounts,
   flattenDomsHistory,
   formatHealthDate,
   getBoardSeverityMeta,
-  getLocalTodayIso,
 } from './health-shared';
 
 function DomsCupIcon({ color = HEALTH_C.roseLight, size = 20 }: { color?: string; size?: number }) {
@@ -59,6 +57,17 @@ function MuscleCrossIcon({ color, size = 15 }: { color: string; size?: number })
       <Path strokeLinecap="round" strokeWidth={2.2} d="M12 8v8M8 12h8" />
     </Svg>
   );
+}
+
+const ARM_MUSCLE_IDS = new Set(['biceps', 'triceps', 'forearms']);
+const ARM_UI_GROUPS = new Set(['Biceps', 'Triceps', 'Bilek', 'Önkol']);
+
+function resolveDomsUiGroup(muscle: DetailedMuscleCatalogItem): string {
+  const rawGroup = String(muscle.ui_group ?? '').trim();
+  if (ARM_MUSCLE_IDS.has(muscle.id) || ARM_UI_GROUPS.has(rawGroup)) {
+    return 'Kol';
+  }
+  return rawGroup;
 }
 
 interface DomsHealthPaneProps {
@@ -84,23 +93,22 @@ export function DomsHealthPane({
   onValidationError,
   onToast,
 }: DomsHealthPaneProps) {
-  const todayIso = getLocalTodayIso();
-
   const history = useMemo(() => flattenDomsHistory(domsDaily), [domsDaily]);
-  const todayEntries = useMemo(() => {
-    const list = domsDaily?.[todayIso];
-    return Array.isArray(list) ? list : [];
-  }, [domsDaily, todayIso]);
 
-  const todayEntryByMuscle = useMemo(() => {
-    const map = new Map<string, DomsDailyEntry>();
-    for (const entry of todayEntries) {
-      if (entry?.muscle_group) {
-        map.set(entry.muscle_group, entry);
+  const activePainMuscleIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const entry of history) {
+      if (clampSeverity(entry.severity) > 0 && entry.muscle_group) {
+        ids.add(entry.muscle_group);
       }
     }
-    return map;
-  }, [todayEntries]);
+    return ids;
+  }, [history]);
+
+  const passiveMuscles = useMemo(
+    () => muscles.filter((m) => !activePainMuscleIds.has(m.id)),
+    [muscles, activePainMuscleIds]
+  );
 
   const muscleLabelMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -113,21 +121,21 @@ export function DomsHealthPane({
   const muscleGroups = useMemo(() => {
     const seen = new Set<string>();
     const list: string[] = ['Tümü'];
-    for (const m of muscles) {
-      const grp = String(m.ui_group ?? '').trim();
+    for (const m of passiveMuscles) {
+      const grp = resolveDomsUiGroup(m);
       if (grp && !seen.has(grp)) {
         seen.add(grp);
         list.push(grp);
       }
     }
     return list;
-  }, [muscles]);
+  }, [passiveMuscles]);
 
   const [showAddForm, setShowAddForm] = useState(false);
   const [rawEditDraft, setEditDraft] = useState<DomsHistoryEntry | null>(null);
   const [selectedGroup, setSelectedGroup] = useState<string>('Tümü');
 
-  // Bugünkü grid değerleri (server state güncellendiğinde temiz bir başlangıçla hizalanır)
+  // Yeni ağrı bildirimi grid değerleri (tüm pasif kaslar 0'dan başlar)
   const [gridOverrides, setGridOverrides] = useState<Record<string, number>>({});
 
   const editDraft = useMemo(() => {
@@ -140,14 +148,22 @@ export function DomsHealthPane({
     return stillExists ? rawEditDraft : null;
   }, [rawEditDraft, history]);
 
-  const resolveMuscleGridValue = (muscleId: string): number => {
-    if (muscleId in gridOverrides) {
-      return clampSeverity(gridOverrides[muscleId]);
-    }
-    return clampSeverity(todayEntryByMuscle.get(muscleId)?.severity ?? 0);
-  };
+  const resolveMuscleGridValue = (muscleId: string): number =>
+    clampSeverity(gridOverrides[muscleId] ?? 0);
 
   const hasDoms = history.length > 0;
+  const pendingNewItems = useMemo(
+    () =>
+      passiveMuscles
+        .map((m) => ({
+          muscle_group: m.id,
+          severity: clampSeverity(gridOverrides[m.id] ?? 0),
+          notes: '',
+        }))
+        .filter((item) => item.severity >= 1),
+    [passiveMuscles, gridOverrides]
+  );
+  const hasPendingDomsChanges = pendingNewItems.length > 0;
   const { activeDomsCount: activeCount, recoveredDomsCount: recoveredCount } = useMemo(
     () => computeHealthCounts(history),
     [history]
@@ -155,9 +171,9 @@ export function DomsHealthPane({
   const showForm = !hasDoms || showAddForm || editDraft !== null;
 
   const filteredMuscles = useMemo(() => {
-    if (selectedGroup === 'Tümü') return muscles;
-    return muscles.filter((m) => String(m.ui_group ?? '').trim() === selectedGroup);
-  }, [muscles, selectedGroup]);
+    if (selectedGroup === 'Tümü') return passiveMuscles;
+    return passiveMuscles.filter((m) => resolveDomsUiGroup(m) === selectedGroup);
+  }, [passiveMuscles, selectedGroup]);
 
   const handleOpenAddForm = () => {
     setEditDraft(null);
@@ -177,23 +193,8 @@ export function DomsHealthPane({
     setGridOverrides({});
   };
 
-  const handleClearGrid = () => {
-    const cleared: Record<string, number> = {};
-    for (const m of muscles) {
-      cleared[m.id] = 0;
-    }
-    setGridOverrides(cleared);
-    onToast('Kas ağrısı seviyeleri sıfırlandı.', 'success');
-  };
-
   const handleSaveGrid = async () => {
-    const itemsToSave = buildChangedDomsBatch(
-      muscles,
-      resolveMuscleGridValue,
-      todayEntries
-    );
-
-    if (itemsToSave.length === 0) {
+    if (pendingNewItems.length === 0) {
       onValidationError(
         'Kas Seçimi Gerekli',
         'Ağrı seviyesi belirlenen en az bir kas seçin.'
@@ -202,7 +203,7 @@ export function DomsHealthPane({
     }
 
     try {
-      await onSaveBatch(itemsToSave);
+      await onSaveBatch(pendingNewItems);
       setShowAddForm(false);
       setEditDraft(null);
       setGridOverrides({});
@@ -251,12 +252,16 @@ export function DomsHealthPane({
           <View style={styles.countersRow}>
             <View style={styles.counterPillActive}>
               <View style={styles.counterDotRed} />
-              <Text style={styles.counterTextRed}>{activeCount} Aktif Ağrı</Text>
+              <Text style={styles.counterTextRed} numberOfLines={1}>
+                {activeCount} Aktif Ağrı
+              </Text>
             </View>
             {recoveredCount > 0 ? (
               <View style={styles.counterPillPassive}>
                 <View style={styles.counterDotGreen} />
-                <Text style={styles.counterTextGreen}>{recoveredCount} Toparlanan</Text>
+                <Text style={styles.counterTextGreen} numberOfLines={1}>
+                  {recoveredCount} Toparlanan
+                </Text>
               </View>
             ) : null}
           </View>
@@ -267,8 +272,10 @@ export function DomsHealthPane({
               onPress={handleOpenAddForm}
               activeOpacity={0.8}
             >
-              <PlusIcon color="#FFFFFF" size={14} />
-              <Text style={styles.addHeaderBtnText}>Ağrı Kaydet</Text>
+              <PlusIcon color="#E9D5FF" size={13} />
+              <Text style={styles.addHeaderBtnText} numberOfLines={1}>
+                Kaydet
+              </Text>
             </TouchableOpacity>
           ) : null}
         </View>
@@ -374,7 +381,12 @@ export function DomsHealthPane({
                       },
                     ]}
                   >
-                    <Text style={[styles.severityPillText, { color: sevMeta.color }]}>
+                    <Text
+                      style={[styles.severityPillText, { color: sevMeta.color }]}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.82}
+                    >
                       {pain}/5 · {sevMeta.short}
                     </Text>
                     <SeveritySegments level={pain} color={sevMeta.color} />
@@ -387,7 +399,9 @@ export function DomsHealthPane({
                       activeOpacity={0.75}
                     >
                       <EditPencilIcon color={HEALTH_C.purpleLight} size={12} />
-                      <Text style={styles.editRowBtnText}>Düzenle</Text>
+                      <Text style={styles.editRowBtnText} numberOfLines={1}>
+                        Düzenle
+                      </Text>
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={styles.deleteRowBtn}
@@ -395,7 +409,9 @@ export function DomsHealthPane({
                       activeOpacity={0.75}
                     >
                       <TrashIcon color="#FB7185" size={12} />
-                      <Text style={styles.deleteRowBtnText}>Sil</Text>
+                      <Text style={styles.deleteRowBtnText} numberOfLines={1}>
+                        Sil
+                      </Text>
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -462,14 +478,6 @@ export function DomsHealthPane({
               </Text>
             </View>
           </View>
-
-          {!editDraft ? (
-            <View style={[styles.modeBadge, styles.modeBadgeScale]}>
-              <Text style={[styles.modeBadgeText, { color: HEALTH_C.cyan }]}>
-                0–5 Skalası
-              </Text>
-            </View>
-          ) : null}
         </View>
 
         {editDraft ? (
@@ -642,43 +650,33 @@ export function DomsHealthPane({
               })}
             </View>
 
-            {/* Grid Kaydet / Temizle / Panoya Dön Butonları */}
-            <View style={styles.formActionsCol}>
-              <TouchableOpacity
-                style={[styles.primarySaveBtn, isSavingBatch && styles.btnDisabled]}
-                onPress={handleSaveGrid}
-                disabled={isSavingBatch}
-                activeOpacity={0.8}
-              >
-                {isSavingBatch ? (
-                  <ActivityIndicator size="small" color={HEALTH_C.emeraldLight} />
-                ) : (
-                  <CheckIcon color={HEALTH_C.emeraldLight} size={15} />
-                )}
-                <Text style={styles.primarySaveBtnText}>Bugünkü Ağrı Değerlerini Kaydet</Text>
-              </TouchableOpacity>
-
-              <View style={styles.secondaryActionsRow}>
+            {/* Panoya Dön & Kaydet Butonları */}
+            <View style={styles.editActionsRow}>
+              {hasDoms ? (
                 <TouchableOpacity
-                  style={styles.clearBtn}
-                  onPress={handleClearGrid}
+                  style={styles.editCancelBtn}
+                  onPress={handleCancelForm}
+                  disabled={isSavingBatch}
                   activeOpacity={0.78}
                 >
-                  <ResetIcon color={HEALTH_C.dangerLight} size={14} />
-                  <Text style={styles.clearBtnText}>Verileri Temizle</Text>
-                </TouchableOpacity>
-
-                {hasDoms ? (
-                  <TouchableOpacity
-                    style={styles.cancelBtn}
-                    onPress={handleCancelForm}
-                    activeOpacity={0.78}
+                  <CloseIcon color="#94A3B8" size={14} />
+                  <Text
+                    style={styles.editCancelBtnText}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.85}
                   >
-                    <CloseIcon color={HEALTH_C.purpleLight} size={14} />
-                    <Text style={styles.cancelBtnText}>Panoya Dön</Text>
-                  </TouchableOpacity>
-                ) : null}
-              </View>
+                    Panoya Dön
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
+
+              <AnimatedSaveButton
+                label="Kaydet"
+                disabled={!hasPendingDomsChanges}
+                loading={isSavingBatch}
+                onPress={handleSaveGrid}
+              />
             </View>
           </View>
         )}
@@ -697,9 +695,6 @@ export function DomsHealthPane({
           />
         </View>
       </View>
-
-      {/* Düzenleme modundayken ağrı panosu gizlenir; yalnızca düzenleme panosu gösterilir */}
-      {!editDraft ? renderBoardCard(false) : null}
     </View>
   );
 }
@@ -763,25 +758,27 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: 10,
+    flexWrap: 'nowrap',
+    gap: 6,
   },
   countersRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 8,
+    flexWrap: 'nowrap',
+    flexShrink: 1,
+    gap: 6,
   },
   counterPillActive: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 11,
-    paddingVertical: 5,
+    gap: 5,
+    paddingHorizontal: 8.5,
+    paddingVertical: 4.5,
     borderRadius: 999,
     backgroundColor: 'rgba(239, 68, 68, 0.16)',
     borderWidth: 1,
     borderColor: 'rgba(239, 68, 68, 0.45)',
+    flexShrink: 1,
   },
   counterDotRed: {
     width: 6,
@@ -790,20 +787,21 @@ const styles = StyleSheet.create({
     backgroundColor: '#EF4444',
   },
   counterTextRed: {
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '800',
     color: '#FF6B81',
   },
   counterPillPassive: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 11,
-    paddingVertical: 5,
+    gap: 5,
+    paddingHorizontal: 8.5,
+    paddingVertical: 4.5,
     borderRadius: 999,
     backgroundColor: 'rgba(16, 185, 129, 0.16)',
     borderWidth: 1,
     borderColor: 'rgba(16, 185, 129, 0.45)',
+    flexShrink: 1,
   },
   counterDotGreen: {
     width: 6,
@@ -812,25 +810,30 @@ const styles = StyleSheet.create({
     backgroundColor: '#10B981',
   },
   counterTextGreen: {
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '800',
     color: '#34D399',
   },
   addHeaderBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 13,
-    paddingVertical: 8,
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
     borderRadius: 10,
-    backgroundColor: '#7C3AED',
-    borderWidth: 1,
-    borderColor: 'rgba(192, 132, 252, 0.45)',
+    backgroundColor: 'rgba(139, 92, 246, 0.16)',
+    borderWidth: 1.4,
+    borderColor: 'rgba(192, 132, 252, 0.72)',
+    flexShrink: 0,
+    shadowColor: '#A855F7',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
   },
   addHeaderBtnText: {
-    fontSize: 12.5,
+    fontSize: 12,
     fontWeight: '800',
-    color: '#FFFFFF',
+    color: '#E9D5FF',
   },
 
   // ─── Boş Durum ───
@@ -1006,32 +1009,35 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: 8,
+    flexWrap: 'nowrap',
+    gap: 6,
   },
   severityPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
-    paddingHorizontal: 9,
-    paddingVertical: 4.5,
+    gap: 5,
+    paddingHorizontal: 7.5,
+    paddingVertical: 4,
     borderRadius: 8,
     borderWidth: 1,
+    flexShrink: 1,
   },
   severityPillText: {
-    fontSize: 11.5,
+    fontSize: 11,
     fontWeight: '800',
+    flexShrink: 1,
   },
   cardActionsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
+    flexShrink: 0,
+    gap: 6,
   },
   editRowBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
+    gap: 4,
+    paddingHorizontal: 8.5,
     paddingVertical: 6,
     borderRadius: 8,
     backgroundColor: 'rgba(139, 92, 246, 0.12)',
@@ -1046,8 +1052,8 @@ const styles = StyleSheet.create({
   deleteRowBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
+    gap: 4,
+    paddingHorizontal: 8.5,
     paddingVertical: 6,
     borderRadius: 8,
     backgroundColor: 'rgba(244, 63, 94, 0.10)',
@@ -1242,10 +1248,11 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
 
-  // ─── Kaydet / Temizle / Vazgeç Butonları (Web ile Birebir Renk Kodları) ───
+  // ─── Panoya Dön / Kaydet Butonları ───
   editActionsRow: {
     flexDirection: 'row',
     alignItems: 'stretch',
+    flexWrap: 'nowrap',
     gap: 10,
     marginTop: 4,
     paddingTop: 14,
@@ -1253,17 +1260,17 @@ const styles = StyleSheet.create({
     borderTopColor: 'rgba(108, 99, 255, 0.14)',
   },
   editPrimarySaveBtn: {
-    flex: 1.25,
+    flex: 1.2,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7,
     paddingVertical: 11.5,
     paddingHorizontal: 12,
-    borderRadius: 13,
+    borderRadius: 12,
     backgroundColor: 'rgba(16, 185, 129, 0.14)',
-    borderWidth: 1.2,
-    borderColor: 'rgba(16, 185, 129, 0.42)',
+    borderWidth: 1.3,
+    borderColor: 'rgba(16, 185, 129, 0.55)',
   },
   editCancelBtn: {
     flex: 1,
@@ -1273,79 +1280,20 @@ const styles = StyleSheet.create({
     gap: 7,
     paddingVertical: 11.5,
     paddingHorizontal: 12,
-    borderRadius: 13,
+    borderRadius: 12,
     backgroundColor: 'rgba(255, 255, 255, 0.06)',
     borderWidth: 1.2,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
+    borderColor: 'rgba(255, 255, 255, 0.14)',
   },
   editCancelBtnText: {
     fontSize: 13,
     fontWeight: '700',
     color: '#94A3B8',
   },
-  formActionsCol: {
-    gap: 10,
-    marginTop: 4,
-    paddingTop: 14,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(108, 99, 255, 0.14)',
-  },
-  primarySaveBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: 11,
-    backgroundColor: 'rgba(16, 185, 129, 0.14)',
-    borderWidth: 1.2,
-    borderColor: 'rgba(16, 185, 129, 0.42)',
-  },
   primarySaveBtnText: {
     fontSize: 13,
     fontWeight: '800',
     color: '#6EE7B7',
-  },
-  secondaryActionsRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  clearBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-    paddingVertical: 10.5,
-    paddingHorizontal: 12,
-    borderRadius: 10,
-    backgroundColor: HEALTH_C.dangerBg,
-    borderWidth: 1,
-    borderColor: HEALTH_C.dangerBorder,
-  },
-  clearBtnText: {
-    fontSize: 12.5,
-    fontWeight: '700',
-    color: HEALTH_C.dangerLight,
-  },
-  cancelBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-    paddingVertical: 10.5,
-    paddingHorizontal: 12,
-    borderRadius: 10,
-    backgroundColor: HEALTH_C.purpleBg,
-    borderWidth: 1,
-    borderColor: HEALTH_C.purpleBorder,
-  },
-  cancelBtnText: {
-    fontSize: 12.5,
-    fontWeight: '700',
-    color: HEALTH_C.purpleLight,
   },
   btnDisabled: {
     opacity: 0.6,
