@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
+import Reanimated from 'react-native-reanimated';
 
 import type {
   DetailedMuscleCatalogItem,
@@ -35,6 +36,7 @@ import {
   flattenDomsHistory,
   formatHealthDate,
   getBoardSeverityMeta,
+  useSmoothPaneTransition,
 } from './health-shared';
 
 function DomsCupIcon({ color = HEALTH_C.roseLight, size = 20 }: { color?: string; size?: number }) {
@@ -80,6 +82,7 @@ interface DomsHealthPaneProps {
   onRequestDelete: (entry: DomsHistoryEntry, muscleLabel: string) => void;
   onValidationError: (title: string, message: string) => void;
   onToast: (message: string, tone?: 'success' | 'error') => void;
+  onRequestScrollTop?: () => void;
 }
 
 export function DomsHealthPane({
@@ -92,7 +95,9 @@ export function DomsHealthPane({
   onRequestDelete,
   onValidationError,
   onToast,
+  onRequestScrollTop,
 }: DomsHealthPaneProps) {
+  const { runTransition, animatedStyle } = useSmoothPaneTransition(onRequestScrollTop);
   const history = useMemo(() => flattenDomsHistory(domsDaily), [domsDaily]);
 
   const activePainMuscleIds = useMemo(() => {
@@ -176,21 +181,27 @@ export function DomsHealthPane({
   }, [passiveMuscles, selectedGroup]);
 
   const handleOpenAddForm = () => {
-    setEditDraft(null);
-    setGridOverrides({});
-    setSelectedGroup('Tümü');
-    setShowAddForm(true);
+    runTransition('forward', () => {
+      setEditDraft(null);
+      setGridOverrides({});
+      setSelectedGroup('Tümü');
+      setShowAddForm(true);
+    });
   };
 
   const handleOpenEdit = (item: DomsHistoryEntry) => {
-    setShowAddForm(false);
-    setEditDraft({ ...item });
+    runTransition('forward', () => {
+      setShowAddForm(false);
+      setEditDraft({ ...item });
+    });
   };
 
   const handleCancelForm = () => {
-    setShowAddForm(false);
-    setEditDraft(null);
-    setGridOverrides({});
+    runTransition('backward', () => {
+      setShowAddForm(false);
+      setEditDraft(null);
+      setGridOverrides({});
+    });
   };
 
   const handleSaveGrid = async () => {
@@ -204,9 +215,11 @@ export function DomsHealthPane({
 
     try {
       await onSaveBatch(pendingNewItems);
-      setShowAddForm(false);
-      setEditDraft(null);
-      setGridOverrides({});
+      runTransition('backward', () => {
+        setShowAddForm(false);
+        setEditDraft(null);
+        setGridOverrides({});
+      });
       onToast('Bugünkü kas ağrısı kayıtları güncellendi.', 'success');
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Kas ağrısı kayıtları güncellenemedi.';
@@ -222,8 +235,10 @@ export function DomsHealthPane({
         editDraft.muscle_group,
         clampSeverity(editDraft.severity)
       );
-      setEditDraft(null);
-      setShowAddForm(false);
+      runTransition('backward', () => {
+        setEditDraft(null);
+        setShowAddForm(false);
+      });
       onToast('Kas ağrısı kaydı güncellendi.', 'success');
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Kas ağrısı kaydı güncellenemedi.';
@@ -439,15 +454,13 @@ export function DomsHealthPane({
     </View>
   );
 
-  // Durum 1: Kayıt var ve kullanıcı ekleme/düzenleme modunda değil -> Sadece Kas Ağrısı Panosu
-  if (hasDoms && !showForm) {
-    return <View style={styles.paneStack}>{renderBoardCard(true)}</View>;
-  }
-
-  // Durum 2: Form (Düzenleme veya Bugünkü Grid) + Altında Pano
+  // Tek kök Reanimated container -> Pano <-> Form arası yumuşak akıcı geçiş
   return (
-    <View style={styles.paneStack}>
-      <View style={styles.formCard}>
+    <Reanimated.View style={[styles.paneStack, animatedStyle]}>
+      {hasDoms && !showForm ? (
+        renderBoardCard(true)
+      ) : (
+        <View style={styles.formCard}>
         {/* Form Başlığı */}
         <View style={styles.formHeaderRow}>
           <View style={styles.formHeaderLeft}>
@@ -695,7 +708,8 @@ export function DomsHealthPane({
           />
         </View>
       </View>
-    </View>
+      )}
+    </Reanimated.View>
   );
 }
 

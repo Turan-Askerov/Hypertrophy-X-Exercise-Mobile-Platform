@@ -125,6 +125,8 @@ export interface ExerciseAlternativeItem {
   equipment?: string;
   reason?: string;
   score?: number;
+  primary_muscle_labels?: string[];
+  secondary_muscle_labels?: string[];
 }
 
 export interface GenerateRecommendationRequest {

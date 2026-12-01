@@ -133,7 +133,6 @@ interface CategoryItemProps {
   subtitle: string;
   badge?: string;
   badgeColor?: 'purple' | 'cyan' | 'emerald' | 'amber';
-  optionalBadge?: boolean;
   onPress: () => void;
   isLast?: boolean;
 }
@@ -146,7 +145,6 @@ function CategoryItem({
   subtitle,
   badge,
   badgeColor = 'purple',
-  optionalBadge = false,
   onPress,
   isLast = false,
 }: CategoryItemProps) {
@@ -180,11 +178,6 @@ function CategoryItem({
             <Text style={styles.itemTitle} numberOfLines={1}>
               {title}
             </Text>
-            {optionalBadge && (
-              <View style={styles.optionalBadge}>
-                <Text style={styles.optionalBadgeText}>İsteğe Bağlı</Text>
-              </View>
-            )}
           </View>
           <Text style={styles.itemSubtitle} numberOfLines={2}>
             {subtitle}
@@ -295,7 +288,7 @@ export default function WorkoutPreferencesScreen() {
               onPress={() => router.push('/(app)/workout-preferences/gyms' as any)}
             />
 
-            {/* 2. Tercih Edilen Hareketler (İsteğe Bağlı) */}
+            {/* 2. Tercih Edilen Hareketler */}
             <CategoryItem
               icon={<DumbbellIcon size={20} color={colors.purpleLight} />}
               iconBg={colors.purpleBg}
@@ -312,11 +305,10 @@ export default function WorkoutPreferencesScreen() {
                   : undefined
               }
               badgeColor="purple"
-              optionalBadge
               onPress={() => router.push('/(app)/workout-preferences/exercises' as any)}
             />
 
-            {/* 3. Tercih Edilen Ekipmanlar ve Makineler (İsteğe Bağlı) */}
+            {/* 3. Ekipmanlar ve Makineler */}
             <CategoryItem
               icon={<SlidersIcon size={20} color={colors.amber} />}
               iconBg={colors.amberBg}
@@ -333,7 +325,6 @@ export default function WorkoutPreferencesScreen() {
                 preferredEquipment.length > 0 ? `${preferredEquipment.length} Özel` : undefined
               }
               badgeColor="amber"
-              optionalBadge
               onPress={() => router.push('/(app)/workout-preferences/equipment' as any)}
             />
 
@@ -359,8 +350,11 @@ export default function WorkoutPreferencesScreen() {
           <View style={styles.infoTextWrapper}>
             <Text style={styles.infoTitle}>Kişiselleştirilmiş Antrenman Motoru</Text>
             <Text style={styles.infoSubtitle}>
-              Uzman sistemi, programını oluştururken bu kaynakları kullanır. Ekipman, makine ve hareket
-              seçimleri <Text style={styles.highlightText}>isteğe bağlıdır</Text>.
+              Bilimsel Analiz ve Uzman Önerisi sistemini kullanabilmeniz için{' '}
+              <Text style={styles.highlightText}>
+                salon aletleri ve kişisel alet seçimlerinizi
+              </Text>{' '}
+              eksiksiz girmeniz zorunludur.
             </Text>
           </View>
         </View>
@@ -527,19 +521,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.text,
     letterSpacing: -0.2,
-  },
-  optionalBadge: {
-    backgroundColor: 'rgba(245, 158, 11, 0.14)',
-    borderWidth: 1,
-    borderColor: 'rgba(245, 158, 11, 0.35)',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
-  optionalBadgeText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: colors.amber,
   },
   itemSubtitle: {
     fontSize: 12,

@@ -611,6 +611,81 @@ export function AnimatedSaveButton({
   );
 }
 
+// ─── Pano <-> Form Yumuşak 120Hz Geçiş Kancası ───
+export function useSmoothPaneTransition(onScrollTop?: () => void) {
+  const opacity = useSharedValue(1);
+  const translateY = useSharedValue(0);
+  const scale = useSharedValue(1);
+
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const onScrollTopRef = useRef(onScrollTop);
+
+  useEffect(() => {
+    onScrollTopRef.current = onScrollTop;
+  }, [onScrollTop]);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, []);
+
+  const runTransition = useCallback(
+    (direction: 'forward' | 'backward', commitState: () => void) => {
+      if (timerRef.current !== null) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+
+      const exitEasing = ReanimatedEasing.in(ReanimatedEasing.quad);
+      const enterEasing = ReanimatedEasing.out(ReanimatedEasing.cubic);
+
+      opacity.set(withTiming(0, { duration: 125, easing: exitEasing }));
+      translateY.set(
+        withTiming(direction === 'forward' ? -10 : 10, { duration: 125, easing: exitEasing })
+      );
+      scale.set(withTiming(0.985, { duration: 125, easing: exitEasing }));
+
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null;
+        commitState();
+        onScrollTopRef.current?.();
+
+        translateY.set(direction === 'forward' ? 18 : -14);
+        scale.set(0.985);
+        opacity.set(0);
+
+        rafRef.current = requestAnimationFrame(() => {
+          rafRef.current = null;
+          opacity.set(withTiming(1, { duration: 240, easing: enterEasing }));
+          translateY.set(withTiming(0, { duration: 260, easing: enterEasing }));
+          scale.set(withTiming(1, { duration: 240, easing: enterEasing }));
+        });
+      }, 130);
+    },
+    [opacity, translateY, scale]
+  );
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    opacity: opacity.get(),
+    transform: [{ translateY: translateY.get() }, { scale: scale.get() }],
+  }));
+
+  return { runTransition, animatedStyle };
+}
+
 // ─── Bilgi ve Uyarı Banner Kartı ───
 export function HealthTipCard({
   tone,

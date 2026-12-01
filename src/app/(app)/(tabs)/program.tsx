@@ -429,7 +429,7 @@ export default function ProgramPoolScreen() {
           {/* 2. UZMAN SİSTEMİ SPLIT ÖNERİSİ KARTI */}
           <TouchableOpacity
             style={styles.expertSplitHeroBtn}
-            onPress={() => router.push('/(app)/analyze?tab=split' as any)}
+            onPress={() => router.push('/(app)/expert/recommendation' as never)}
             activeOpacity={0.82}
           >
             <View style={styles.createOwnHeroLeft}>

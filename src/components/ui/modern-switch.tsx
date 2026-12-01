@@ -1,5 +1,13 @@
-import React, { useEffect, useState } from 'react';
-import { Animated, StyleSheet, TouchableOpacity } from 'react-native';
+import React, { useEffect } from 'react';
+import { Pressable, StyleSheet } from 'react-native';
+import Reanimated, {
+  Easing as ReanimatedEasing,
+  interpolate,
+  interpolateColor,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 
 export interface ModernSwitchProps {
   value: boolean;
@@ -15,6 +23,11 @@ export interface ModernSwitchProps {
   inactiveThumbColor?: string;
 }
 
+const SWITCH_TIMING = {
+  duration: 210,
+  easing: ReanimatedEasing.bezier(0.25, 0.1, 0.25, 1),
+};
+
 export function ModernSwitch({
   value,
   onValueChange,
@@ -28,71 +41,52 @@ export function ModernSwitch({
   activeThumbColor,
   inactiveThumbColor,
 }: ModernSwitchProps) {
-  const [anim] = useState(() => new Animated.Value(value ? 1 : 0));
+  const progress = useSharedValue(value ? 1 : 0);
 
   useEffect(() => {
-    Animated.spring(anim, {
-      toValue: value ? 1 : 0,
-      damping: 18,
-      stiffness: 260,
-      mass: 0.7,
-      useNativeDriver: false,
-    }).start();
-  }, [value, anim]);
+    progress.set(withTiming(value ? 1 : 0, SWITCH_TIMING));
+  }, [value, progress]);
 
   const resolvedActiveBorder = activeBorderColor ?? activeColor;
   const resolvedActiveThumb = activeThumbColor ?? activeColor;
   const resolvedInactiveThumb = inactiveThumbColor ?? inactiveColor;
 
-  const trackBg = anim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [inactiveTrackBg, activeTrackBg],
+  const trackAnimatedStyle = useAnimatedStyle(() => {
+    const p = progress.get();
+    return {
+      backgroundColor: interpolateColor(p, [0, 1], [inactiveTrackBg, activeTrackBg]),
+      borderColor: interpolateColor(p, [0, 1], [inactiveBorderColor, resolvedActiveBorder]),
+    };
   });
 
-  const borderColor = anim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [inactiveBorderColor, resolvedActiveBorder],
+  const thumbAnimatedStyle = useAnimatedStyle(() => {
+    const p = progress.get();
+    return {
+      backgroundColor: interpolateColor(p, [0, 1], [resolvedInactiveThumb, resolvedActiveThumb]),
+      transform: [{ translateX: interpolate(p, [0, 1], [3, 23]) }],
+    };
   });
 
-  const thumbBg = anim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [resolvedInactiveThumb, resolvedActiveThumb],
-  });
-
-  const translateX = anim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [3, 23],
-  });
+  const handlePress = () => {
+    if (disabled) return;
+    const nextValue = !value;
+    // Dokunma anında 120Hz UI thread'de başlat; ağ/React beklemeden akıcı kayma sağla
+    progress.set(withTiming(nextValue ? 1 : 0, SWITCH_TIMING));
+    onValueChange(nextValue);
+  };
 
   return (
-    <TouchableOpacity
-      activeOpacity={0.85}
-      onPress={() => onValueChange(!value)}
+    <Pressable
+      onPress={handlePress}
       disabled={disabled}
       hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
       accessibilityRole="switch"
-      accessibilityState={{ checked: value }}
+      accessibilityState={{ checked: value, disabled }}
     >
-      <Animated.View
-        style={[
-          styles.track,
-          {
-            backgroundColor: trackBg,
-            borderColor,
-          },
-        ]}
-      >
-        <Animated.View
-          style={[
-            styles.thumb,
-            {
-              backgroundColor: thumbBg,
-              transform: [{ translateX }],
-            },
-          ]}
-        />
-      </Animated.View>
-    </TouchableOpacity>
+      <Reanimated.View style={[styles.track, trackAnimatedStyle]}>
+        <Reanimated.View style={[styles.thumb, thumbAnimatedStyle]} />
+      </Reanimated.View>
+    </Pressable>
   );
 }
 

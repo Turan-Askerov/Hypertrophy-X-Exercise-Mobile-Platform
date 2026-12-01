@@ -5,14 +5,18 @@ import {
   computeDayTrackingState,
   computeWeekSummary,
   getRecommendationDates,
+  getSessionCatalogCandidates,
+  hasRequiredExpertPreferences,
   moveDayContentInWeek,
   moveExerciseInDay,
   normalizeRecommendationWeeks,
   removeExerciseFromDay,
   resolveActiveRecommendationWeekIndex,
+  resolveSessionTargetMuscles,
   updateExerciseSetsReps,
 } from '../src/lib/expert-recommendation.ts';
-import type { ExpertRecommendation } from '../src/types/expert.ts';
+import type { Exercise } from '../src/types/exercise.ts';
+import type { ExpertDataState, ExpertRecommendation } from '../src/types/expert.ts';
 import type { Workout } from '../src/types/workout.ts';
 
 const sampleRecommendation: ExpertRecommendation = {
@@ -240,5 +244,224 @@ const afterEmptySummary = computeWeekSummary(
 );
 assert.equal(afterEmptySummary.trainingDaysCount, 2);
 assert.equal(afterEmptySummary.totalDaysCount, 7);
+
+// 4. Seans kas eşleştirme ve Sistem Önerisi aday skorlama
+assert.deepEqual(resolveSessionTargetMuscles('Push A', '', [], []), ['Göğüs', 'Omuz', 'Triceps']);
+assert.deepEqual(resolveSessionTargetMuscles('Legs Day', '', [], []), [
+  'Quadriceps',
+  'Hamstring',
+  'Gluteus',
+  'Calf',
+  'Adductors',
+]);
+assert.equal(resolveSessionTargetMuscles('Full Body A', '', [], []), null);
+
+const sampleCatalog: Exercise[] = [
+  {
+    id: 'bench_press',
+    name: 'Barbell Bench Press',
+    muscle_group: 'Chest',
+    muscle: 'Göğüs',
+    display_muscle_groups: ['Göğüs'],
+    is_bodyweight: false,
+    bw: false,
+    weighted: true,
+    canonical_exercise_id: 'bench_press',
+    analysis: {
+      family: 'horizontal_press',
+      load_mode: 'compound',
+      primary_muscles: ['chest'],
+      secondary_muscles: ['triceps', 'front_delts'],
+      equipment: ['barbell', 'bench'],
+    },
+  },
+  {
+    id: 'incline_db_press',
+    name: 'Incline Dumbbell Press',
+    muscle_group: 'Chest',
+    muscle: 'Göğüs',
+    display_muscle_groups: ['Göğüs'],
+    is_bodyweight: false,
+    bw: false,
+    weighted: true,
+    canonical_exercise_id: 'incline_db_press',
+    analysis: {
+      family: 'incline_press',
+      load_mode: 'compound',
+      primary_muscles: ['chest'],
+      secondary_muscles: ['front_delts', 'triceps'],
+      equipment: ['dumbbell'],
+    },
+  },
+  {
+    id: 'lateral_raise',
+    name: 'Dumbbell Lateral Raise',
+    muscle_group: 'Shoulders',
+    muscle: 'Omuz',
+    display_muscle_groups: ['Omuz'],
+    is_bodyweight: false,
+    bw: false,
+    weighted: true,
+    canonical_exercise_id: 'lateral_raise',
+    analysis: {
+      family: 'lateral_raise',
+      load_mode: 'isolation',
+      primary_muscles: ['side_delts'],
+      secondary_muscles: [],
+      equipment: ['dumbbell'],
+    },
+  },
+  {
+    id: 'triceps_pushdown',
+    name: 'Cable Triceps Pushdown',
+    muscle_group: 'Triceps',
+    muscle: 'Triceps',
+    display_muscle_groups: ['Triceps'],
+    is_bodyweight: false,
+    bw: false,
+    weighted: true,
+    canonical_exercise_id: 'triceps_pushdown',
+    analysis: {
+      family: 'triceps_extension',
+      load_mode: 'isolation',
+      primary_muscles: ['triceps'],
+      secondary_muscles: [],
+      equipment: ['cable'],
+    },
+  },
+  {
+    id: 'back_squat',
+    name: 'Back Squat',
+    muscle_group: 'Legs',
+    muscle: 'Quadriceps',
+    display_muscle_groups: ['Quadriceps'],
+    is_bodyweight: false,
+    bw: false,
+    weighted: true,
+    canonical_exercise_id: 'back_squat',
+    analysis: {
+      family: 'squat',
+      load_mode: 'compound',
+      primary_muscles: ['quadriceps'],
+      secondary_muscles: ['glutes'],
+      equipment: ['barbell'],
+    },
+  },
+  {
+    id: 'rdl_deadlift',
+    name: 'Romanian Deadlift',
+    muscle_group: 'Back',
+    muscle: 'Sırt',
+    display_muscle_groups: ['Sırt', 'Hamstring'],
+    is_bodyweight: false,
+    bw: false,
+    weighted: true,
+    canonical_exercise_id: 'rdl_deadlift',
+    analysis: {
+      family: 'hinge',
+      load_mode: 'compound',
+      primary_muscles: ['hamstrings', 'glutes'],
+      secondary_muscles: ['spinal_erectors'],
+      equipment: ['barbell'],
+    },
+  },
+];
+
+const mockExpertData: ExpertDataState = {
+  success: true,
+  user: { id: 1 },
+  gyms: [{ id: 'gym-1', name: 'Ana Salon', equipment: ['dumbbell', 'cable', 'barbell'], is_default: true }],
+  preferred_equipment: ['dumbbell', 'cable', 'barbell'],
+  preferred_exercise_ids: ['lateral_raise'],
+  avoid_exercise_ids: ['triceps_pushdown'],
+  default_gym_id: 'gym-1',
+  default_gym_name: 'Ana Salon',
+  equipment_source: 'gym',
+  equipment_source_label: 'Ana Salon',
+  target_muscles: { primary_goal: 'hypertrophy', priority_muscles: ['chest'] },
+  catalog: {
+    primary_goals: {},
+    detailed_muscles: [],
+    gym_equipment: [],
+    exercise_preferences: [],
+    max_priority_muscles: 3,
+  },
+};
+
+const pushResult = getSessionCatalogCandidates({
+  exercisesCatalog: sampleCatalog,
+  existingIds: new Set(['bench_press']),
+  existingExercises: [{ id: 'bench_press', name: 'Barbell Bench Press', sets: 4, reps: '6-8' }],
+  dayType: 'Push',
+  dayFocus: 'Göğüs, Ön Omuz, Triceps',
+  expertData: mockExpertData,
+});
+
+assert.deepEqual(pushResult.targetMuscles, ['Göğüs', 'Omuz', 'Triceps']);
+const pushIds = pushResult.candidates.map((c) => c.exercise.id);
+assert.equal(pushIds.includes('bench_press'), false, 'Mevcut hareket elenmeli');
+assert.equal(pushIds.includes('back_squat'), false, 'Push seansında bacak hareketi gelmemeli');
+assert.equal(pushIds.includes('incline_db_press'), true);
+assert.equal(pushIds.includes('lateral_raise'), true);
+
+// Tercih edilen veya öncelikli kas adayları üstte ve Sistem Önerisi etiketli, kaçınılan asla önerilmemeli
+const topPush = pushResult.candidates[0];
+assert.equal(topPush.isSystemRecommended, true);
+const avoidedCandidate = pushResult.candidates.find((c) => c.exercise.id === 'triceps_pushdown');
+assert.ok(avoidedCandidate);
+assert.equal(avoidedCandidate.isSystemRecommended, false);
+
+// Legs seansında deadlift istisnası korunmalı
+const legsResult = getSessionCatalogCandidates({
+  exercisesCatalog: [
+    ...sampleCatalog.filter((e) => e.id !== 'rdl_deadlift'),
+    {
+      ...sampleCatalog.find((e) => e.id === 'rdl_deadlift')!,
+      display_muscle_groups: ['Sırt'],
+    },
+  ],
+  existingIds: new Set(),
+  dayType: 'Legs',
+});
+assert.equal(
+  legsResult.candidates.some((c) => c.exercise.id === 'rdl_deadlift'),
+  true,
+  'Legs seansında Deadlift istisnası korunmalı'
+);
+
+// Tüm Hareketler açıldığında Push seansında Back Squat da görülebilmeli
+const allMusclesPush = getSessionCatalogCandidates({
+  exercisesCatalog: sampleCatalog,
+  existingIds: new Set(['bench_press']),
+  dayType: 'Push',
+  showAllMuscles: true,
+});
+assert.equal(allMusclesPush.candidates.some((c) => c.exercise.id === 'back_squat'), true);
+
+// 5. Tercihler zorunluluk kontrolü (Salon aletleri + Kişisel Alet seçimleri)
+assert.equal(hasRequiredExpertPreferences(null), false);
+assert.equal(
+  hasRequiredExpertPreferences({ ...mockExpertData, gyms: [] }),
+  false,
+  'Salon aletleri yoksa engellenmeli'
+);
+assert.equal(
+  hasRequiredExpertPreferences({
+    ...mockExpertData,
+    gyms: [{ id: 'g1', name: 'Boş Salon', equipment: [], is_default: true }],
+  }),
+  false,
+  'Salonda ekipman seçili değilse engellenmeli'
+);
+assert.equal(
+  hasRequiredExpertPreferences({ ...mockExpertData, preferred_equipment: [] }),
+  false,
+  'Kişisel alet seçimi yoksa engellenmeli'
+);
+assert.equal(
+  hasRequiredExpertPreferences(mockExpertData),
+  true,
+  'Her iki tercih de doluysa girişe izin verilmeli'
+);
 
 console.log('expert-recommendation testleri geçti ✅');

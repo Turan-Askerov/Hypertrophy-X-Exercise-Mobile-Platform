@@ -44,7 +44,7 @@ import {
   ConfirmDialog,
   FinishWorkoutDialog,
   FutureDateModal,
-  WorkoutSaveSuccessModal,
+  SuccessCheckIcon,
   WorkoutValidationModal,
 } from '@/components/ui/alert-panels';
 import { ExerciseList } from '@/components/workout/exercise-list';
@@ -268,8 +268,11 @@ export default function WorkoutScreen() {
   const selectedDateWorkouts = useMemo(() => {
     return (workouts || []).filter((w) => w.date === selectedManualDate);
   }, [workouts, selectedManualDate]);
-  const isSelectedManualEditDay =
-    selectedManualDate !== todayIso && selectedDateWorkouts.length > 0;
+  const todayWorkouts = useMemo(() => {
+    return (workouts || []).filter((w) => w.date === todayIso);
+  }, [workouts, todayIso]);
+  const isSelectedManualEditDay = selectedDateWorkouts.length > 0;
+  const isLiveTodayEditDay = todayWorkouts.length > 0;
 
   // ─── Kayıt Modu: 'live' (Salonda Canlı) veya 'manual' (Not Defterinden / Geçmişten Giriş) ───
   const [entryMode, setEntryMode] = useState<'live' | 'manual'>(() =>
@@ -475,22 +478,16 @@ export default function WorkoutScreen() {
     message: '',
   });
 
-  const [saveSuccessModal, setSaveSuccessModal] = useState<{
-    visible: boolean;
-    isEditing: boolean;
-    sessionType?: string;
-    durationSeconds: number;
-    exerciseCount: number;
-    totalSetsCount: number;
-    totalVolume: number;
-  }>({
-    visible: false,
-    isEditing: false,
-    durationSeconds: 0,
-    exerciseCount: 0,
-    totalSetsCount: 0,
-    totalVolume: 0,
-  });
+  const [saveNoticeVisible, setSaveNoticeVisible] = useState(false);
+  const saveNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (saveNoticeTimerRef.current) {
+        clearTimeout(saveNoticeTimerRef.current);
+      }
+    };
+  }, []);
 
   // ─── Canlı Antrenman Süresi Sayacı (Yalnızca Canlı Modda Çalışır) ───
   const [hasStarted, setHasStarted] = useState(false);
@@ -633,10 +630,16 @@ export default function WorkoutScreen() {
     }
   };
 
+  const activeLandingDate = entryMode === 'live' ? todayIso : selectedManualDate;
+  const activeLandingDateWorkouts =
+    entryMode === 'live' ? todayWorkouts : selectedDateWorkouts;
+  const isLandingEditMode =
+    entryMode === 'live' ? isLiveTodayEditDay : isSelectedManualEditDay;
+
   const handleEditFromLanding = () => {
-    if (selectedDateWorkouts.length === 0) return;
-    if (selectedDateWorkouts.length === 1) {
-      loadExistingWorkoutIntoEditor(selectedDateWorkouts[0]);
+    if (activeLandingDateWorkouts.length === 0) return;
+    if (activeLandingDateWorkouts.length === 1) {
+      loadExistingWorkoutIntoEditor(activeLandingDateWorkouts[0]);
       return;
     }
     setDayWorkoutPickerOpen(true);
@@ -850,16 +853,6 @@ export default function WorkoutScreen() {
         entry_mode: entryMode,
       };
 
-      const wasEditing = editingWorkoutId !== null;
-      const savedSummary = {
-        isEditing: wasEditing,
-        sessionType: draft.session_type,
-        durationSeconds: effectiveDurationSeconds,
-        exerciseCount: draft.exercises.length,
-        totalSetsCount,
-        totalVolume,
-      };
-
       if (editingWorkoutId !== null) {
         await updateWorkout({ id: editingWorkoutId, data: payload });
       } else {
@@ -876,10 +869,14 @@ export default function WorkoutScreen() {
       startTimeRef.current = null;
       pausedSecondsRef.current = 0;
 
-      setSaveSuccessModal({
-        visible: true,
-        ...savedSummary,
-      });
+      if (saveNoticeTimerRef.current) {
+        clearTimeout(saveNoticeTimerRef.current);
+      }
+      setSaveNoticeVisible(true);
+      saveNoticeTimerRef.current = setTimeout(() => {
+        setSaveNoticeVisible(false);
+        saveNoticeTimerRef.current = null;
+      }, 3200);
     } catch (err: any) {
       Alert.alert(
         'Kayıt Başarısız',
@@ -888,9 +885,12 @@ export default function WorkoutScreen() {
     }
   };
 
-  const handleCloseSaveSuccessModal = () => {
-    setSaveSuccessModal((prev) => ({ ...prev, visible: false }));
-    router.push('/(app)/history');
+  const handleDismissSaveNotice = () => {
+    if (saveNoticeTimerRef.current) {
+      clearTimeout(saveNoticeTimerRef.current);
+      saveNoticeTimerRef.current = null;
+    }
+    setSaveNoticeVisible(false);
   };
 
   return (
@@ -1343,7 +1343,9 @@ export default function WorkoutScreen() {
                   </View>
 
                   <Text style={styles.landingInfoText}>
-                    Salondasınız; antrenmanı başlattığınızda süre sayacı aktif olur ve egzersizlerinizi canlı olarak girersiniz.
+                    {isLiveTodayEditDay
+                      ? 'Bugün için kayıtlı bir antrenmanınız bulunuyor; aşağıdaki butonla mevcut kaydı düzenleyebilirsiniz.'
+                      : 'Salondasınız; antrenmanı başlattığınızda süre sayacı aktif olur ve egzersizlerinizi canlı olarak girersiniz.'}
                   </Text>
                 </Reanimated.View>
               ) : (
@@ -1381,7 +1383,25 @@ export default function WorkoutScreen() {
                 style={styles.landingActionBtnSlot}
                 pointerEvents={sessionDropdownOpen ? 'none' : 'auto'}
               >
-                {entryMode === 'live' ? (
+                {isLandingEditMode ? (
+                  <Reanimated.View
+                    key="edit-existing-btn"
+                    entering={FadeIn.duration(220)}
+                    exiting={FadeOut.duration(140)}
+                    style={styles.landingActionBtnAnimatedWrap}
+                  >
+                    <TouchableOpacity
+                      style={styles.landingEditManualBtn}
+                      onPress={handleEditFromLanding}
+                      activeOpacity={0.85}
+                    >
+                      <PencilEditIcon size={16} color="#FBBF24" />
+                      <Text style={styles.landingEditManualBtnText}>
+                        Egzersizi Düzenle
+                      </Text>
+                    </TouchableOpacity>
+                  </Reanimated.View>
+                ) : entryMode === 'live' ? (
                   <Reanimated.View
                     key="live-btn"
                     entering={FadeIn.duration(220)}
@@ -1395,24 +1415,6 @@ export default function WorkoutScreen() {
                     >
                       <Text style={styles.landingStartLiveBtnText}>
                         ⚡ Antrenmanı Başlat
-                      </Text>
-                    </TouchableOpacity>
-                  </Reanimated.View>
-                ) : isSelectedManualEditDay ? (
-                  <Reanimated.View
-                    key="manual-edit-btn"
-                    entering={FadeIn.duration(220)}
-                    exiting={FadeOut.duration(140)}
-                    style={styles.landingActionBtnAnimatedWrap}
-                  >
-                    <TouchableOpacity
-                      style={styles.landingEditManualBtn}
-                      onPress={handleEditFromLanding}
-                      activeOpacity={0.85}
-                    >
-                      <PencilEditIcon size={16} color="#FBBF24" />
-                      <Text style={styles.landingEditManualBtnText}>
-                        Egzersizi Düzenle
                       </Text>
                     </TouchableOpacity>
                   </Reanimated.View>
@@ -1577,6 +1579,7 @@ export default function WorkoutScreen() {
         {/* ─── EKRANIN ORTASINDA AÇILAN ONAY PANOSU ─── */}
         <FinishWorkoutDialog
           visible={finishDialogOpen}
+          workoutDate={formatDotDate(draft.date || todayIso)}
           durationSeconds={effectiveDurationSeconds}
           exerciseCount={draft.exercises.length}
           totalSetsCount={totalSetsCount}
@@ -1642,18 +1645,6 @@ export default function WorkoutScreen() {
         <FutureDateModal
           visible={futureModalOpen}
           onClose={() => setFutureModalOpen(false)}
-        />
-
-        {/* Antrenman Kaydedildi / Güncellendi Tebrik Panosu */}
-        <WorkoutSaveSuccessModal
-          visible={saveSuccessModal.visible}
-          isEditing={saveSuccessModal.isEditing}
-          sessionType={saveSuccessModal.sessionType}
-          durationSeconds={saveSuccessModal.durationSeconds}
-          exerciseCount={saveSuccessModal.exerciseCount}
-          totalSetsCount={saveSuccessModal.totalSetsCount}
-          totalVolume={saveSuccessModal.totalVolume}
-          onClose={handleCloseSaveSuccessModal}
         />
 
         {/* Antrenman Doğrulama / Eksik Bilgi Uyarı Panosu */}
@@ -1978,7 +1969,7 @@ export default function WorkoutScreen() {
                 <View style={styles.sessionPickerHeader}>
                   <Text style={styles.sessionPickerTitle}>Düzenlenecek Antrenmanı Seç</Text>
                   <Text style={styles.sessionPickerSubtitle}>
-                    {formatTrDate(selectedManualDate)} tarihinde birden fazla antrenman kaydı bulunuyor
+                    {formatTrDate(activeLandingDate)} tarihinde birden fazla antrenman kaydı bulunuyor
                   </Text>
                 </View>
 
@@ -1987,11 +1978,11 @@ export default function WorkoutScreen() {
                   contentContainerStyle={styles.dropdownScrollContent}
                   showsVerticalScrollIndicator={true}
                 >
-                  {selectedDateWorkouts.map((w, index) => {
+                  {activeLandingDateWorkouts.map((w, index) => {
                     const info = getSessionInfo(w.session_type);
                     const totalSets = workoutSetCount(w.exercises || []);
                     const vol = workoutVolume(w.exercises || []);
-                    const isLast = index === selectedDateWorkouts.length - 1;
+                    const isLast = index === activeLandingDateWorkouts.length - 1;
                     const metaParts = [
                       `${w.exercises?.length || 0} Hareket`,
                       `${totalSets} Set`,
@@ -2046,6 +2037,26 @@ export default function WorkoutScreen() {
               </Pressable>
             </Pressable>
           </Modal>
+        )}
+
+        {/* Üstten Yeşil Çerçeveli Başarı Bildirimi */}
+        {saveNoticeVisible && (
+          <Reanimated.View
+            entering={FadeInUp.duration(220)}
+            exiting={FadeOutUp.duration(180)}
+            style={styles.saveNoticeBannerWrap}
+            pointerEvents="box-none"
+          >
+            <Pressable
+              style={styles.saveNoticeBanner}
+              onPress={handleDismissSaveNotice}
+            >
+              <SuccessCheckIcon size={18} color="#34D399" />
+              <Text style={styles.saveNoticeText} numberOfLines={2}>
+                Tebrikler , Antrenmanınız başarıyla kaydedildi
+              </Text>
+            </Pressable>
+          </Reanimated.View>
         )}
       </View>
     </SafeAreaView>
@@ -2987,5 +2998,31 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '800',
     color: '#FCA5A5',
+  },
+  saveNoticeBannerWrap: {
+    position: 'absolute',
+    top: 10,
+    left: 16,
+    right: 16,
+    zIndex: 9999,
+    elevation: 12,
+  },
+  saveNoticeBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 14,
+    backgroundColor: 'rgba(10, 22, 18, 0.96)',
+    borderWidth: 1.5,
+    borderColor: '#10B981',
+  },
+  saveNoticeText: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#6EE7B7',
+    lineHeight: 18,
   },
 });

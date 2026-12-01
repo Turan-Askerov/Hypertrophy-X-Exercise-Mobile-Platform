@@ -1,15 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Animated,
   Dimensions,
-  Easing,
-  Keyboard,
-  Modal,
-  PanResponder,
-  Platform,
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -21,7 +14,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import Svg, { Path } from 'react-native-svg';
 
-import { ModernSwitch } from '@/components/ui/modern-switch';
 import { useExpertData } from '@/hooks/use-expert';
 import type { GymEquipmentCatalogItem } from '@/types/expert';
 
@@ -215,310 +207,6 @@ function groupEquipmentIds(
   return groups;
 }
 
-// ─── ALTTAN ÇIKAN DÜZENLEME PANOSU (Kayıtlı Salonlar Standardı) ───
-interface EquipmentPreferencesBottomSheetProps {
-  visible: boolean;
-  onClose: () => void;
-  onSave: (equipmentIds: string[]) => Promise<void>;
-  isSaving: boolean;
-  initialEquipment: string[];
-  catalogEquipment: GymEquipmentCatalogItem[];
-  groupedEquipment: Record<string, GymEquipmentCatalogItem[]>;
-}
-
-function EquipmentPreferencesBottomSheet({
-  visible,
-  onClose,
-  onSave,
-  isSaving,
-  initialEquipment,
-  catalogEquipment,
-  groupedEquipment,
-}: EquipmentPreferencesBottomSheetProps) {
-  const estimatedSheetHeight = 650;
-  const [sheetHeight, setSheetHeight] = useState(estimatedSheetHeight);
-
-  // Form State
-  const [selectedEquipment, setSelectedEquipment] = useState<string[]>(initialEquipment);
-  const [formError, setFormError] = useState<string | null>(null);
-
-  const [translateY] = useState(() => new Animated.Value(estimatedSheetHeight));
-  const [backdropAnim] = useState(() => new Animated.Value(0));
-
-  const openSheet = useCallback(() => {
-    translateY.setValue(sheetHeight || estimatedSheetHeight);
-    backdropAnim.setValue(0);
-
-    Animated.parallel([
-      Animated.timing(backdropAnim, {
-        toValue: 1,
-        duration: 250,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: false,
-      }),
-      Animated.spring(translateY, {
-        toValue: 0,
-        damping: 24,
-        mass: 0.8,
-        stiffness: 220,
-        restDisplacementThreshold: 0.1,
-        restSpeedThreshold: 0.1,
-        useNativeDriver: false,
-      }),
-    ]).start();
-  }, [backdropAnim, estimatedSheetHeight, sheetHeight, translateY]);
-
-  const closeSheet = useCallback(() => {
-    Keyboard.dismiss();
-    Animated.parallel([
-      Animated.timing(translateY, {
-        toValue: sheetHeight || estimatedSheetHeight,
-        duration: 220,
-        easing: Easing.bezier(0.25, 0.1, 0.25, 1),
-        useNativeDriver: false,
-      }),
-      Animated.timing(backdropAnim, {
-        toValue: 0,
-        duration: 180,
-        easing: Easing.out(Easing.quad),
-        useNativeDriver: false,
-      }),
-    ]).start(({ finished }) => {
-      if (finished) {
-        onClose();
-      }
-    });
-  }, [backdropAnim, estimatedSheetHeight, onClose, sheetHeight, translateY]);
-
-  useEffect(() => {
-    if (visible) {
-      openSheet();
-    }
-  }, [visible, openSheet]);
-
-  const panResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onStartShouldSetPanResponderCapture: () => false,
-        onMoveShouldSetPanResponder: (_, gestureState) => gestureState.dy > 3,
-        onMoveShouldSetPanResponderCapture: (_, gestureState) => gestureState.dy > 3,
-        onPanResponderGrant: () => {
-          translateY.stopAnimation();
-        },
-        onPanResponderMove: (_, gestureState) => {
-          if (gestureState.dy > 0) {
-            translateY.setValue(gestureState.dy);
-            const fade = Math.max(0.2, 1 - gestureState.dy / (sheetHeight * 1.1));
-            backdropAnim.setValue(fade);
-          } else {
-            translateY.setValue(gestureState.dy * 0.15);
-          }
-        },
-        onPanResponderRelease: (_, gestureState) => {
-          const shouldDismiss = gestureState.dy > 80 || gestureState.vy > 0.45;
-          if (shouldDismiss) {
-            closeSheet();
-          } else {
-            Animated.parallel([
-              Animated.spring(translateY, {
-                toValue: 0,
-                damping: 22,
-                mass: 0.8,
-                stiffness: 240,
-                useNativeDriver: false,
-              }),
-              Animated.timing(backdropAnim, {
-                toValue: 1,
-                duration: 160,
-                easing: Easing.out(Easing.quad),
-                useNativeDriver: false,
-              }),
-            ]).start();
-          }
-        },
-      }),
-    [backdropAnim, closeSheet, sheetHeight, translateY]
-  );
-
-  const toggleEquipmentItem = (id: string) => {
-    setSelectedEquipment((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
-  };
-
-  const selectAllEquipment = () => {
-    setSelectedEquipment(catalogEquipment.map((e) => e.id));
-  };
-
-  const clearAllEquipment = () => {
-    setSelectedEquipment([]);
-  };
-
-  const handleSubmit = async () => {
-    try {
-      await onSave(selectedEquipment);
-      closeSheet();
-    } catch (err: any) {
-      setFormError(err?.message || 'Tercihler kaydedilirken bir hata oluştu.');
-    }
-  };
-
-  return (
-    <Modal
-      visible={visible}
-      animationType="none"
-      transparent
-      onRequestClose={closeSheet}
-      statusBarTranslucent
-    >
-      <View style={modalStyles.modalRootContainer}>
-        {/* Karartmalı Arka Plan */}
-        <Animated.View style={[modalStyles.modalBackdropTap, { opacity: backdropAnim }]}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={closeSheet} />
-        </Animated.View>
-
-        {/* Alttan Sürüklenerek Kapatılabilen Pano */}
-        <Animated.View
-          style={[
-            modalStyles.modalSheet,
-            {
-              transform: [{ translateY }],
-            },
-          ]}
-          onLayout={(e) => {
-            const h = e.nativeEvent.layout.height;
-            if (h > 0 && Math.abs(h - sheetHeight) > 10) {
-              setSheetHeight(h);
-            }
-          }}
-        >
-          {/* Sürükleme Tutamaç Alanı */}
-          <View {...panResponder.panHandlers} style={modalStyles.dragZone}>
-            <View style={modalStyles.modalHandle} />
-            <View style={modalStyles.modalHeaderRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={modalStyles.modalTitle}>Özel Ekipman Tercihlerini Düzenle</Text>
-                <Text style={modalStyles.modalDesc}>
-                  Yalnızca salonunun sunduğu veya programında yer almasını istediğin ekipmanları seçin.
-                </Text>
-              </View>
-            </View>
-          </View>
-
-          <ScrollView
-            style={modalStyles.modalScroll}
-            contentContainerStyle={modalStyles.modalScrollContent}
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-          >
-            {formError && (
-              <View style={modalStyles.errorBox}>
-                <Text style={modalStyles.errorText}>{formError}</Text>
-              </View>
-            )}
-
-            {/* Ekipman Seçimi */}
-            <View style={modalStyles.equipmentSection}>
-              <View style={modalStyles.equipmentSectionHeader}>
-                <Text style={modalStyles.equipmentSectionTitle}>
-                  TERCİH EDİLEN MAKİNE VE İSTASYONLAR ({selectedEquipment.length})
-                </Text>
-                <View style={modalStyles.batchActionRow}>
-                  <TouchableOpacity
-                    onPress={selectAllEquipment}
-                    style={modalStyles.batchBtn}
-                    hitSlop={6}
-                  >
-                    <Text style={modalStyles.batchBtnText}>Tümünü Seç</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    onPress={clearAllEquipment}
-                    style={modalStyles.batchBtn}
-                    hitSlop={6}
-                  >
-                    <Text style={modalStyles.batchBtnText}>Tümünü Kaldır</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-
-              {Object.entries(groupedEquipment).map(([groupName, items]) => (
-                <View key={groupName} style={modalStyles.groupBlock}>
-                  <View style={modalStyles.groupBlockHeader}>
-                    <Text style={modalStyles.groupBlockTitle}>{groupName}</Text>
-                    <Text style={modalStyles.groupBlockCount}>{items.length} Ekipman</Text>
-                  </View>
-
-                  <View style={modalStyles.groupItemsList}>
-                    {items.map((item) => {
-                      const isChecked = selectedEquipment.includes(item.id);
-                      return (
-                        <View key={item.id} style={modalStyles.switchRow}>
-                          <View style={modalStyles.switchTextCol}>
-                            <Text style={modalStyles.switchItemLabel}>{item.label}</Text>
-                            <Text
-                              style={[
-                                modalStyles.switchItemStatus,
-                                isChecked
-                                  ? modalStyles.statusActive
-                                  : modalStyles.statusInactive,
-                              ]}
-                            >
-                              {isChecked ? 'Var' : 'Yok'}
-                            </Text>
-                          </View>
-
-                          {/* Modern Yumuşak Animasyonlu Yeşil Anahtar */}
-                          <ModernSwitch
-                            value={isChecked}
-                            onValueChange={() => toggleEquipmentItem(item.id)}
-                            activeColor={colors.emerald}
-                          />
-                        </View>
-                      );
-                    })}
-                  </View>
-                </View>
-              ))}
-            </View>
-          </ScrollView>
-
-          {/* Aksiyon Butonları (Kaydet Butonu Neon Çerçeveli Yeşil) */}
-          <View style={modalStyles.modalActionButtons}>
-            <TouchableOpacity
-              style={modalStyles.neonCancelBtn}
-              onPress={closeSheet}
-              disabled={isSaving}
-              activeOpacity={0.7}
-            >
-              <Text style={modalStyles.neonCancelBtnText}>Vazgeç</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[modalStyles.neonSaveBtn, isSaving && { opacity: 0.6 }]}
-              onPress={handleSubmit}
-              disabled={isSaving}
-              activeOpacity={0.7}
-            >
-              {isSaving ? (
-                <ActivityIndicator size="small" color="#10B981" />
-              ) : (
-                <>
-                  <CheckIcon size={16} color="#34D399" />
-                  <Text style={modalStyles.neonSaveBtnText}>Tercihleri Kaydet</Text>
-                </>
-              )}
-            </TouchableOpacity>
-          </View>
-
-          {/* Alt Taşma Uzantısı */}
-          <View style={modalStyles.sheetBottomExtension} pointerEvents="none" />
-        </Animated.View>
-      </View>
-    </Modal>
-  );
-}
-
 // ─── ANA SAYFA BİLEŞENİ ───
 export default function EquipmentPreferencesScreen() {
   const router = useRouter();
@@ -542,9 +230,6 @@ export default function EquipmentPreferencesScreen() {
     ? serverPreferred.length
     : (defaultGym?.equipment?.length || 0);
 
-  // Bottom Sheet Modal State'leri
-  const [modalVisible, setModalVisible] = useState(false);
-  const [modalKey, setModalKey] = useState(0);
   const [activeCardIndex, setActiveCardIndex] = useState(0);
 
   // ID -> Label Haritası
@@ -554,18 +239,6 @@ export default function EquipmentPreferencesScreen() {
       map.set(item.id, item);
     });
     return map;
-  }, [catalogEquipment]);
-
-  // Gruplandırılmış Ekipman Kataloğu (Modal için)
-  const groupedEquipment = useMemo(() => {
-    const groups: Record<string, GymEquipmentCatalogItem[]> = {};
-    catalogEquipment.forEach((item) => {
-      if (!groups[item.group]) {
-        groups[item.group] = [];
-      }
-      groups[item.group].push(item);
-    });
-    return groups;
   }, [catalogEquipment]);
 
   // Ekipman Havuzu Kartları (1. Özel Seçim + 2. Kayıtlı Salonlar)
@@ -616,36 +289,10 @@ export default function EquipmentPreferencesScreen() {
     return list;
   }, [hasCustomPrefs, serverPreferred, expertData?.gyms]);
 
-  // Düzenleme Başlat (Alttan Çıkan Panoyu Açar)
+  // Düzenleme Sayfasına Git
   const openEditBottomSheet = () => {
-    setModalKey((prev) => prev + 1);
-    setModalVisible(true);
+    router.push('/(app)/workout-preferences/equipment-edit' as never);
   };
-
-  // Modaldan Gelen Kaydetme İsteği
-  const handleModalSave = async (equipmentIds: string[]) => {
-    try {
-      await saveEquipmentMutation.mutateAsync({
-        preferred_equipment: equipmentIds,
-      });
-      setModalVisible(false);
-      Alert.alert('Başarılı', 'Özel ekipman tercihleriniz kaydedildi.');
-    } catch (err: any) {
-      Alert.alert('Hata', err?.message || 'Ekipman tercihleri kaydedilemedi.');
-    }
-  };
-
-  // Modala Gönderilecek İlk Değer
-  const initialEquipment = useMemo(() => {
-    if (serverPreferred.length > 0) {
-      return [...serverPreferred];
-    }
-    const defaultGym = expertData?.gyms?.find((g) => g.is_default);
-    if (defaultGym && defaultGym.equipment.length > 0) {
-      return [...defaultGym.equipment];
-    }
-    return catalogEquipment.map((e) => e.id);
-  }, [serverPreferred, expertData?.gyms, catalogEquipment]);
 
   // Seçimleri Sıfırla (Özel tercihi siler, varsayılan salona döner)
   const handleResetToDefaultGym = () => {
@@ -672,8 +319,6 @@ export default function EquipmentPreferencesScreen() {
     );
   };
 
-  const isSaving = saveEquipmentMutation.isPending;
-
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
       {/* Üst Başlık Barı (bug-report.tsx standardı) */}
@@ -689,9 +334,7 @@ export default function EquipmentPreferencesScreen() {
 
         <Text style={styles.headerTitle}>Ekipman Tercihleri</Text>
 
-        <View style={styles.optionalPill}>
-          <Text style={styles.optionalPillText}>İsteğe Bağlı</Text>
-        </View>
+        <View style={styles.headerRightSpace} />
       </View>
 
       <ScrollView
@@ -1034,18 +677,6 @@ export default function EquipmentPreferencesScreen() {
           </View>
         )}
       </ScrollView>
-
-      {/* Alttan Çıkan Düzenleme Panosu (Bottom Sheet Modal) */}
-      <EquipmentPreferencesBottomSheet
-        key={modalKey}
-        visible={modalVisible}
-        onClose={() => setModalVisible(false)}
-        onSave={handleModalSave}
-        isSaving={isSaving}
-        initialEquipment={initialEquipment}
-        catalogEquipment={catalogEquipment}
-        groupedEquipment={groupedEquipment}
-      />
     </SafeAreaView>
   );
 }
@@ -1076,18 +707,8 @@ const styles = StyleSheet.create({
     color: colors.text,
     letterSpacing: -0.3,
   },
-  optionalPill: {
-    backgroundColor: colors.amberBg,
-    borderWidth: 1,
-    borderColor: colors.amberBorder,
-    paddingHorizontal: 10,
-    paddingVertical: 3.5,
-    borderRadius: 12,
-  },
-  optionalPillText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: colors.amber,
+  headerRightSpace: {
+    width: 40,
   },
   scrollView: {
     flex: 1,
@@ -1518,11 +1139,6 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(16, 185, 129, 0.40)',
     paddingVertical: 9,
     borderRadius: 10,
-    shadowColor: colors.emerald,
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    elevation: 2,
   },
   actionBtnEditNeonText: {
     fontSize: 12.5,
@@ -1588,234 +1204,3 @@ const styles = StyleSheet.create({
 });
 
 // ─── ALTTAN ÇIKAN PANO STİLLERİ (gyms.tsx standardı & Neon Butonlar) ───
-const modalStyles = StyleSheet.create({
-  modalRootContainer: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0, 0, 0, 0.75)',
-  },
-  modalBackdropTap: {
-    ...StyleSheet.absoluteFill,
-  },
-  modalSheet: {
-    backgroundColor: '#0C101C',
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    paddingHorizontal: 20,
-    paddingTop: 10,
-    paddingBottom: Platform.OS === 'ios' ? 36 : 24,
-    maxHeight: '90%',
-    borderTopWidth: 1.5,
-    borderLeftWidth: 1.5,
-    borderRightWidth: 1.5,
-    borderBottomWidth: 0,
-    borderColor: 'rgba(139, 92, 246, 0.35)',
-    borderTopColor: colors.purpleLight,
-    shadowColor: colors.purple,
-    shadowOffset: { width: 0, height: -6 },
-    shadowOpacity: 0.35,
-    shadowRadius: 16,
-    elevation: 20,
-  },
-  sheetBottomExtension: {
-    position: 'absolute',
-    bottom: -1000,
-    left: -1.5,
-    right: -1.5,
-    height: 1000,
-    backgroundColor: '#0C101C',
-    borderLeftWidth: 1.5,
-    borderRightWidth: 1.5,
-    borderColor: 'rgba(139, 92, 246, 0.35)',
-    borderTopWidth: 0,
-    borderBottomWidth: 0,
-  },
-  dragZone: {
-    paddingBottom: 4,
-  },
-  modalHandle: {
-    width: 44,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: colors.purpleLight,
-    shadowColor: colors.purpleLight,
-    shadowOpacity: 0.8,
-    shadowRadius: 6,
-    alignSelf: 'center',
-    marginBottom: 14,
-  },
-  modalHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    marginBottom: 12,
-  },
-  modalTitle: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: colors.text,
-  },
-  modalDesc: {
-    fontSize: 12,
-    color: colors.textMuted,
-    lineHeight: 16,
-    marginTop: 3,
-  },
-  modalScroll: {
-    flexGrow: 0,
-  },
-  modalScrollContent: {
-    paddingVertical: 10,
-    gap: 14,
-  },
-  errorBox: {
-    backgroundColor: colors.dangerBg,
-    borderWidth: 1,
-    borderColor: colors.dangerBorder,
-    borderRadius: 10,
-    padding: 10,
-  },
-  errorText: {
-    fontSize: 12,
-    color: colors.danger,
-    fontWeight: '600',
-  },
-  equipmentSection: {
-    gap: 12,
-    marginTop: 4,
-  },
-  equipmentSectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  equipmentSectionTitle: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: colors.textDim,
-    letterSpacing: 0.5,
-  },
-  batchActionRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  batchBtn: {
-    paddingVertical: 2,
-    paddingHorizontal: 4,
-  },
-  batchBtnText: {
-    fontSize: 11.5,
-    fontWeight: '700',
-    color: colors.cyanLight,
-  },
-  groupBlock: {
-    backgroundColor: colors.cardBgInner,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.05)',
-    borderRadius: 12,
-    overflow: 'hidden',
-  },
-  groupBlockHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    backgroundColor: 'rgba(255, 255, 255, 0.02)',
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.04)',
-  },
-  groupBlockTitle: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.text,
-  },
-  groupBlockCount: {
-    fontSize: 10,
-    color: colors.textDim,
-  },
-  groupItemsList: {
-    padding: 6,
-    gap: 2,
-  },
-  switchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: 8,
-  },
-  switchTextCol: {
-    flex: 1,
-    marginRight: 12,
-  },
-  switchItemLabel: {
-    fontSize: 13,
-    color: colors.text,
-    fontWeight: '600',
-  },
-  switchItemStatus: {
-    fontSize: 10.5,
-    marginTop: 2,
-  },
-  statusActive: {
-    color: colors.emeraldLight,
-    fontWeight: '700',
-  },
-  statusInactive: {
-    color: colors.textDim,
-  },
-
-  // ─── Modal Aksiyon Butonları (Neon Çerçeveli) ───
-  modalActionButtons: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    marginTop: 14,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.06)',
-  },
-  neonCancelBtn: {
-    flex: 1,
-    height: 46,
-    borderRadius: 14,
-    borderWidth: 1.2,
-    borderColor: 'rgba(244, 63, 94, 0.40)',
-    backgroundColor: 'rgba(244, 63, 94, 0.08)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  neonCancelBtnText: {
-    fontSize: 13.5,
-    fontWeight: '800',
-    color: '#FB7185',
-    letterSpacing: 0.3,
-  },
-  neonSaveBtn: {
-    flex: 1.3,
-    height: 46,
-    borderRadius: 14,
-    borderWidth: 1.5,
-    borderColor: '#10B981',
-    backgroundColor: 'rgba(16, 185, 129, 0.12)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexDirection: 'row',
-    gap: 6,
-    shadowColor: '#10B981',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.45,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  neonSaveBtnText: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#34D399',
-    letterSpacing: 0.3,
-  },
-});

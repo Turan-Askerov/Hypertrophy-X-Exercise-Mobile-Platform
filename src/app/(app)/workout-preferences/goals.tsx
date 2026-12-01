@@ -1,15 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
-  Animated,
   Dimensions,
-  Easing,
-  Keyboard,
-  Modal,
-  PanResponder,
-  Platform,
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -22,7 +14,6 @@ import { useRouter } from 'expo-router';
 import Svg, { Circle, Path } from 'react-native-svg';
 
 import { useExpertData } from '@/hooks/use-expert';
-import { ModernSwitch } from '@/components/ui/modern-switch';
 import type { DetailedMuscleCatalogItem } from '@/types/expert';
 
 // ─── Cyber Dark Renk Paleti (gyms.tsx & equipment.tsx standardı) ───
@@ -171,26 +162,10 @@ function SparklesIcon({ color = colors.amberLight, size = 16 }: { color?: string
 }
 
 // ─── Kas Grubu Anatomik Kategori İkonları ───
-function ChestIcon({ color = colors.purpleLight, size = 16 }: { color?: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 8c3-2 6-2 8 1 2-3 5-3 8-1 0 6-3 10-8 12-5-2-8-6-8-12z" />
-    </Svg>
-  );
-}
-
 function BackLatsIcon({ color = colors.purpleLight, size = 16 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 3v18M7 8l5 4 5-4M5 14l7 4 7-4" />
-    </Svg>
-  );
-}
-
-function ShoulderIcon({ color = colors.purpleLight, size = 16 }: { color?: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 14c2-5 5-8 9-8s7 3 9 8M8 14a4 4 0 008 0" />
     </Svg>
   );
 }
@@ -209,24 +184,6 @@ function LegsIcon({ color = colors.purpleLight, size = 16 }: { color?: string; s
       <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 3v18M16 3v18M8 12h8" />
     </Svg>
   );
-}
-
-function CoreIcon({ color = colors.purpleLight, size = 16 }: { color?: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 4h8M8 9h8M8 14h8M8 19h8M12 4v16" />
-    </Svg>
-  );
-}
-
-function MuscleCategoryIcon({ group, color = colors.purpleLight, size = 16 }: { group: string; color?: string; size?: number }) {
-  const g = group.toLowerCase();
-  if (g.includes('göğüs') || g.includes('chest')) return <ChestIcon color={color} size={size} />;
-  if (g.includes('sırt') || g.includes('back') || g.includes('lat')) return <BackLatsIcon color={color} size={size} />;
-  if (g.includes('omuz') || g.includes('shoulder') || g.includes('delt')) return <ShoulderIcon color={color} size={size} />;
-  if (g.includes('kol') || g.includes('biceps') || g.includes('triceps') || g.includes('bilek')) return <ArmsIcon color={color} size={size} />;
-  if (g.includes('bacak') || g.includes('leg') || g.includes('calf') || g.includes('quad') || g.includes('glute')) return <LegsIcon color={color} size={size} />;
-  return <CoreIcon color={color} size={size} />;
 }
 
 // ─── Varsayılan Kas Kataloğu ───
@@ -315,345 +272,6 @@ function MuscleTemplateIcon({
   return <SparklesIcon color={color} size={size} />;
 }
 
-// ─── Alttan Açılan Hedef Düzenleme Panosu (equipment.tsx & gyms.tsx standardı) ───
-interface GoalPreferencesBottomSheetProps {
-  visible: boolean;
-  onClose: () => void;
-  onSave: (muscles: string[]) => Promise<void>;
-  isSaving: boolean;
-  initialMuscles: string[];
-  catalogMuscles: DetailedMuscleCatalogItem[];
-  muscleLabelMap: Map<string, string>;
-}
-
-function GoalPreferencesBottomSheet({
-  visible,
-  onClose,
-  onSave,
-  isSaving,
-  initialMuscles,
-  catalogMuscles,
-}: GoalPreferencesBottomSheetProps) {
-  const estimatedSheetHeight = 650;
-  const [sheetHeight, setSheetHeight] = useState(estimatedSheetHeight);
-
-  // Form State
-  const [selectedMuscles, setSelectedMuscles] = useState<string[]>(initialMuscles);
-  const [formError, setFormError] = useState<string | null>(null);
-
-  const [translateY] = useState(() => new Animated.Value(estimatedSheetHeight));
-  const [backdropAnim] = useState(() => new Animated.Value(0));
-
-  const openSheet = useCallback(() => {
-    translateY.setValue(sheetHeight || estimatedSheetHeight);
-    backdropAnim.setValue(0);
-
-    Animated.parallel([
-      Animated.timing(backdropAnim, {
-        toValue: 1,
-        duration: 250,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: false,
-      }),
-      Animated.spring(translateY, {
-        toValue: 0,
-        damping: 24,
-        mass: 0.8,
-        stiffness: 220,
-        restDisplacementThreshold: 0.1,
-        restSpeedThreshold: 0.1,
-        useNativeDriver: false,
-      }),
-    ]).start();
-  }, [backdropAnim, estimatedSheetHeight, sheetHeight, translateY]);
-
-  const closeSheet = useCallback(() => {
-    Keyboard.dismiss();
-    Animated.parallel([
-      Animated.timing(translateY, {
-        toValue: sheetHeight || estimatedSheetHeight,
-        duration: 220,
-        easing: Easing.bezier(0.25, 0.1, 0.25, 1),
-        useNativeDriver: false,
-      }),
-      Animated.timing(backdropAnim, {
-        toValue: 0,
-        duration: 180,
-        easing: Easing.out(Easing.quad),
-        useNativeDriver: false,
-      }),
-    ]).start(({ finished }) => {
-      if (finished) {
-        onClose();
-      }
-    });
-  }, [backdropAnim, estimatedSheetHeight, onClose, sheetHeight, translateY]);
-
-  useEffect(() => {
-    if (visible) {
-      openSheet();
-    }
-  }, [visible, openSheet]);
-
-  const panResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onStartShouldSetPanResponderCapture: () => false,
-        onMoveShouldSetPanResponder: (_, gestureState) => gestureState.dy > 3,
-        onMoveShouldSetPanResponderCapture: (_, gestureState) => gestureState.dy > 3,
-        onPanResponderGrant: () => {
-          translateY.stopAnimation();
-        },
-        onPanResponderMove: (_, gestureState) => {
-          if (gestureState.dy > 0) {
-            translateY.setValue(gestureState.dy);
-            const fade = Math.max(0.2, 1 - gestureState.dy / (sheetHeight * 1.1));
-            backdropAnim.setValue(fade);
-          } else {
-            translateY.setValue(gestureState.dy * 0.15);
-          }
-        },
-        onPanResponderRelease: (_, gestureState) => {
-          const shouldDismiss = gestureState.dy > 80 || gestureState.vy > 0.45;
-          if (shouldDismiss) {
-            closeSheet();
-          } else {
-            Animated.parallel([
-              Animated.spring(translateY, {
-                toValue: 0,
-                damping: 22,
-                mass: 0.8,
-                stiffness: 240,
-                useNativeDriver: false,
-              }),
-              Animated.timing(backdropAnim, {
-                toValue: 1,
-                duration: 160,
-                easing: Easing.out(Easing.quad),
-                useNativeDriver: false,
-              }),
-            ]).start();
-          }
-        },
-      }),
-    [backdropAnim, closeSheet, sheetHeight, translateY]
-  );
-
-  const toggleMuscleItem = (id: string) => {
-    setFormError(null);
-    if (selectedMuscles.includes(id)) {
-      setSelectedMuscles((prev) => prev.filter((item) => item !== id));
-    } else {
-      if (selectedMuscles.length >= 3) {
-        setFormError('En fazla 3 öncelikli hedef kas seçebilirsiniz.');
-        return;
-      }
-      setSelectedMuscles((prev) => [...prev, id]);
-    }
-  };
-
-  const clearAll = () => {
-    setSelectedMuscles([]);
-    setFormError(null);
-  };
-
-  const handleSubmit = async () => {
-    await onSave(selectedMuscles);
-  };
-
-  // Kategorilere göre grupla
-  const groupedMuscles = useMemo(() => {
-    const groups: Record<string, DetailedMuscleCatalogItem[]> = {
-      Göğüs: [],
-      Sırt: [],
-      Omuz: [],
-      Kollar: [],
-      Bacak: [],
-      Core: [],
-    };
-
-    catalogMuscles.forEach((m) => {
-      const g = m.ui_group || 'Diğer';
-      if (!groups[g]) groups[g] = [];
-      groups[g].push(m);
-    });
-
-    return groups;
-  }, [catalogMuscles]);
-
-  if (!visible) return null;
-
-  return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="none"
-      onRequestClose={closeSheet}
-      statusBarTranslucent
-    >
-      <View style={modalStyles.modalRootContainer}>
-        {/* Karartmalı Arka Plan */}
-        <Animated.View style={[modalStyles.modalBackdropTap, { opacity: backdropAnim }]}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={closeSheet} />
-        </Animated.View>
-
-        {/* Alttan Sürüklenerek Kapatılabilen Pano */}
-        <Animated.View
-          style={[
-            modalStyles.modalSheet,
-            {
-              transform: [{ translateY }],
-            },
-          ]}
-          onLayout={(e) => {
-            const h = e.nativeEvent.layout.height;
-            if (h > 0 && Math.abs(h - sheetHeight) > 10) {
-              setSheetHeight(h);
-            }
-          }}
-        >
-          {/* Sürükleme Tutamaç Alanı */}
-          <View {...panResponder.panHandlers} style={modalStyles.dragZone}>
-            <View style={modalStyles.modalHandle} />
-            <View style={modalStyles.modalHeaderRow}>
-              <View style={{ flex: 1, paddingRight: 8 }}>
-                <Text style={modalStyles.modalTitle}>Öncelikli Hedef Kasları Düzenle</Text>
-                <Text style={modalStyles.modalDesc}>
-                  Programında öne çıkmasını istediğin maksimum 3 kas grubunu seç.
-                </Text>
-              </View>
-
-              <View
-                style={[
-                  modalStyles.modalCountBadge,
-                  selectedMuscles.length === 3 && modalStyles.modalCountBadgeFull,
-                ]}
-              >
-                <Text
-                  style={[
-                    modalStyles.modalCountBadgeText,
-                    selectedMuscles.length === 3 && modalStyles.modalCountBadgeTextFull,
-                  ]}
-                >
-                  {selectedMuscles.length} / 3 Seçildi
-                </Text>
-              </View>
-            </View>
-          </View>
-
-          <ScrollView
-            style={modalStyles.modalScroll}
-            contentContainerStyle={modalStyles.modalScrollContent}
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-          >
-            {formError && (
-              <View style={modalStyles.errorBox}>
-                <Text style={modalStyles.errorText}>⚠️ {formError}</Text>
-              </View>
-            )}
-
-            {/* Bölüm Başlığı & Sıfırla Aksiyonu */}
-            <View style={modalStyles.sectionHeaderRow}>
-              <Text style={modalStyles.sectionTitleText}>
-                HEDEF KASLAR ({selectedMuscles.length} / 3)
-              </Text>
-              {selectedMuscles.length > 0 && (
-                <TouchableOpacity onPress={clearAll} style={modalStyles.clearBtn} hitSlop={6}>
-                  <Text style={modalStyles.clearBtnText}>Seçimleri Sıfırla</Text>
-                </TouchableOpacity>
-              )}
-            </View>
-
-            {/* Kategorilere Göre Switch Listesi */}
-            {Object.entries(groupedMuscles).map(([groupName, items]) => {
-              if (items.length === 0) return null;
-              const selectedCount = items.filter((m) => selectedMuscles.includes(m.id)).length;
-
-              return (
-                <View key={groupName} style={modalStyles.groupBlock}>
-                  <View style={modalStyles.groupBlockHeader}>
-                    <View style={modalStyles.groupTitleWithIcon}>
-                      <MuscleCategoryIcon group={groupName} size={15} color={colors.purpleLight} />
-                      <Text style={modalStyles.groupBlockTitle}>{groupName}</Text>
-                    </View>
-                    <Text style={modalStyles.groupBlockCount}>
-                      {selectedCount > 0 ? `${selectedCount} seçili` : `${items.length} Kas`}
-                    </Text>
-                  </View>
-
-                  <View style={modalStyles.groupItemsList}>
-                    {items.map((item) => {
-                      const isChecked = selectedMuscles.includes(item.id);
-
-                      return (
-                        <View key={item.id} style={modalStyles.switchRow}>
-                          <View style={modalStyles.switchTextCol}>
-                            <Text style={modalStyles.switchItemLabel}>{item.label}</Text>
-                            <Text
-                              style={[
-                                modalStyles.switchItemStatus,
-                                isChecked
-                                  ? modalStyles.statusActive
-                                  : modalStyles.statusInactive,
-                              ]}
-                            >
-                              {isChecked ? 'Öncelikli Hedef' : 'Standart Hacim'}
-                            </Text>
-                          </View>
-
-                          {/* Modern Yumuşak Animasyonlu Yeşil Anahtar */}
-                          <ModernSwitch
-                            value={isChecked}
-                            onValueChange={() => toggleMuscleItem(item.id)}
-                            activeColor={colors.emerald}
-                          />
-                        </View>
-                      );
-                    })}
-                  </View>
-                </View>
-              );
-            })}
-          </ScrollView>
-
-          {/* Aksiyon Butonları (Kaydet Butonu Neon Çerçeveli Yeşil) */}
-          <View style={modalStyles.modalActionButtons}>
-            <TouchableOpacity
-              style={modalStyles.neonCancelBtn}
-              onPress={closeSheet}
-              disabled={isSaving}
-              activeOpacity={0.7}
-            >
-              <Text style={modalStyles.neonCancelBtnText}>Vazgeç</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[modalStyles.neonSaveBtn, isSaving && { opacity: 0.6 }]}
-              onPress={handleSubmit}
-              disabled={isSaving}
-              activeOpacity={0.7}
-            >
-              {isSaving ? (
-                <ActivityIndicator size="small" color="#10B981" />
-              ) : (
-                <>
-                  <CheckIcon size={16} color="#34D399" />
-                  <Text style={modalStyles.neonSaveBtnText}>Tercihleri Kaydet</Text>
-                </>
-              )}
-            </TouchableOpacity>
-          </View>
-
-          {/* Alt Taşma Uzantısı */}
-          <View style={modalStyles.sheetBottomExtension} pointerEvents="none" />
-        </Animated.View>
-      </View>
-    </Modal>
-  );
-}
-
 // ─── ANA SAYFA BİLEŞENİ ───
 export default function GoalsScreen() {
   const router = useRouter();
@@ -726,14 +344,10 @@ export default function GoalsScreen() {
     return 'Özel Şablon';
   }, [selectedMuscles]);
 
-  // Alttan Açılan Modal State
-  const [modalVisible, setModalVisible] = useState(false);
-  const [modalKey, setModalKey] = useState(0);
   const [activeCardIndex, setActiveCardIndex] = useState(0);
 
   const openEditBottomSheet = () => {
-    setModalKey((prev) => prev + 1);
-    setModalVisible(true);
+    router.push('/(app)/workout-preferences/goals-edit' as never);
   };
 
   // Hazır Şablon Uygula (Doğrudan sunucuya kaydeder)
@@ -752,23 +366,6 @@ export default function GoalsScreen() {
       Alert.alert('Hata', err?.message || 'Şablon uygulanamadı.');
     }
   };
-
-  // Modaldan Gelen Kaydetme İsteği (Doğrudan sunucuya kaydeder)
-  const handleModalSave = async (musclesToSave: string[]) => {
-    try {
-      await saveGoalsMutation.mutateAsync({
-        primary_goal: primaryGoal,
-        priority_muscles: musclesToSave,
-        priority_note: priorityNote,
-      });
-      setModalVisible(false);
-      Alert.alert('Başarılı', 'Öncelikli hedef kaslarınız başarıyla kaydedildi.');
-    } catch (err: any) {
-      Alert.alert('Hata', err?.message || 'Hedefler kaydedilemedi.');
-    }
-  };
-
-  const isSaving = saveGoalsMutation.isPending;
 
   // Carousel sayfa kaydırma takibi (2 Kart)
   const handleScroll = (event: any) => {
@@ -1204,273 +801,9 @@ export default function GoalsScreen() {
           </View>
         </View>
       </ScrollView>
-
-      {/* ─── ALTTAN AÇILAN HEDEF DÜZENLEME MODALI ─── */}
-      <GoalPreferencesBottomSheet
-        key={modalKey}
-        visible={modalVisible}
-        onClose={() => setModalVisible(false)}
-        onSave={handleModalSave}
-        isSaving={isSaving}
-        initialMuscles={selectedMuscles}
-        catalogMuscles={muscles}
-        muscleLabelMap={muscleLabelMap}
-      />
     </SafeAreaView>
   );
 }
-
-// ─── Modal Stilleri (equipment.tsx & gyms.tsx ile Birebir) ───
-const modalStyles = StyleSheet.create({
-  modalRootContainer: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    backgroundColor: 'transparent',
-  },
-  modalBackdropTap: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0, 0, 0, 0.72)',
-  },
-  modalSheet: {
-    backgroundColor: '#0C101C',
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    paddingHorizontal: 20,
-    paddingTop: 10,
-    paddingBottom: Platform.OS === 'ios' ? 36 : 24,
-    maxHeight: '90%',
-    borderTopWidth: 1.5,
-    borderLeftWidth: 1.5,
-    borderRightWidth: 1.5,
-    borderBottomWidth: 0,
-    borderColor: 'rgba(139, 92, 246, 0.35)',
-    borderTopColor: colors.purpleLight,
-    shadowColor: colors.purple,
-    shadowOffset: { width: 0, height: -6 },
-    shadowOpacity: 0.35,
-    shadowRadius: 16,
-    elevation: 20,
-  },
-  sheetBottomExtension: {
-    position: 'absolute',
-    bottom: -1000,
-    left: -1.5,
-    right: -1.5,
-    height: 1000,
-    backgroundColor: '#0C101C',
-    borderLeftWidth: 1.5,
-    borderRightWidth: 1.5,
-    borderColor: 'rgba(139, 92, 246, 0.35)',
-    borderTopWidth: 0,
-    borderBottomWidth: 0,
-  },
-  dragZone: {
-    paddingBottom: 4,
-  },
-  modalHandle: {
-    width: 44,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: colors.purpleLight,
-    shadowColor: colors.purpleLight,
-    shadowOpacity: 0.8,
-    shadowRadius: 6,
-    alignSelf: 'center',
-    marginBottom: 14,
-  },
-  modalHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    marginBottom: 12,
-  },
-  modalTitle: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: colors.text,
-  },
-  modalDesc: {
-    fontSize: 12,
-    color: colors.textMuted,
-    lineHeight: 16,
-    marginTop: 3,
-  },
-  modalCountBadge: {
-    backgroundColor: colors.purpleBg,
-    borderWidth: 1,
-    borderColor: colors.purpleBorder,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 8,
-  },
-  modalCountBadgeFull: {
-    backgroundColor: colors.emeraldBg,
-    borderColor: colors.emeraldBorder,
-  },
-  modalCountBadgeText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: colors.purpleLight,
-  },
-  modalCountBadgeTextFull: {
-    color: colors.emeraldLight,
-  },
-  modalScroll: {
-    flexGrow: 0,
-  },
-  modalScrollContent: {
-    paddingVertical: 10,
-    gap: 12,
-  },
-  errorBox: {
-    backgroundColor: colors.dangerBg,
-    borderWidth: 1,
-    borderColor: colors.dangerBorder,
-    borderRadius: 10,
-    padding: 10,
-  },
-  errorText: {
-    fontSize: 12,
-    color: colors.danger,
-    fontWeight: '600',
-  },
-  sectionHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 2,
-    marginTop: 2,
-  },
-  sectionTitleText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: colors.textDim,
-    letterSpacing: 0.5,
-  },
-  clearBtn: {
-    paddingVertical: 2,
-    paddingHorizontal: 4,
-  },
-  clearBtnText: {
-    fontSize: 11.5,
-    fontWeight: '700',
-    color: colors.cyanLight,
-  },
-  groupBlock: {
-    backgroundColor: colors.cardBgInner,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.05)',
-    borderRadius: 12,
-    overflow: 'hidden',
-  },
-  groupBlockHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    backgroundColor: 'rgba(255, 255, 255, 0.02)',
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.04)',
-  },
-  groupTitleWithIcon: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  groupBlockTitle: {
-    fontSize: 12.5,
-    fontWeight: '700',
-    color: colors.text,
-  },
-  groupBlockCount: {
-    fontSize: 11,
-    color: colors.textDim,
-  },
-  groupItemsList: {
-    padding: 6,
-    gap: 2,
-  },
-  switchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 10,
-    paddingHorizontal: 10,
-    borderRadius: 8,
-    backgroundColor: 'rgba(255, 255, 255, 0.02)',
-    marginBottom: 3,
-  },
-  switchTextCol: {
-    flex: 1,
-    gap: 2,
-    paddingRight: 8,
-  },
-  switchItemLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: colors.text,
-  },
-  switchItemStatus: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  statusActive: {
-    color: colors.emeraldLight,
-  },
-  statusInactive: {
-    color: colors.textDim,
-  },
-  modalActionButtons: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    marginTop: 14,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.06)',
-  },
-  neonCancelBtn: {
-    flex: 1,
-    height: 46,
-    borderRadius: 14,
-    borderWidth: 1.2,
-    borderColor: 'rgba(244, 63, 94, 0.40)',
-    backgroundColor: 'rgba(244, 63, 94, 0.08)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  neonCancelBtnText: {
-    fontSize: 13.5,
-    fontWeight: '800',
-    color: '#FB7185',
-    letterSpacing: 0.3,
-  },
-  neonSaveBtn: {
-    flex: 1.3,
-    height: 46,
-    borderRadius: 14,
-    borderWidth: 1.5,
-    borderColor: '#10B981',
-    backgroundColor: 'rgba(16, 185, 129, 0.12)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexDirection: 'row',
-    gap: 6,
-    shadowColor: '#10B981',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.45,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  neonSaveBtnText: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#34D399',
-    letterSpacing: 0.3,
-  },
-});
-
 // ─── Ana Ekran Stilleri ───
 const styles = StyleSheet.create({
   safeArea: {
@@ -1891,11 +1224,6 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(16, 185, 129, 0.40)',
     paddingVertical: 10,
     borderRadius: 10,
-    shadowColor: colors.emerald,
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    elevation: 2,
   },
   actionBtnEditNeonText: {
     fontSize: 12.5,
@@ -1917,11 +1245,6 @@ const styles = StyleSheet.create({
   presetTemplateCardApplied: {
     backgroundColor: 'rgba(16, 185, 129, 0.08)',
     borderColor: 'rgba(16, 185, 129, 0.45)',
-    shadowColor: colors.emerald,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    elevation: 2,
   },
   presetTopRow: {
     flexDirection: 'row',

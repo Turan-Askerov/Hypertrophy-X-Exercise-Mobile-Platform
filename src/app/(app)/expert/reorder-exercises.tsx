@@ -19,9 +19,11 @@ import {
   useRecommendationReorder,
 } from '@/components/expert/modern-reorder-list';
 import { DangerConfirmModal } from '@/components/ui/alert-panels';
+import { useExercises } from '@/hooks/use-exercises';
 import {
   RECOMMENDATION_WEEKDAYS,
   computeDayTrackingState,
+  formatExerciseMuscleLabels,
   moveExerciseInDay,
   normalizeRecommendationWeeks,
   removeExerciseFromDay,
@@ -127,6 +129,12 @@ export default function ReorderRecommendationExercisesScreen() {
   const sessionTitle = computed?.displayTitle || 'Antrenman';
   const slotId = computed?.slotId || `week-${safeWeekIndex + 1}-day-${safeDayIndex + 1}`;
   const isReplacing = replaceRecommendationExerciseMutation.isPending;
+
+  const { exercises: exercisesCatalog } = useExercises();
+  const catalogById = useMemo(
+    () => new Map(exercisesCatalog.map((e) => [String(e.id), e])),
+    [exercisesCatalog]
+  );
 
   const handleReorderExercises = (fromIndex: number, toIndex: number) => {
     commitWeeksChange(
@@ -262,50 +270,83 @@ export default function ReorderRecommendationExercisesScreen() {
           <Pressable style={styles.modalCard} onPress={(e) => e.stopPropagation()}>
             <View style={styles.modalHead}>
               <Text style={styles.modalTitle}>Alternatif Hareket Seç</Text>
-              <TouchableOpacity onPress={() => setAltModal(null)} style={styles.modalCloseBtn}>
-                <CloseIcon color="#94A3B8" size={15} />
-              </TouchableOpacity>
+              {altModal ? (
+                <Text style={styles.modalExercisePill} numberOfLines={1}>
+                  {altModal.sourceName}
+                </Text>
+              ) : null}
             </View>
 
             {altModal ? (
-              <>
-                <Text style={styles.modalExercisePill} numberOfLines={1}>
-                  Kaynak: {altModal.sourceName}
+              altModal.loading ? (
+                <View style={styles.modalLoadingBox}>
+                  <ActivityIndicator size="small" color="#C084FC" />
+                  <Text style={styles.modalDesc}>Uygun alternatifler aranıyor...</Text>
+                </View>
+              ) : altModal.alternatives.length === 0 ? (
+                <Text style={styles.modalDesc}>
+                  Bu hareket için uygun başka alternatif bulunamadı.
                 </Text>
+              ) : (
+                <ScrollView style={styles.modalListScroll}>
+                  {altModal.alternatives.map((alt, idx) => {
+                    const isSystemRecommended = idx < 3;
+                    const catalogMatch = catalogById.get(String(alt.id));
+                    const fallbackPrimary =
+                      alt.primary_muscle_labels && alt.primary_muscle_labels.length > 0
+                        ? alt.primary_muscle_labels
+                        : alt.muscle || alt.group
+                          ? [alt.muscle || alt.group!]
+                          : undefined;
+                    const { primary, secondary } = formatExerciseMuscleLabels(
+                      catalogMatch,
+                      fallbackPrimary
+                    );
+                    const secondaryLabels =
+                      secondary.length > 0
+                        ? secondary
+                        : (alt.secondary_muscle_labels ?? []).filter((m) => !primary.includes(m));
+                    const muscleSummaryText = [
+                      ...primary.slice(0, 1),
+                      ...secondaryLabels.slice(0, 2),
+                    ].join(' · ');
 
-                {altModal.loading ? (
-                  <View style={styles.modalLoadingBox}>
-                    <ActivityIndicator size="small" color="#C084FC" />
-                    <Text style={styles.modalDesc}>Uygun alternatifler aranıyor...</Text>
-                  </View>
-                ) : altModal.alternatives.length === 0 ? (
-                  <Text style={styles.modalDesc}>
-                    Bu hareket için uygun başka alternatif bulunamadı.
-                  </Text>
-                ) : (
-                  <ScrollView style={styles.modalListScroll}>
-                    {altModal.alternatives.map((alt) => (
+                    return (
                       <TouchableOpacity
                         key={alt.id}
-                        style={styles.modalSelectRow}
+                        style={[
+                          styles.modalSelectRow,
+                          isSystemRecommended && styles.modalSelectRowRecommended,
+                        ]}
                         onPress={() => void handleSelectAlternative(alt)}
                         disabled={isReplacing}
                         activeOpacity={0.78}
                       >
+                        <View style={styles.thumbnailFrame} />
+
                         <View style={styles.flexOne}>
-                          <Text style={styles.modalSelectTitle}>{alt.name}</Text>
-                          <Text style={styles.modalSelectSub}>
-                            {[alt.muscle || alt.group, alt.equipment, alt.reason]
-                              .filter(Boolean)
-                              .join(' · ')}
-                          </Text>
+                          <View style={styles.modalSelectTitleRow}>
+                            <Text style={styles.modalSelectTitle} numberOfLines={1}>
+                              {alt.name}
+                            </Text>
+                            {isSystemRecommended ? (
+                              <View style={styles.systemRecBadge}>
+                                <Text style={styles.systemRecBadgeText}>Sistem Önerisi</Text>
+                              </View>
+                            ) : null}
+                          </View>
+                          {muscleSummaryText ? (
+                            <Text style={styles.modalSelectSub} numberOfLines={1}>
+                              {muscleSummaryText}
+                            </Text>
+                          ) : null}
                         </View>
                         <CheckIcon color="#38BDF8" size={15} />
                       </TouchableOpacity>
-                    ))}
-                  </ScrollView>
-                )}
-              </>
+                    );
+                  })}
+                </ScrollView>
+              )
             ) : null}
           </Pressable>
         </Pressable>
@@ -432,24 +473,18 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '800',
     color: '#FFFFFF',
-  },
-  modalCloseBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 9,
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
-    alignItems: 'center',
-    justifyContent: 'center',
+    flexShrink: 0,
   },
   modalExercisePill: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: 10,
+    flexShrink: 1,
+    maxWidth: '48%',
+    paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: 8,
     backgroundColor: 'rgba(139, 92, 246, 0.14)',
     borderWidth: 1,
     borderColor: 'rgba(167, 139, 250, 0.42)',
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '700',
     color: '#D8B4FE',
   },
@@ -471,22 +506,55 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingVertical: 10,
+    paddingVertical: 9,
     paddingHorizontal: 10,
-    borderRadius: 10,
+    borderRadius: 11,
     backgroundColor: '#0C101C',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.08)',
     marginBottom: 7,
   },
+  modalSelectRowRecommended: {
+    borderColor: 'rgba(16, 185, 129, 0.34)',
+  },
+  thumbnailFrame: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    backgroundColor: '#101424',
+    borderWidth: 1.5,
+    borderColor: 'rgba(139, 92, 246, 0.35)',
+    overflow: 'hidden',
+    flexShrink: 0,
+  },
+  modalSelectTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   modalSelectTitle: {
+    flexShrink: 1,
     fontSize: 13,
     fontWeight: '700',
     color: '#FFFFFF',
   },
   modalSelectSub: {
-    fontSize: 11,
+    fontSize: 11.5,
     color: '#94A3B8',
-    marginTop: 2,
+    marginTop: 3,
+  },
+  systemRecBadge: {
+    flexShrink: 0,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+    backgroundColor: 'rgba(16, 185, 129, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(16, 185, 129, 0.45)',
+  },
+  systemRecBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#34D399',
   },
 });

@@ -1,4 +1,6 @@
+import type { Exercise } from '../types/exercise';
 import type {
+  ExpertDataState,
   ExpertRecommendation,
   RecommendationDay,
   RecommendationExercise,
@@ -709,4 +711,531 @@ export function addExerciseToDay(
 
     return { ...week, days: nextDays };
   });
+}
+
+// ─── Seans Türüne Göre Kas Grubu Eşleştirme & Sistem Önerisi Skorlama Motoru ───
+
+export const SESSION_MUSCLE_MAP: Record<string, readonly string[]> = {
+  push: ['Göğüs', 'Omuz', 'Triceps'],
+  pull: ['Sırt', 'Biceps', 'Skapula'],
+  legs: ['Quadriceps', 'Hamstring', 'Gluteus', 'Calf', 'Adductors'],
+  lower: ['Quadriceps', 'Hamstring', 'Gluteus', 'Calf', 'Adductors'],
+  upper: ['Göğüs', 'Sırt', 'Omuz', 'Biceps', 'Triceps', 'Rotatorlar', 'Skapula'],
+  arms: ['Biceps', 'Triceps'],
+  core: ['Core'],
+  rotatorlar: ['Adductors', 'Rotatorlar'],
+};
+
+const KNOWN_DISPLAY_MUSCLES = [
+  'Göğüs',
+  'Sırt',
+  'Omuz',
+  'Biceps',
+  'Triceps',
+  'Quadriceps',
+  'Hamstring',
+  'Gluteus',
+  'Calf',
+  'Adductors',
+  'Skapula',
+  'Rotatorlar',
+  'Core',
+] as const;
+
+const FOCUS_MUSCLE_ALIASES: [string, readonly string[]][] = [
+  ['göğüs', ['Göğüs']],
+  ['chest', ['Göğüs']],
+  ['sırt', ['Sırt', 'Skapula']],
+  ['lat', ['Sırt']],
+  ['back', ['Sırt']],
+  ['omuz', ['Omuz']],
+  ['delt', ['Omuz']],
+  ['shoulder', ['Omuz']],
+  ['biceps', ['Biceps']],
+  ['triceps', ['Triceps']],
+  ['quad', ['Quadriceps']],
+  ['hamstring', ['Hamstring']],
+  ['glut', ['Gluteus']],
+  ['kalça', ['Gluteus']],
+  ['calf', ['Calf']],
+  ['baldır', ['Calf']],
+  ['adduct', ['Adductors']],
+  ['iç bacak', ['Adductors']],
+  ['bacak', ['Quadriceps', 'Hamstring', 'Gluteus', 'Calf', 'Adductors']],
+  ['skapula', ['Skapula']],
+  ['rotator', ['Rotatorlar']],
+  ['core', ['Core']],
+  ['karın', ['Core']],
+];
+
+const DETAILED_MUSCLE_EXPAND: Record<string, readonly string[]> = {
+  göğüs: ['chest', 'upper_chest'],
+  chest: ['chest', 'upper_chest'],
+  upper_chest: ['chest', 'upper_chest'],
+  sırt: ['lats', 'upper_back', 'traps', 'spinal_erectors', 'rear_delts'],
+  lats: ['lats'],
+  latissimus: ['lats'],
+  kanat: ['lats'],
+  upper_back: ['upper_back', 'rhomboids', 'middle_traps'],
+  'üst sırt': ['upper_back'],
+  traps: ['traps', 'upper_traps', 'middle_traps', 'lower_traps'],
+  trapez: ['traps'],
+  spinal_erectors: ['spinal_erectors'],
+  bel: ['spinal_erectors'],
+  omuz: ['front_delts', 'side_delts', 'rear_delts', 'rotator_cuff'],
+  front_delts: ['front_delts'],
+  'ön omuz': ['front_delts'],
+  side_delts: ['side_delts'],
+  'yan omuz': ['side_delts'],
+  rear_delts: ['rear_delts'],
+  'arka omuz': ['rear_delts'],
+  rotator_cuff: ['rotator_cuff', 'infraspinatus', 'subscapularis', 'teres_minor'],
+  rotatorlar: ['rotator_cuff'],
+  biceps: ['biceps'],
+  triceps: ['triceps'],
+  bacak: ['quadriceps', 'quads', 'hamstrings', 'glutes', 'calves', 'adductors'],
+  quadriceps: ['quadriceps', 'quads'],
+  quads: ['quadriceps', 'quads'],
+  hamstring: ['hamstrings'],
+  hamstrings: ['hamstrings'],
+  gluteus: ['glutes', 'gluteus_maximus', 'gluteus_medius'],
+  glutes: ['glutes', 'gluteus_maximus', 'gluteus_medius'],
+  kalça: ['glutes'],
+  calf: ['calves'],
+  calves: ['calves'],
+  baldır: ['calves'],
+  adductors: ['adductors'],
+  adductor: ['adductors'],
+  'iç bacak': ['adductors'],
+  core: ['core', 'abs', 'obliques'],
+  karın: ['core', 'abs', 'obliques'],
+  abs: ['core', 'abs'],
+  forearms: ['forearms'],
+};
+
+function expandDetailedMuscleTokens(values: readonly string[] | undefined | null): Set<string> {
+  const result = new Set<string>();
+  for (const val of values ?? []) {
+    const cleaned = String(val ?? '')
+      .trim()
+      .toLocaleLowerCase('tr-TR')
+      .replace(/\u0307/g, '');
+    if (!cleaned) continue;
+    result.add(cleaned);
+    const expanded = DETAILED_MUSCLE_EXPAND[cleaned];
+    if (expanded) {
+      for (const token of expanded) result.add(token);
+    }
+  }
+  return result;
+}
+
+function getExerciseDisplayGroups(ex: Exercise): string[] {
+  const groups = Array.isArray(ex.display_muscle_groups)
+    ? ex.display_muscle_groups.map((g) => String(g).trim()).filter(Boolean)
+    : [];
+  if (groups.length > 0) return groups;
+  const fallback = [ex.muscle, ex.muscle_group]
+    .map((g) => String(g ?? '').trim())
+    .filter(Boolean);
+  return [...new Set(fallback)];
+}
+
+export function resolveSessionTargetMuscles(
+  dayType: string,
+  dayFocus: string,
+  existingExercises: ResolvedRecommendationExercise[],
+  exercisesCatalog: Exercise[]
+): string[] | null {
+  const normalizedType = String(dayType ?? '')
+    .trim()
+    .toLocaleLowerCase('tr-TR');
+
+  if (
+    normalizedType.includes('full body') ||
+    normalizedType.includes('full_body') ||
+    normalizedType.includes('tüm vücut') ||
+    normalizedType.includes('custom') ||
+    normalizedType.includes('özel')
+  ) {
+    return null;
+  }
+
+  const resolved: string[] = [];
+  const pushAll = (items: readonly string[]) => {
+    for (const m of items) {
+      if (!resolved.includes(m)) resolved.push(m);
+    }
+  };
+
+  if (normalizedType.includes('upper') || normalizedType.includes('üst vücut')) {
+    pushAll(SESSION_MUSCLE_MAP.upper);
+  } else if (
+    normalizedType.includes('lower') ||
+    normalizedType.includes('legs') ||
+    normalizedType.includes('leg') ||
+    normalizedType.includes('bacak') ||
+    normalizedType.includes('alt vücut')
+  ) {
+    pushAll(SESSION_MUSCLE_MAP.legs);
+  } else if (normalizedType.includes('push') || normalizedType.includes('itiş')) {
+    pushAll(SESSION_MUSCLE_MAP.push);
+  } else if (normalizedType.includes('pull') || normalizedType.includes('çekiş')) {
+    pushAll(SESSION_MUSCLE_MAP.pull);
+  } else if (normalizedType.includes('arms') || normalizedType.includes('kol')) {
+    pushAll(SESSION_MUSCLE_MAP.arms);
+  } else if (normalizedType.includes('rotator')) {
+    pushAll(SESSION_MUSCLE_MAP.rotatorlar);
+  } else if (normalizedType.includes('core') || normalizedType.includes('karın')) {
+    pushAll(SESSION_MUSCLE_MAP.core);
+  }
+
+  if (resolved.length > 0) {
+    return resolved;
+  }
+
+  // Tekil kas başlıkları veya odak metni (ör. "Göğüs & Triceps") üzerinden eşleştir
+  const combinedHint = `${normalizedType} ${String(dayFocus ?? '').toLocaleLowerCase('tr-TR')}`;
+  for (const muscle of KNOWN_DISPLAY_MUSCLES) {
+    if (combinedHint.includes(muscle.toLocaleLowerCase('tr-TR'))) {
+      pushAll([muscle]);
+    }
+  }
+  for (const [alias, mapped] of FOCUS_MUSCLE_ALIASES) {
+    if (combinedHint.includes(alias)) {
+      pushAll(mapped);
+    }
+  }
+  if (resolved.length > 0) {
+    return resolved;
+  }
+
+  // Son çare: gündeki mevcut hareketlerin katalog kas gruplarından çıkarım yap
+  if (existingExercises.length > 0 && exercisesCatalog.length > 0) {
+    const catalogById = new Map(exercisesCatalog.map((c) => [String(c.id), c]));
+    for (const ex of existingExercises) {
+      const cat = catalogById.get(String(ex.id));
+      if (cat) {
+        pushAll(getExerciseDisplayGroups(cat));
+      }
+    }
+  }
+
+  return resolved.length > 0 ? resolved : null;
+}
+
+export interface SessionCatalogCandidate {
+  exercise: Exercise;
+  isSystemRecommended: boolean;
+  recommendationReason: string | null;
+  score: number;
+}
+
+export function getSessionCatalogCandidates(params: {
+  exercisesCatalog: Exercise[];
+  existingIds: Set<string>;
+  existingExercises?: ResolvedRecommendationExercise[];
+  dayType: string;
+  dayFocus?: string;
+  query?: string;
+  showAllMuscles?: boolean;
+  expertData?: ExpertDataState | null;
+  maxResults?: number;
+}): { targetMuscles: string[] | null; candidates: SessionCatalogCandidate[] } {
+  const {
+    exercisesCatalog,
+    existingIds,
+    existingExercises = [],
+    dayType,
+    dayFocus = '',
+    query = '',
+    showAllMuscles = false,
+    expertData = null,
+    maxResults = 60,
+  } = params;
+
+  const targetMuscles = resolveSessionTargetMuscles(
+    dayType,
+    dayFocus,
+    existingExercises,
+    exercisesCatalog
+  );
+  const targetMuscleSet = targetMuscles ? new Set(targetMuscles) : null;
+  const normalizedDayType = String(dayType ?? '').toLocaleLowerCase('tr-TR');
+  const isLegLikeSession =
+    normalizedDayType.includes('leg') ||
+    normalizedDayType.includes('lower') ||
+    normalizedDayType.includes('bacak');
+
+  const catalogById = new Map(exercisesCatalog.map((c) => [String(c.id), c]));
+  const excludedIds = new Set<string>(Array.from(existingIds, (id) => String(id)));
+  const existingFamilies = new Set<string>();
+
+  for (const id of excludedIds) {
+    const found = catalogById.get(id);
+    if (found) {
+      if (found.canonical_exercise_id) excludedIds.add(String(found.canonical_exercise_id));
+      const family = String(found.analysis?.family ?? '').trim();
+      if (family) existingFamilies.add(family);
+    }
+  }
+  for (const ex of existingExercises) {
+    const resolvedId = resolveRecExerciseId(ex);
+    if (resolvedId) excludedIds.add(resolvedId);
+    const found = catalogById.get(resolvedId);
+    if (found) {
+      if (found.canonical_exercise_id) excludedIds.add(String(found.canonical_exercise_id));
+      const family = String(found.analysis?.family ?? '').trim();
+      if (family) existingFamilies.add(family);
+    }
+  }
+
+  const preferredIds = new Set((expertData?.preferred_exercise_ids ?? []).map(String));
+  const avoidIds = new Set((expertData?.avoid_exercise_ids ?? []).map(String));
+  const priorityTokenSet = expandDetailedMuscleTokens(expertData?.target_muscles?.priority_muscles);
+
+  // Aktif salon ekipmanları
+  let activeEquipment: string[] = [];
+  if (expertData?.default_gym_id && Array.isArray(expertData.gyms)) {
+    const matchedGym = expertData.gyms.find((g) => g.id === expertData.default_gym_id);
+    if (matchedGym && Array.isArray(matchedGym.equipment)) {
+      activeEquipment = matchedGym.equipment;
+    }
+  }
+  if (activeEquipment.length === 0 && Array.isArray(expertData?.preferred_equipment)) {
+    activeEquipment = expertData.preferred_equipment;
+  }
+  const availableEquipmentSet = new Set(activeEquipment.map((e) => String(e).toLowerCase()));
+
+  // Aktif sakatlıklar & şiddetli DOMS kasları
+  const blockedRawMuscles: string[] = [];
+  for (const inj of expertData?.injuries ?? []) {
+    if (inj && inj.is_active !== false && Number(inj.severity) >= 3 && inj.area) {
+      blockedRawMuscles.push(String(inj.area));
+    }
+  }
+  if (expertData?.doms_daily && typeof expertData.doms_daily === 'object') {
+    const dateKeys = Object.keys(expertData.doms_daily).sort();
+    const latestDate = dateKeys.length > 0 ? dateKeys[dateKeys.length - 1] : null;
+    if (latestDate) {
+      for (const entry of expertData.doms_daily[latestDate] ?? []) {
+        if (entry && Number(entry.severity) >= 4 && entry.muscle_group) {
+          blockedRawMuscles.push(String(entry.muscle_group));
+        }
+      }
+    }
+  }
+  const blockedMuscleSet = expandDetailedMuscleTokens(blockedRawMuscles);
+
+  const q = query.trim().toLocaleLowerCase('tr-TR');
+
+  const filtered = exercisesCatalog.filter((ex) => {
+    const exId = String(ex.id);
+    if (excludedIds.has(exId)) return false;
+    if (ex.canonical_exercise_id && excludedIds.has(String(ex.canonical_exercise_id))) return false;
+
+    if (!showAllMuscles && targetMuscleSet && targetMuscleSet.size > 0) {
+      const displayGroups = getExerciseDisplayGroups(ex);
+      const matchesMuscle = displayGroups.some((g) => targetMuscleSet.has(g));
+      const deadliftException =
+        isLegLikeSession && ex.name.toLocaleLowerCase('tr-TR').includes('deadlift');
+      if (!matchesMuscle && !deadliftException) return false;
+    }
+
+    if (q) {
+      const displayGroups = getExerciseDisplayGroups(ex);
+      const matchesQuery =
+        ex.name.toLocaleLowerCase('tr-TR').includes(q) ||
+        String(ex.muscle ?? '').toLocaleLowerCase('tr-TR').includes(q) ||
+        String(ex.muscle_group ?? '').toLocaleLowerCase('tr-TR').includes(q) ||
+        displayGroups.some((g) => g.toLocaleLowerCase('tr-TR').includes(q));
+      if (!matchesQuery) return false;
+    }
+
+    return true;
+  });
+
+  const scored = filtered.map((ex) => {
+    const exId = String(ex.id);
+    const primary = (ex.analysis?.primary_muscles ?? []).map((m) => String(m).toLowerCase());
+    const secondary = (ex.analysis?.secondary_muscles ?? []).map((m) => String(m).toLowerCase());
+    const family = String(ex.analysis?.family ?? '').trim();
+    const reqEquipment = Array.isArray(ex.analysis?.equipment)
+      ? ex.analysis.equipment.map((e) => String(e).toLowerCase()).filter(Boolean)
+      : [];
+
+    const hasEquipmentConstraint = availableEquipmentSet.size > 0 && reqEquipment.length > 0 && !ex.bw;
+    const isEquipmentCompatible =
+      !hasEquipmentConstraint || reqEquipment.some((eq) => availableEquipmentSet.has(eq));
+
+    const isAvoided = avoidIds.has(exId);
+    const isBlockedByHealth =
+      blockedMuscleSet.size > 0 && primary.some((m) => blockedMuscleSet.has(m));
+    const isPreferred = preferredIds.has(exId);
+
+    const priorityPrimaryHits = primary.filter((m) => priorityTokenSet.has(m)).length;
+    const prioritySecondaryHits = secondary.filter((m) => priorityTokenSet.has(m)).length;
+
+    let score = 0;
+    if (!isEquipmentCompatible) score -= 30;
+    if (isAvoided) score -= 50;
+    if (isBlockedByHealth) score -= 35;
+    if (isPreferred) score += 25;
+    if (priorityPrimaryHits > 0) score += 18 * priorityPrimaryHits;
+    if (prioritySecondaryHits > 0) score += 8 * prioritySecondaryHits;
+
+    if (family) {
+      score += existingFamilies.has(family) ? -15 : 10;
+    }
+
+    const loadMode = String(ex.analysis?.load_mode ?? '').toLowerCase();
+    const category = String((ex.analysis as Record<string, unknown> | undefined)?.category ?? '').toLowerCase();
+    if (loadMode === 'compound' || category === 'compound') {
+      score += 4;
+    }
+
+    const canRecommend = !isAvoided && !isBlockedByHealth && isEquipmentCompatible && score >= 10;
+    let reason: string | null = null;
+    if (canRecommend) {
+      if (isPreferred) reason = 'Tercih edilen';
+      else if (priorityPrimaryHits > 0 || prioritySecondaryHits > 0) reason = 'Öncelikli kas';
+      else reason = 'Seans uyumu';
+    }
+
+    return {
+      exercise: ex,
+      canRecommend,
+      recommendationReason: reason,
+      score,
+    };
+  });
+
+  scored.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    return a.exercise.name.localeCompare(b.exercise.name, 'tr-TR');
+  });
+
+  let recommendedQuota = 5;
+  const candidates: SessionCatalogCandidate[] = scored.slice(0, maxResults).map((item) => {
+    const isSystemRecommended = item.canRecommend && recommendedQuota > 0;
+    if (isSystemRecommended) recommendedQuota -= 1;
+    return {
+      exercise: item.exercise,
+      isSystemRecommended,
+      recommendationReason: isSystemRecommended ? item.recommendationReason : null,
+      score: item.score,
+    };
+  });
+
+  return { targetMuscles, candidates };
+}
+
+export const MUSCLE_KEY_TR_LABELS: Record<string, string> = {
+  chest: 'Göğüs',
+  upper_chest: 'Üst Göğüs',
+  lats: 'Kanat',
+  upper_back: 'Üst Sırt',
+  traps: 'Trapez',
+  upper_traps: 'Üst Trapez',
+  middle_traps: 'Orta Trapez',
+  mid_traps: 'Orta Trapez',
+  lower_traps: 'Alt Trapez',
+  rhomboids: 'Rhomboid',
+  spinal_erectors: 'Bel',
+  front_delts: 'Ön Omuz',
+  side_delts: 'Yan Omuz',
+  rear_delts: 'Arka Omuz',
+  rotator_cuff: 'Rotator',
+  infraspinatus: 'İnfraspinatus',
+  subscapularis: 'Subskapularis',
+  teres_minor: 'Teres Minor',
+  serratus_anterior: 'Serratus Anterior',
+  levator_scapulae: 'Levator Skapula',
+  biceps: 'Biceps',
+  triceps: 'Triceps',
+  forearms: 'Ön Kol',
+  quadriceps: 'Quadriceps',
+  quads: 'Quadriceps',
+  hamstrings: 'Hamstring',
+  glutes: 'Gluteus',
+  gluteus_maximus: 'Gluteus Maximus',
+  gluteus_medius: 'Gluteus Medius',
+  calves: 'Calf',
+  adductors: 'Adductor',
+  hip_external_rotators: 'Kalça Dış Rotatör',
+  hip_internal_rotators: 'Kalça İç Rotatör',
+  core: 'Core',
+  abs: 'Karın',
+  obliques: 'Oblik',
+};
+
+function mapMuscleKeyToTurkish(rawKey: string): string {
+  const cleaned = String(rawKey ?? '').trim();
+  if (!cleaned) return '';
+  const mapped = MUSCLE_KEY_TR_LABELS[cleaned.toLowerCase()];
+  if (mapped) return mapped;
+  return cleaned;
+}
+
+export function formatExerciseMuscleLabels(
+  exercise?: Exercise | null,
+  fallbackPrimary?: string[]
+): { primary: string[]; secondary: string[] } {
+  const rawPrimary = Array.isArray(exercise?.analysis?.primary_muscles)
+    ? exercise.analysis.primary_muscles
+    : [];
+  const rawSecondary = Array.isArray(exercise?.analysis?.secondary_muscles)
+    ? exercise.analysis.secondary_muscles
+    : [];
+
+  const primarySet = new Set<string>();
+  const primary: string[] = [];
+
+  for (const key of rawPrimary) {
+    const label = mapMuscleKeyToTurkish(String(key));
+    if (label && !primarySet.has(label)) {
+      primarySet.add(label);
+      primary.push(label);
+    }
+  }
+
+  if (primary.length === 0) {
+    const fallbacks =
+      Array.isArray(fallbackPrimary) && fallbackPrimary.length > 0
+        ? fallbackPrimary
+        : exercise?.muscle
+          ? [exercise.muscle]
+          : exercise?.muscle_group
+            ? [exercise.muscle_group]
+            : [];
+    for (const item of fallbacks) {
+      const label = mapMuscleKeyToTurkish(String(item));
+      if (label && !primarySet.has(label)) {
+        primarySet.add(label);
+        primary.push(label);
+      }
+    }
+  }
+
+  const secondarySet = new Set<string>();
+  const secondary: string[] = [];
+  for (const key of rawSecondary) {
+    const label = mapMuscleKeyToTurkish(String(key));
+    if (label && !primarySet.has(label) && !secondarySet.has(label)) {
+      secondarySet.add(label);
+      secondary.push(label);
+    }
+  }
+
+  return { primary, secondary };
+}
+
+export function hasRequiredExpertPreferences(expertData?: ExpertDataState | null): boolean {
+  if (!expertData) return false;
+  const hasGymEquipment =
+    Array.isArray(expertData.gyms) &&
+    expertData.gyms.some((gym) => Array.isArray(gym?.equipment) && gym.equipment.length > 0);
+  const hasPersonalEquipment =
+    Array.isArray(expertData.preferred_equipment) && expertData.preferred_equipment.length > 0;
+  return hasGymEquipment && hasPersonalEquipment;
 }

@@ -1,11 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Animated,
-  Easing,
   Keyboard,
   Platform,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -13,10 +12,13 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import Reanimated, { FadeInUp, FadeOutUp } from 'react-native-reanimated';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import Svg, { Circle, Path } from 'react-native-svg';
+import Svg, { Path } from 'react-native-svg';
 
+import { ModernSwitch } from '@/components/ui/modern-switch';
+import { SmoothAccordion, SmoothAccordionChevron } from '@/components/ui/smooth-accordion';
 import { useExpertData } from '@/hooks/use-expert';
 import type { ExercisePreferenceCatalogItem } from '@/types/expert';
 
@@ -99,35 +101,6 @@ function BarChartIcon({ color = colors.purpleLight, size = 22 }: { color?: strin
         strokeWidth="2.4"
         d="M6 19v-5M12 19v-10M18 19v-14"
       />
-    </Svg>
-  );
-}
-
-function StarButtonIcon({ filled = false, size = 18 }: { filled?: boolean; size?: number }) {
-  return (
-    <Svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill={filled ? '#EDE9FE' : 'none'}
-      stroke={filled ? '#EDE9FE' : '#64748B'}
-    >
-      <Path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="1.8"
-        d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"
-      />
-    </Svg>
-  );
-}
-
-function BanButtonIcon({ active = false, size = 18 }: { active?: boolean; size?: number }) {
-  const color = active ? colors.danger : '#64748B';
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Circle cx="12" cy="12" r="9" stroke={color} strokeWidth="2" />
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5.5 5.5l13 13" />
     </Svg>
   );
 }
@@ -460,65 +433,31 @@ function MuscleGroupIcon({
   return <BicepsPoseIcon size={size} color={color} />;
 }
 
-// ─── Akordiyon Kart Bileşeni (Yumuşak Açılan / Kapanan Animasyonlu) ───
+// ─── Akordiyon Kart Bileşeni (Geçmiş Sayfası ile Birebir 120Hz SmoothAccordion) ───
 interface MuscleGroupAccordionCardProps {
   groupName: string;
   exercises: ExercisePreferenceCatalogItem[];
   isExpanded: boolean;
   onToggle: () => void;
   preferredIds: string[];
-  avoidIds: string[];
-  onTogglePreferred: (id: string) => void;
-  onToggleAvoid: (id: string) => void;
+  onToggleExercise: (id: string, prefer: boolean) => void;
 }
 
-function MuscleGroupAccordionCard({
+const MuscleGroupAccordionCard = React.memo(function MuscleGroupAccordionCard({
   groupName,
   exercises,
   isExpanded,
   onToggle,
   preferredIds,
-  avoidIds,
-  onTogglePreferred,
-  onToggleAvoid,
+  onToggleExercise,
 }: MuscleGroupAccordionCardProps) {
-  const [anim] = useState(() => new Animated.Value(isExpanded ? 1 : 0));
-  const [measuredHeight, setMeasuredHeight] = useState(0);
-
-  useEffect(() => {
-    Animated.timing(anim, {
-      toValue: isExpanded ? 1 : 0,
-      duration: 280,
-      easing: Easing.bezier(0.25, 0.1, 0.25, 1),
-      useNativeDriver: false,
-    }).start();
-  }, [isExpanded, anim]);
-
-  const chevronRotate = anim.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['0deg', '180deg'],
-  });
-
-  const estimatedHeight = Math.max(exercises.length * 64, 120);
-  const targetHeight = measuredHeight > 0 ? measuredHeight : estimatedHeight;
-
-  const maxHeight = anim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, targetHeight],
-  });
-
-  const contentOpacity = anim.interpolate({
-    inputRange: [0, 0.25, 1],
-    outputRange: [0, 0.4, 1],
-  });
-
   return (
     <View style={styles.groupCard}>
       {/* Kas Grubu Başlığı (Akordiyon Aç/Kapa) */}
       <TouchableOpacity
         style={styles.groupHeader}
         onPress={onToggle}
-        activeOpacity={0.7}
+        activeOpacity={0.75}
       >
         <View style={styles.groupHeaderLeft}>
           {/* Dairesel Mor İkon Kutusu: Kasa Özel Gerçekçi İkon */}
@@ -533,82 +472,87 @@ function MuscleGroupAccordionCard({
         </View>
 
         <View style={styles.groupHeaderRight}>
-          <Animated.View style={{ transform: [{ rotate: chevronRotate }] }}>
+          <SmoothAccordionChevron isOpen={isExpanded}>
             <ChevronDownIcon size={18} color={isExpanded ? colors.purpleLight : colors.textDim} />
-          </Animated.View>
+          </SmoothAccordionChevron>
         </View>
       </TouchableOpacity>
 
-      {/* Yumuşak Açılan / Kapanan Liste Gövdesi */}
-      <Animated.View
-        style={[
-          styles.animatedContainer,
-          {
-            maxHeight,
-            opacity: contentOpacity,
-          },
-        ]}
-      >
-        <View
-          style={styles.exerciseList}
-          onLayout={(e) => {
-            const h = e.nativeEvent.layout.height;
-            if (h > 0 && h !== measuredHeight) {
-              setMeasuredHeight(h);
-            }
-          }}
-        >
+      {/* 120Hz Saf Reanimated Akordiyon Gövdesi (Geçmiş Sayfası Standardı) */}
+      <SmoothAccordion isOpen={isExpanded}>
+        <View style={styles.exerciseList}>
           {exercises.map((exercise) => {
             const isPref = preferredIds.includes(exercise.id);
-            const isAvoid = avoidIds.includes(exercise.id);
 
             return (
               <View key={exercise.id} style={styles.exerciseRow}>
-                {/* Sol: Hareket Adı */}
-                <Text style={styles.exerciseNameText} numberOfLines={2}>
-                  {exercise.name}
-                </Text>
+                {/* Sol: Hareket Görseli Yer Tutucu Çerçevesi */}
+                <View style={styles.thumbnailFrame} />
 
-                {/* Sağ: İkili Butonlar (Yıldız / Tercih & Engelle / Önerme) */}
-                <View style={styles.actionsRow}>
-                  {/* Yıldız / Tercih Butonu */}
-                  <TouchableOpacity
+                {/* Orta: Hareket Adı ve Tercih / Önerme Durumu */}
+                <View style={styles.exerciseTextCol}>
+                  <Text style={styles.exerciseNameText} numberOfLines={2}>
+                    {exercise.name}
+                  </Text>
+                  <Text
                     style={[
-                      styles.actionBtn,
-                      isPref && styles.actionBtnStarActive,
+                      styles.exerciseStatusText,
+                      isPref ? styles.exerciseStatusPref : styles.exerciseStatusDefault,
                     ]}
-                    onPress={() => onTogglePreferred(exercise.id)}
-                    activeOpacity={0.7}
-                    hitSlop={4}
                   >
-                    <StarButtonIcon filled={isPref} size={18} />
-                  </TouchableOpacity>
-
-                  {/* Engelle / Önerme Butonu */}
-                  <TouchableOpacity
-                    style={[
-                      styles.actionBtn,
-                      isAvoid && styles.actionBtnBanActive,
-                    ]}
-                    onPress={() => onToggleAvoid(exercise.id)}
-                    activeOpacity={0.7}
-                    hitSlop={4}
-                  >
-                    <BanButtonIcon active={isAvoid} size={18} />
-                  </TouchableOpacity>
+                    {isPref ? 'Tercih' : 'Önerme'}
+                  </Text>
                 </View>
+
+                {/* Sağ: Tek 120Hz Switch Anahtarı (Açık: Yeşil, Kapalı: Varsayılan) */}
+                <ModernSwitch
+                  value={isPref}
+                  onValueChange={(nextVal) => onToggleExercise(exercise.id, nextVal)}
+                  activeColor={colors.emerald}
+                />
               </View>
             );
           })}
         </View>
-      </Animated.View>
+      </SmoothAccordion>
     </View>
   );
-}
+});
 
 export default function ExercisePreferencesScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { expertData, isLoading, isRefetching, refetch, saveMovementMutation } = useExpertData();
+
+  const [saveNoticeVisible, setSaveNoticeVisible] = useState(false);
+  const saveNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (saveNoticeTimerRef.current) {
+        clearTimeout(saveNoticeTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showSaveNotice = useCallback(() => {
+    if (saveNoticeTimerRef.current) {
+      clearTimeout(saveNoticeTimerRef.current);
+    }
+    setSaveNoticeVisible(true);
+    saveNoticeTimerRef.current = setTimeout(() => {
+      setSaveNoticeVisible(false);
+      saveNoticeTimerRef.current = null;
+    }, 3000);
+  }, []);
+
+  const dismissSaveNotice = useCallback(() => {
+    if (saveNoticeTimerRef.current) {
+      clearTimeout(saveNoticeTimerRef.current);
+      saveNoticeTimerRef.current = null;
+    }
+    setSaveNoticeVisible(false);
+  }, []);
 
   const catalog = useMemo(
     () => expertData?.catalog?.exercise_preferences || [],
@@ -639,30 +583,26 @@ export default function ExercisePreferencesScreen() {
     [draftAvoid, serverAvoid]
   );
 
-  // Tercih Aç/Kapa
-  const togglePreferred = (exerciseId: string) => {
+  // Tek Switch Anahtarı ile Tercih / Önerme Geçişi
+  const handleToggleExercise = (exerciseId: string, prefer: boolean) => {
     Keyboard.dismiss();
     const currentPref = draftPreferred ?? serverPreferred;
     const currentAvoid = draftAvoid ?? serverAvoid;
-    const nextPref = currentPref.includes(exerciseId)
-      ? currentPref.filter((id) => id !== exerciseId)
-      : [...currentPref, exerciseId];
-    const nextAvoid = currentAvoid.filter((id) => id !== exerciseId);
-    setDraftPreferred(nextPref);
-    setDraftAvoid(nextAvoid);
-  };
-
-  // Önerme Aç/Kapa
-  const toggleAvoid = (exerciseId: string) => {
-    Keyboard.dismiss();
-    const currentPref = draftPreferred ?? serverPreferred;
-    const currentAvoid = draftAvoid ?? serverAvoid;
-    const nextAvoid = currentAvoid.includes(exerciseId)
-      ? currentAvoid.filter((id) => id !== exerciseId)
-      : [...currentAvoid, exerciseId];
-    const nextPref = currentPref.filter((id) => id !== exerciseId);
-    setDraftAvoid(nextAvoid);
-    setDraftPreferred(nextPref);
+    if (prefer) {
+      const nextPref = currentPref.includes(exerciseId)
+        ? currentPref
+        : [...currentPref, exerciseId];
+      const nextAvoid = currentAvoid.filter((id) => id !== exerciseId);
+      setDraftPreferred(nextPref);
+      setDraftAvoid(nextAvoid);
+    } else {
+      const nextPref = currentPref.filter((id) => id !== exerciseId);
+      const nextAvoid = currentAvoid.includes(exerciseId)
+        ? currentAvoid
+        : [...currentAvoid, exerciseId];
+      setDraftPreferred(nextPref);
+      setDraftAvoid(nextAvoid);
+    }
   };
 
   // Kaydet
@@ -674,7 +614,7 @@ export default function ExercisePreferencesScreen() {
       });
       setDraftPreferred(null);
       setDraftAvoid(null);
-      Alert.alert('Başarılı', 'Hareket tercihleriniz başarıyla kaydedildi.');
+      showSaveNotice();
     } catch (err: any) {
       Alert.alert('Hata', err?.message || 'Tercihler kaydedilemedi.');
     }
@@ -709,9 +649,18 @@ export default function ExercisePreferencesScreen() {
 
   const isSaving = saveMovementMutation.isPending;
 
-  // İlerleme yüzdesi hesaplama
-  const totalConfigured = preferredIds.length + avoidIds.length;
-  const progressPercent = catalog.length > 0 ? Math.min(100, Math.round((totalConfigured / catalog.length) * 100)) : 0;
+  // Tek anahtarlı modele göre sayaçlar (Açık: Tercih, Kapalı: Önerilmesin, Toplam: Katalog)
+  const catalogIdSet = useMemo(() => new Set(catalog.map((ex) => ex.id)), [catalog]);
+  const preferredCount = useMemo(
+    () => preferredIds.filter((id) => catalogIdSet.has(id)).length,
+    [preferredIds, catalogIdSet]
+  );
+  const totalCatalogCount = catalog.length;
+  const notRecommendedCount = Math.max(0, totalCatalogCount - preferredCount);
+  const progressPercent =
+    totalCatalogCount > 0
+      ? Math.min(100, Math.round((preferredCount / totalCatalogCount) * 100))
+      : 0;
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
@@ -728,9 +677,7 @@ export default function ExercisePreferencesScreen() {
 
         <Text style={styles.headerTitle}>Hareket Tercihlerim</Text>
 
-        <View style={styles.optionalPill}>
-          <Text style={styles.optionalPillText}>İsteğe Bağlı</Text>
-        </View>
+        <View style={styles.headerRightSpace} />
       </View>
 
       <ScrollView
@@ -769,11 +716,11 @@ export default function ExercisePreferencesScreen() {
               </View>
             </View>
 
-            {/* Sağ Kısım: 3 Sütunlu Rakamlar (Fotoğraftaki Birebir Düzen) */}
+            {/* Sağ Kısım: 3 Sütunlu Rakamlar */}
             <View style={styles.heroStatsCol}>
               {/* 1. Tercih (Yeşil Sayı ve Yeşil Yazı) */}
               <View style={styles.heroStatItem}>
-                <Text style={styles.statNumEmerald}>{preferredIds.length}</Text>
+                <Text style={styles.statNumEmerald}>{preferredCount}</Text>
                 <Text style={styles.statLabelEmerald}>Tercih</Text>
               </View>
 
@@ -781,7 +728,7 @@ export default function ExercisePreferencesScreen() {
 
               {/* 2. Önerilmesin (Kırmızı Sayı ve Kırmızı Yazı) */}
               <View style={styles.heroStatItem}>
-                <Text style={styles.statNumDanger}>{avoidIds.length}</Text>
+                <Text style={styles.statNumDanger}>{notRecommendedCount}</Text>
                 <Text style={styles.statLabelDanger}>Önerilmesin</Text>
               </View>
 
@@ -789,7 +736,7 @@ export default function ExercisePreferencesScreen() {
 
               {/* 3. Toplam (Beyaz Sayı ve Muted Yazı) */}
               <View style={styles.heroStatItem}>
-                <Text style={styles.statNumWhite}>{totalConfigured}</Text>
+                <Text style={styles.statNumWhite}>{totalCatalogCount}</Text>
                 <Text style={styles.statLabelMuted}>Toplam</Text>
               </View>
             </View>
@@ -830,9 +777,7 @@ export default function ExercisePreferencesScreen() {
                   isExpanded={isExpanded}
                   onToggle={() => toggleGroup(groupName)}
                   preferredIds={preferredIds}
-                  avoidIds={avoidIds}
-                  onTogglePreferred={togglePreferred}
-                  onToggleAvoid={toggleAvoid}
+                  onToggleExercise={handleToggleExercise}
                 />
               );
             })}
@@ -858,6 +803,24 @@ export default function ExercisePreferencesScreen() {
           )}
         </TouchableOpacity>
       </View>
+      {/* ─── Üstten Gelen Yeşil Neon Başarı Bildirimi ─── */}
+      {saveNoticeVisible ? (
+        <Reanimated.View
+          entering={FadeInUp.duration(220)}
+          exiting={FadeOutUp.duration(180)}
+          style={[styles.saveNoticeBannerWrap, { top: Math.max(12, insets.top + 8) }]}
+          pointerEvents="box-none"
+        >
+          <Pressable style={styles.saveNoticeBanner} onPress={dismissSaveNotice}>
+            <View style={styles.saveNoticeIconCircle}>
+              <CheckIcon size={15} color="#34D399" />
+            </View>
+            <Text style={styles.saveNoticeText} numberOfLines={2}>
+              Hareket tercihleriniz başarıyla kaydedildi
+            </Text>
+          </Pressable>
+        </Reanimated.View>
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -888,18 +851,8 @@ const styles = StyleSheet.create({
     color: colors.text,
     letterSpacing: -0.3,
   },
-  optionalPill: {
-    backgroundColor: colors.amberBg,
-    borderWidth: 1,
-    borderColor: colors.amberBorder,
-    paddingHorizontal: 10,
-    paddingVertical: 3.5,
-    borderRadius: 12,
-  },
-  optionalPillText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: colors.amber,
+  headerRightSpace: {
+    width: 40,
   },
   scrollView: {
     flex: 1,
@@ -1090,10 +1043,6 @@ const styles = StyleSheet.create({
     paddingLeft: 8,
   },
 
-  // ─── Egzersiz Listesi Animasyon Kapsayıcısı ───
-  animatedContainer: {
-    overflow: 'hidden',
-  },
   exerciseList: {
     borderTopWidth: 1,
     borderTopColor: 'rgba(255, 255, 255, 0.05)',
@@ -1102,44 +1051,45 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 13,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(255, 255, 255, 0.04)',
+    gap: 10,
+  },
+  thumbnailFrame: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    backgroundColor: '#0C101C',
+    borderWidth: 1.5,
+    borderColor: 'rgba(139, 92, 246, 0.35)',
+    overflow: 'hidden',
+    flexShrink: 0,
+  },
+  exerciseTextCol: {
+    flex: 1,
+    minWidth: 0,
   },
   exerciseNameText: {
-    flex: 1,
     fontSize: 13.5,
-    fontWeight: '600',
+    fontWeight: '700',
     color: colors.text,
-    paddingRight: 12,
     lineHeight: 18,
   },
-  actionsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  exerciseStatusText: {
+    fontSize: 11,
+    fontWeight: '700',
+    marginTop: 2,
   },
-  actionBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255, 255, 255, 0.03)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.07)',
-    alignItems: 'center',
-    justifyContent: 'center',
+  exerciseStatusPref: {
+    color: colors.emeraldLight,
   },
-  actionBtnStarActive: {
-    backgroundColor: colors.purpleActiveBg,
-    borderColor: colors.purpleActiveBorder,
-  },
-  actionBtnBanActive: {
-    backgroundColor: colors.dangerBg,
-    borderColor: colors.dangerBorder,
+  exerciseStatusDefault: {
+    color: colors.textMuted,
   },
 
-  // ─── Alt Sabit Kaydet Butonu (Neon Yeşil Çerçeveli) ───
+  // ─── Alt Sabit Kaydet Butonu (Neon Yeşil Çerçeveli, Gölgesiz) ───
   bottomBar: {
     paddingHorizontal: 16,
     paddingTop: 10,
@@ -1156,11 +1106,6 @@ const styles = StyleSheet.create({
     borderColor: colors.emeraldBorder,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: colors.emerald,
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.45,
-    shadowRadius: 10,
-    elevation: 4,
   },
   saveBtnContent: {
     flexDirection: 'row',
@@ -1179,6 +1124,43 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 12,
+  },
+  saveNoticeBannerWrap: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    zIndex: 50,
+    alignItems: 'center',
+  },
+  saveNoticeBanner: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 14,
+    backgroundColor: 'rgba(10, 22, 24, 0.96)',
+    borderWidth: 1.5,
+    borderColor: '#10B981',
+  },
+  saveNoticeIconCircle: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: 'rgba(16, 185, 129, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(52, 211, 153, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  saveNoticeText: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#D1FAE5',
+    lineHeight: 18,
   },
   loadingText: {
     fontSize: 13,

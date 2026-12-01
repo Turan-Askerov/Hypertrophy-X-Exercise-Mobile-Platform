@@ -136,6 +136,24 @@ export function useExpertData() {
       injuryId: string;
       data: SaveInjuryRequest;
     }) => expertApi.updateInjury(injuryId, data),
+    onMutate: async ({ injuryId, data }) => {
+      await queryClient.cancelQueries({ queryKey: EXPERT_DATA_QUERY_KEY });
+      const previousState = queryClient.getQueryData<ExpertDataState>(EXPERT_DATA_QUERY_KEY);
+      if (previousState && Array.isArray(previousState.injuries)) {
+        queryClient.setQueryData<ExpertDataState>(EXPERT_DATA_QUERY_KEY, {
+          ...previousState,
+          injuries: previousState.injuries.map((inj) =>
+            inj.id === injuryId ? { ...inj, ...data } : inj
+          ),
+        });
+      }
+      return { previousState };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previousState) {
+        queryClient.setQueryData(EXPERT_DATA_QUERY_KEY, context.previousState);
+      }
+    },
     onSuccess: (updatedState) => {
       queryClient.setQueryData(EXPERT_DATA_QUERY_KEY, updatedState);
     },

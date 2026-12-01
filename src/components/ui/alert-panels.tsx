@@ -1472,6 +1472,7 @@ const confirmDialogStyles = StyleSheet.create({
 
 export type FinishWorkoutDialogProps = {
   visible: boolean;
+  workoutDate?: string;
   durationSeconds: number;
   exerciseCount: number;
   totalSetsCount: number;
@@ -1484,9 +1485,17 @@ export type FinishWorkoutDialogProps = {
   onCancel: () => void;
 };
 
+function formatFallbackDotDate(): string {
+  const now = new Date();
+  const d = String(now.getDate()).padStart(2, '0');
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  return `${d}.${m}.${now.getFullYear()}`;
+}
+
 /** Antrenmanı veritabanına kaydetmeden önce süre, hareket, hacim ve salon özetini gösteren onay diyaloğu. */
 export function FinishWorkoutDialog({
   visible,
+  workoutDate,
   durationSeconds,
   exerciseCount,
   totalSetsCount,
@@ -1498,6 +1507,8 @@ export function FinishWorkoutDialog({
   onConfirm,
   onCancel,
 }: FinishWorkoutDialogProps) {
+  const displayDate = workoutDate?.trim() || formatFallbackDotDate();
+
   return (
     <Modal
       visible={visible}
@@ -1509,10 +1520,10 @@ export function FinishWorkoutDialog({
         <View style={finishDialogStyles.overlay}>
           <TouchableWithoutFeedback>
             <View style={finishDialogStyles.content}>
-              {/* Başlık (İkonsuz) */}
+              {/* Başlık & Statik Tarih */}
               <View style={finishDialogStyles.header}>
                 <Text style={finishDialogStyles.title}>Antrenmanı Bitir</Text>
-                <Text style={finishDialogStyles.subtitle}>Veritabanına Kaydetme Onayı</Text>
+                <Text style={finishDialogStyles.subtitle}>{displayDate}</Text>
               </View>
 
               <View style={finishDialogStyles.divider} />
@@ -1559,9 +1570,9 @@ export function FinishWorkoutDialog({
 
                 {note ? (
                   <View style={finishDialogStyles.noteItem}>
-                    <Text style={finishDialogStyles.summaryLabel}>Günün Notu:</Text>
-                    <Text style={finishDialogStyles.noteText} numberOfLines={2}>
-                      &ldquo;{note}&rdquo;
+                    <Text style={finishDialogStyles.noteCombined}>
+                      <Text style={finishDialogStyles.summaryLabel}>Günün Notu: </Text>
+                      <Text style={finishDialogStyles.noteText}>&ldquo;{note}&rdquo;</Text>
                     </Text>
                   </View>
                 ) : null}
@@ -1673,13 +1684,15 @@ const finishDialogStyles = StyleSheet.create({
     color: '#34D399',
   },
   noteItem: {
-    gap: 4,
-    paddingTop: 4,
+    paddingTop: 6,
     borderTopWidth: 1,
     borderTopColor: 'rgba(255, 255, 255, 0.05)',
   },
+  noteCombined: {
+    lineHeight: 18,
+  },
   noteText: {
-    fontSize: 12,
+    fontSize: 12.5,
     color: '#CBD5E1',
     fontStyle: 'italic',
   },

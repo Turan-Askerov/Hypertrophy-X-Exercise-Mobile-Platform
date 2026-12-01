@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
+import Reanimated from 'react-native-reanimated';
 
 import { ModernSwitch } from '@/components/ui/modern-switch';
 import type { InjuryRecord, SaveInjuryRequest } from '@/types/expert';
@@ -37,6 +38,7 @@ import {
   getBoardSeverityMeta,
   getInjuryTypeMeta,
   getLocalTodayIso,
+  useSmoothPaneTransition,
 } from './health-shared';
 
 const DEFAULT_INJURY_AREAS = [
@@ -128,6 +130,7 @@ interface InjuriesHealthPaneProps {
   onUpdateInjury: (injuryId: string, payload: SaveInjuryRequest) => Promise<void>;
   onRequestDelete: (item: InjuryRecord, typeLabel: string) => void;
   onToast: (message: string, tone?: 'success' | 'error') => void;
+  onRequestScrollTop?: () => void;
 }
 
 export function InjuriesHealthPane({
@@ -139,7 +142,9 @@ export function InjuriesHealthPane({
   onUpdateInjury,
   onRequestDelete,
   onToast,
+  onRequestScrollTop,
 }: InjuriesHealthPaneProps) {
+  const { runTransition, animatedStyle } = useSmoothPaneTransition(onRequestScrollTop);
   const availableAreas = useMemo(
     () => (injuryAreas && injuryAreas.length > 0 ? injuryAreas : DEFAULT_INJURY_AREAS),
     [injuryAreas]
@@ -163,7 +168,7 @@ export function InjuriesHealthPane({
   const [areaModalVisible, setAreaModalVisible] = useState(false);
   const [typeModalVisible, setTypeModalVisible] = useState(false);
   const [areaQuery, setAreaQuery] = useState('');
-  const [togglingId, setTogglingId] = useState<string | null>(null);
+  const inFlightToggleIdsRef = useRef<Set<string>>(new Set());
 
   const draft = useMemo(() => {
     if (!rawDraft?.id) return rawDraft;
@@ -192,23 +197,29 @@ export function InjuriesHealthPane({
   }, [availableAreas, areaQuery]);
 
   const handleStartAdd = () => {
-    setDraft(buildDefaultDraft(defaultArea));
+    runTransition('forward', () => {
+      setDraft(buildDefaultDraft(defaultArea));
+    });
   };
 
   const handleStartEdit = (item: InjuryRecord) => {
-    setDraft({
-      id: item.id,
-      area: item.area || defaultArea,
-      injury_type: item.injury_type || 'other',
-      severity: clampSeverity(item.severity),
-      is_active: item.is_active !== false,
-      started_on: item.started_on,
-      notes: item.notes ? String(item.notes) : '',
+    runTransition('forward', () => {
+      setDraft({
+        id: item.id,
+        area: item.area || defaultArea,
+        injury_type: item.injury_type || 'other',
+        severity: clampSeverity(item.severity),
+        is_active: item.is_active !== false,
+        started_on: item.started_on,
+        notes: item.notes ? String(item.notes) : '',
+      });
     });
   };
 
   const handleCancelForm = () => {
-    setDraft(null);
+    runTransition('backward', () => {
+      setDraft(null);
+    });
   };
 
   const handleSaveForm = async () => {
@@ -228,38 +239,44 @@ export function InjuriesHealthPane({
         await onCreateInjury(payload);
         onToast('Sakatlık kaydı eklendi (aktif).', 'success');
       }
-      setDraft(null);
+      runTransition('backward', () => {
+        setDraft(null);
+      });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Sakatlık kaydı kaydedilemedi.';
       onToast(msg, 'error');
     }
   };
 
-  const handleToggleActive = async (item: InjuryRecord, nextActive: boolean) => {
-    if (togglingId === item.id) return;
-    setTogglingId(item.id);
-    try {
-      await onUpdateInjury(item.id, {
-        area: item.area,
-        injury_type: item.injury_type,
-        severity: clampSeverity(item.severity),
-        is_active: nextActive,
-        notes: item.notes || '',
-      });
-      if (draft?.id === item.id) {
-        setDraft((prev) => (prev ? { ...prev, is_active: nextActive } : prev));
+  const handleToggleActive = useCallback(
+    async (item: InjuryRecord, nextActive: boolean) => {
+      if (inFlightToggleIdsRef.current.has(item.id)) return;
+      inFlightToggleIdsRef.current.add(item.id);
+      try {
+        setDraft((prev) => (prev && prev.id === item.id ? { ...prev, is_active: nextActive } : prev));
+        await onUpdateInjury(item.id, {
+          area: item.area,
+          injury_type: item.injury_type,
+          severity: clampSeverity(item.severity),
+          is_active: nextActive,
+          notes: item.notes || '',
+        });
+        onToast(
+          nextActive ? 'Sakatlık kaydı aktifleştirildi.' : 'Sakatlık kaydı pasife alındı.',
+          'success'
+        );
+      } catch (err: unknown) {
+        setDraft((prev) =>
+          prev && prev.id === item.id ? { ...prev, is_active: !nextActive } : prev
+        );
+        const msg = err instanceof Error ? err.message : 'Durum güncellenemedi.';
+        onToast(msg, 'error');
+      } finally {
+        inFlightToggleIdsRef.current.delete(item.id);
       }
-      onToast(
-        nextActive ? 'Sakatlık kaydı aktifleştirildi.' : 'Sakatlık kaydı pasife alındı.',
-        'success'
-      );
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Durum güncellenemedi.';
-      onToast(msg, 'error');
-    } finally {
-      setTogglingId(null);
-    }
-  };
+    },
+    [onUpdateInjury, onToast]
+  );
 
   // ─── Pano Kartı (Standalone veya Formun Altında) ───
   const renderBoardCard = (standaloneBoard: boolean) => (
@@ -345,7 +362,6 @@ export function InjuriesHealthPane({
             const isEditing = draft?.id === item.id;
             const typeMeta = getInjuryTypeMeta(item.injury_type, injuryTypes);
             const rowBorderColor = isActive ? sevMeta.color : HEALTH_C.emerald;
-            const isToggling = togglingId === item.id;
 
             return (
               <View
@@ -377,7 +393,6 @@ export function InjuriesHealthPane({
                       <ModernSwitch
                         value={isActive}
                         onValueChange={(nextVal) => handleToggleActive(item, nextVal)}
-                        disabled={isToggling}
                         activeColor="#EF4444"
                         activeTrackBg="rgba(239, 68, 68, 0.22)"
                         activeBorderColor="rgba(239, 68, 68, 0.60)"
@@ -393,6 +408,8 @@ export function InjuriesHealthPane({
                           { color: isActive ? '#FB7185' : HEALTH_C.emeraldLight },
                         ]}
                         numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.85}
                       >
                         {isActive ? 'Aktif' : 'İyileşti'}
                       </Text>
@@ -508,12 +525,6 @@ export function InjuriesHealthPane({
     </View>
   );
 
-  // Durum 1: Kayıt var ve ekleme/düzenleme modunda değil -> Sadece Sakatlık ve Kısıt Panosu
-  if (hasInjuries && !showForm) {
-    return <View style={styles.paneStack}>{renderBoardCard(true)}</View>;
-  }
-
-  // Durum 2: Form + Pano
   const formTitle = formDraft.id
     ? 'Sakatlık Kaydını Düzenle'
     : hasInjuries
@@ -524,8 +535,12 @@ export function InjuriesHealthPane({
   const isNewInjurySaveDisabled = !formDraft.id && activeSev < 1;
 
   return (
-    <View style={styles.paneStack}>
-      <View style={styles.formCard}>
+    <>
+      <Reanimated.View style={[styles.paneStack, animatedStyle]}>
+        {hasInjuries && !showForm ? (
+          renderBoardCard(true)
+        ) : (
+          <View style={styles.formCard}>
         {/* Form Başlık */}
         <View style={styles.formHeaderRow}>
           <View style={styles.formHeaderLeft}>
@@ -722,6 +737,8 @@ export function InjuriesHealthPane({
           />
         </View>
       </View>
+        )}
+      </Reanimated.View>
 
       {/* Bölge Seçim Modalı */}
       <Modal
@@ -868,7 +885,7 @@ export function InjuriesHealthPane({
           </Pressable>
         </Pressable>
       </Modal>
-    </View>
+    </>
   );
 }
 
@@ -1209,8 +1226,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 7,
+    paddingLeft: 6,
+    paddingRight: 8,
     paddingVertical: 3.5,
+    minWidth: 116,
     borderRadius: 10,
     backgroundColor: 'rgba(15, 23, 42, 0.60)',
     borderWidth: 1,
@@ -1218,6 +1237,8 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   switchStatusText: {
+    width: 48,
+    textAlign: 'center',
     fontSize: 10.5,
     fontWeight: '800',
   },
