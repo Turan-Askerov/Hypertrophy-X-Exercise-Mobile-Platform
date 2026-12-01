@@ -21,6 +21,10 @@ import Animated, {
   LinearTransition,
 } from 'react-native-reanimated';
 
+import {
+  CustomProgramSaveSuccessModal,
+  type CustomProgramScheduleRow,
+} from '@/components/ui/alert-panels';
 import { useProgram } from '@/hooks/use-program';
 import { useUser } from '@/hooks/use-user';
 import {
@@ -222,6 +226,13 @@ export default function CustomProgramBuilderScreen() {
     setActiveWeekIndex(Math.max(0, weekIdx - 1));
   };
 
+  const [saveSuccessSummary, setSaveSuccessSummary] = useState<{
+    weekCount: number;
+    trainingDaysCount: number;
+    restDaysCount: number;
+    scheduleRows: CustomProgramScheduleRow[];
+  } | null>(null);
+
   const handleSave = async () => {
     if (!user) return;
     try {
@@ -230,12 +241,32 @@ export default function CustomProgramBuilderScreen() {
       });
       lastSyncedSignatureRef.current = JSON.stringify(weeks);
       hasEditedRef.current = false;
-      Alert.alert('Başarılı! 🎉', 'Özel programınız başarıyla kaydedildi.', [
-        {
-          text: 'Tamam',
-          onPress: () => router.back(),
-        },
-      ]);
+
+      const firstWeek = weeks[0] ?? [];
+      let trainingDaysCount = 0;
+      let restDaysCount = 0;
+      const scheduleRows: CustomProgramScheduleRow[] = [];
+
+      firstWeek.forEach((d, idx) => {
+        const isRest = Boolean(d?.isRest) || isRestDayLabel(d?.type);
+        if (isRest) {
+          restDaysCount += 1;
+        } else {
+          trainingDaysCount += 1;
+        }
+        scheduleRows.push({
+          day: WEEKDAYS[idx] || String(d?.day || `Gün ${idx + 1}`),
+          session: isRest ? 'Dinlenme' : String(d?.type || 'Antrenman').trim() || 'Antrenman',
+          isRest,
+        });
+      });
+
+      setSaveSuccessSummary({
+        weekCount: weeks.length,
+        trainingDaysCount,
+        restDaysCount,
+        scheduleRows,
+      });
     } catch (err: any) {
       Alert.alert('Hata', err?.message || 'Program kaydedilemedi.');
     }
@@ -475,6 +506,18 @@ export default function CustomProgramBuilderScreen() {
           </TouchableOpacity>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <CustomProgramSaveSuccessModal
+        visible={saveSuccessSummary !== null}
+        weekCount={saveSuccessSummary?.weekCount ?? 1}
+        trainingDaysCount={saveSuccessSummary?.trainingDaysCount ?? 0}
+        restDaysCount={saveSuccessSummary?.restDaysCount ?? 7}
+        scheduleRows={saveSuccessSummary?.scheduleRows ?? []}
+        onClose={() => {
+          setSaveSuccessSummary(null);
+          router.back();
+        }}
+      />
     </SafeAreaView>
   );
 }

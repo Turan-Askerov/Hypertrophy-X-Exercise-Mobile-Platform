@@ -2,6 +2,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { expertApi } from '@/api/expert';
 import type {
   ExpertDataState,
+  GenerateRecommendationRequest,
+  ReorderRecommendationRequest,
+  ReplaceRecommendationExerciseRequest,
   SaveDomsRequest,
   SaveEquipmentPreferencesRequest,
   SaveGoalsRequest,
@@ -145,6 +148,35 @@ export function useExpertData() {
     },
   });
 
+  const generateRecommendationMutation = useMutation({
+    mutationFn: (data: GenerateRecommendationRequest = {}) =>
+      expertApi.generateRecommendation(data),
+    onSuccess: (response) => {
+      queryClient.setQueryData<ExpertDataState | undefined>(EXPERT_DATA_QUERY_KEY, (prev) =>
+        prev ? { ...prev, recommendation: response.recommendation } : prev
+      );
+    },
+  });
+
+  const reorderRecommendationMutation = useMutation({
+    mutationFn: (data: ReorderRecommendationRequest) => expertApi.reorderRecommendation(data),
+    onSuccess: (response) => {
+      queryClient.setQueryData<ExpertDataState | undefined>(EXPERT_DATA_QUERY_KEY, (prev) =>
+        prev ? { ...prev, recommendation: response.recommendation } : prev
+      );
+    },
+  });
+
+  const replaceRecommendationExerciseMutation = useMutation({
+    mutationFn: (data: ReplaceRecommendationExerciseRequest) =>
+      expertApi.replaceRecommendationExercise(data),
+    onSuccess: (response) => {
+      queryClient.setQueryData<ExpertDataState | undefined>(EXPERT_DATA_QUERY_KEY, (prev) =>
+        prev ? { ...prev, recommendation: response.recommendation } : prev
+      );
+    },
+  });
+
   return {
     ...query,
     expertData: query.data,
@@ -161,5 +193,8 @@ export function useExpertData() {
     createInjuryMutation,
     updateInjuryMutation,
     deleteInjuryMutation,
+    generateRecommendationMutation,
+    reorderRecommendationMutation,
+    replaceRecommendationExerciseMutation,
   };
 }

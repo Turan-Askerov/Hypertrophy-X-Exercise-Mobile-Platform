@@ -1,5 +1,10 @@
 import type {
+  ExerciseAlternativesResponse,
   ExpertDataState,
+  GenerateRecommendationRequest,
+  RecommendationMutationResponse,
+  ReorderRecommendationRequest,
+  ReplaceRecommendationExerciseRequest,
   SaveDomsRequest,
   SaveEquipmentPreferencesRequest,
   SaveGoalsRequest,
@@ -125,6 +130,54 @@ export function createExpertApi(client: ApiCaller) {
     });
   }
 
+  function generateRecommendation(
+    data: GenerateRecommendationRequest = {}
+  ): Promise<RecommendationMutationResponse> {
+    return client.call<RecommendationMutationResponse>('/api/expert-data/recommendation/generate', {
+      method: 'POST',
+      body: data,
+      auth: true,
+    });
+  }
+
+  function reorderRecommendation(
+    data: ReorderRecommendationRequest
+  ): Promise<RecommendationMutationResponse> {
+    return client.call<RecommendationMutationResponse>('/api/expert-data/recommendation/reorder', {
+      method: 'PUT',
+      body: data,
+      auth: true,
+    });
+  }
+
+  function getExerciseAlternatives(
+    exerciseId: string,
+    excludeIds: string[] = []
+  ): Promise<ExerciseAlternativesResponse> {
+    const excludeQuery =
+      excludeIds.length > 0 ? `?exclude=${encodeURIComponent(excludeIds.join(','))}` : '';
+    return client.call<ExerciseAlternativesResponse>(
+      `/api/expert-data/exercise-alternatives/${encodeURIComponent(exerciseId)}${excludeQuery}`,
+      {
+        method: 'GET',
+        auth: true,
+      }
+    );
+  }
+
+  function replaceRecommendationExercise(
+    data: ReplaceRecommendationExerciseRequest
+  ): Promise<RecommendationMutationResponse> {
+    return client.call<RecommendationMutationResponse>(
+      '/api/expert-data/recommendation/exercise-replace',
+      {
+        method: 'PUT',
+        body: data,
+        auth: true,
+      }
+    );
+  }
+
   return {
     getExpertData,
     createGym,
@@ -139,6 +192,10 @@ export function createExpertApi(client: ApiCaller) {
     createInjury,
     updateInjury,
     deleteInjury,
+    generateRecommendation,
+    reorderRecommendation,
+    getExerciseAlternatives,
+    replaceRecommendationExercise,
   };
 }
 

@@ -78,6 +78,83 @@ export interface ExpertCatalog {
   };
 }
 
+export interface RecommendationExercise {
+  id?: string;
+  exercise_id?: string;
+  name?: string;
+  exercise_name?: string;
+  title?: string;
+  sets?: number;
+  reps?: string | number;
+  sets_data?: { weight_kg?: number; reps?: number | string; rir?: number | null }[];
+}
+
+export interface RecommendationDay {
+  day_id?: string;
+  slot_id?: string;
+  content_id?: string;
+  day?: string;
+  type?: string;
+  session_type?: string;
+  focus?: string;
+  content_reason?: string;
+  isRest?: boolean;
+  exercises?: RecommendationExercise[];
+}
+
+export interface RecommendationWeek {
+  label?: string;
+  days: RecommendationDay[];
+}
+
+export interface ExpertRecommendation {
+  name?: string;
+  generated_at?: string;
+  generated_on_display?: string;
+  days_per_week?: number;
+  duration_weeks?: number;
+  priority_muscle_labels?: string[];
+  weeks: RecommendationWeek[];
+}
+
+export interface ExerciseAlternativeItem {
+  id: string;
+  name: string;
+  muscle?: string;
+  group?: string;
+  equipment?: string;
+  reason?: string;
+  score?: number;
+}
+
+export interface GenerateRecommendationRequest {
+  duration_weeks?: number;
+}
+
+export interface ReorderRecommendationRequest {
+  weeks: RecommendationWeek[];
+}
+
+export interface ReplaceRecommendationExerciseRequest {
+  week_index: number;
+  slot_id: string;
+  source_exercise_id: string;
+  alternative_exercise_id: string;
+}
+
+export interface RecommendationMutationResponse {
+  success: boolean;
+  recommendation: ExpertRecommendation;
+  dashboard_preferences?: Record<string, unknown>;
+  replaced_exercise?: RecommendationExercise;
+}
+
+export interface ExerciseAlternativesResponse {
+  success: boolean;
+  exercise_id: string;
+  alternatives: ExerciseAlternativeItem[];
+}
+
 export interface ExpertDataState {
   success: boolean;
   user: {
@@ -98,7 +175,7 @@ export interface ExpertDataState {
   doms_daily?: Record<string, DomsDailyEntry[]>;
   injuries?: InjuryRecord[];
   rpe_checkins?: unknown[];
-  recommendation?: unknown;
+  recommendation?: ExpertRecommendation | null;
   metrics?: unknown;
 }
 

@@ -1,0 +1,492 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import Svg, { Path } from 'react-native-svg';
+import { useLocalSearchParams } from 'expo-router';
+
+import { expertApi } from '@/api/expert';
+import {
+  ExpertReorderShell,
+  ModernReorderList,
+  useRecommendationReorder,
+} from '@/components/expert/modern-reorder-list';
+import { DangerConfirmModal } from '@/components/ui/alert-panels';
+import {
+  RECOMMENDATION_WEEKDAYS,
+  computeDayTrackingState,
+  moveExerciseInDay,
+  normalizeRecommendationWeeks,
+  removeExerciseFromDay,
+} from '@/lib/expert-recommendation';
+import type { ExerciseAlternativeItem } from '@/types/expert';
+
+function RefreshIcon({ color = '#38BDF8', size = 13 }: { color?: string; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
+      <Path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={2.2}
+        d="M4 4v5h5M20 20v-5h-5M5.6 15a8 8 0 0013.4 1.6M18.4 9A8 8 0 005 7.4"
+      />
+    </Svg>
+  );
+}
+
+function CloseIcon({ color = '#FB7185', size = 13 }: { color?: string; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
+      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.3} d="M18 6L6 18M6 6l12 12" />
+    </Svg>
+  );
+}
+
+function CheckIcon({ color = '#38BDF8', size = 15 }: { color?: string; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
+      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
+    </Svg>
+  );
+}
+
+export default function ReorderRecommendationExercisesScreen() {
+  const params = useLocalSearchParams<{ weekIndex?: string; dayIndex?: string }>();
+  const parsedWeekIndex = Number.parseInt(String(params.weekIndex ?? '0'), 10);
+  const parsedDayIndex = Number.parseInt(String(params.dayIndex ?? '0'), 10);
+
+  const {
+    recommendation,
+    userCreatedAt,
+    localWeeks,
+    saveError,
+    setSaveError,
+    handleGoBack,
+    commitWeeksChange,
+    syncLocalWeeks,
+    replaceRecommendationExerciseMutation,
+  } = useRecommendationReorder();
+
+  const [altModal, setAltModal] = useState<{
+    slotId: string;
+    sourceExerciseId: string;
+    sourceName: string;
+    loading: boolean;
+    alternatives: ExerciseAlternativeItem[];
+  } | null>(null);
+
+  const [removeConfirm, setRemoveConfirm] = useState<{
+    exIndex: number;
+    exName: string;
+  } | null>(null);
+
+  const safeWeekIndex = Math.max(
+    0,
+    Math.min(
+      Math.max(0, localWeeks.length - 1),
+      Number.isFinite(parsedWeekIndex) ? parsedWeekIndex : 0
+    )
+  );
+  const activeWeek = localWeeks[safeWeekIndex];
+  const weekDays = Array.isArray(activeWeek?.days) ? activeWeek.days : [];
+
+  const safeDayIndex = Math.max(
+    0,
+    Math.min(
+      Math.max(0, weekDays.length - 1),
+      Number.isFinite(parsedDayIndex) ? parsedDayIndex : 0
+    )
+  );
+  const activeDay = weekDays[safeDayIndex];
+
+  const computed = useMemo(
+    () =>
+      activeDay
+        ? computeDayTrackingState(
+            activeDay,
+            safeDayIndex,
+            safeWeekIndex,
+            recommendation,
+            [],
+            'template',
+            userCreatedAt
+          )
+        : null,
+    [activeDay, safeDayIndex, safeWeekIndex, recommendation, userCreatedAt]
+  );
+
+  const exercises = computed && !computed.isRest ? computed.exercises : [];
+  const dayLabel = RECOMMENDATION_WEEKDAYS[safeDayIndex] || computed?.slotLabel || 'Gün';
+  const sessionTitle = computed?.displayTitle || 'Antrenman';
+  const slotId = computed?.slotId || `week-${safeWeekIndex + 1}-day-${safeDayIndex + 1}`;
+  const isReplacing = replaceRecommendationExerciseMutation.isPending;
+
+  const handleReorderExercises = (fromIndex: number, toIndex: number) => {
+    commitWeeksChange(
+      moveExerciseInDay(localWeeks, safeWeekIndex, safeDayIndex, fromIndex, toIndex)
+    );
+  };
+
+  const handleOpenAlternatives = async (sourceExerciseId: string, sourceName: string) => {
+    setSaveError(null);
+    const excludeIds = exercises.map((ex) => ex.id);
+    setAltModal({
+      slotId,
+      sourceExerciseId,
+      sourceName,
+      loading: true,
+      alternatives: [],
+    });
+
+    try {
+      const res = await expertApi.getExerciseAlternatives(sourceExerciseId, excludeIds);
+      const list = res.alternatives ?? [];
+      setAltModal((prev) =>
+        prev && prev.sourceExerciseId === sourceExerciseId
+          ? { ...prev, loading: false, alternatives: list }
+          : prev
+      );
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Alternatifler yüklenemedi.';
+      setSaveError(msg);
+      setAltModal(null);
+    }
+  };
+
+  const handleSelectAlternative = async (alt: ExerciseAlternativeItem) => {
+    if (!altModal) return;
+    setSaveError(null);
+    try {
+      const res = await replaceRecommendationExerciseMutation.mutateAsync({
+        week_index: safeWeekIndex,
+        slot_id: altModal.slotId,
+        source_exercise_id: altModal.sourceExerciseId,
+        alternative_exercise_id: alt.id,
+      });
+      if (res?.recommendation) {
+        syncLocalWeeks(normalizeRecommendationWeeks(res.recommendation));
+      }
+      setAltModal(null);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Hareket değiştirilemedi.';
+      setSaveError(msg);
+    }
+  };
+
+  const handleConfirmRemoveExercise = () => {
+    if (!removeConfirm) return;
+    const nextWeeks = removeExerciseFromDay(
+      localWeeks,
+      safeWeekIndex,
+      safeDayIndex,
+      removeConfirm.exIndex
+    );
+    setRemoveConfirm(null);
+    commitWeeksChange(nextWeeks);
+  };
+
+  return (
+    <ExpertReorderShell
+      title="Hareketleri Sırala"
+      subtitle={`${dayLabel} · ${sessionTitle} · ${exercises.length} Har.`}
+      hintText="Sıralamak için ≡ tutamacından sürükleyin; hareket değiştirmek veya çıkarmak için butonları kullanın."
+      saveError={saveError}
+      isEmpty={exercises.length === 0}
+      emptyTitle="Sıralanacak hareket yok"
+      emptyDescription="Bu antrenman gününde henüz sıralanacak hareket bulunmuyor."
+      onGoBack={handleGoBack}
+    >
+      <ModernReorderList
+        items={exercises}
+        cardHeight={70}
+        keyExtractor={(ex, idx) => ex.id || `${ex.name}-${idx}`}
+        onReorder={handleReorderExercises}
+        renderContent={(ex, idx) => (
+          <>
+            <View style={styles.orderBadgeBox}>
+              <Text style={styles.orderBadgeText}>{idx + 1}</Text>
+            </View>
+
+            <View style={styles.itemInfo}>
+              <Text style={styles.exerciseTitle} numberOfLines={1}>
+                {ex.name}
+              </Text>
+              <View style={styles.metaRow}>
+                <View style={styles.setsPill}>
+                  <Text style={styles.setsPillText}>
+                    {ex.sets} × {ex.reps}
+                  </Text>
+                </View>
+              </View>
+            </View>
+
+            <View style={styles.actionsCluster}>
+              <TouchableOpacity
+                style={styles.exAltBtn}
+                onPress={() => void handleOpenAlternatives(ex.id, ex.name)}
+                disabled={isReplacing}
+                activeOpacity={0.75}
+                hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+              >
+                <RefreshIcon color="#38BDF8" size={13} />
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.exDelBtn}
+                onPress={() => setRemoveConfirm({ exIndex: idx, exName: ex.name })}
+                activeOpacity={0.75}
+                hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+              >
+                <CloseIcon color="#FB7185" size={13} />
+              </TouchableOpacity>
+            </View>
+          </>
+        )}
+      />
+
+      {/* Alternatif Hareket Seç Modalı */}
+      <Modal
+        visible={altModal !== null}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setAltModal(null)}
+      >
+        <Pressable style={styles.modalBackdrop} onPress={() => setAltModal(null)}>
+          <Pressable style={styles.modalCard} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.modalHead}>
+              <Text style={styles.modalTitle}>Alternatif Hareket Seç</Text>
+              <TouchableOpacity onPress={() => setAltModal(null)} style={styles.modalCloseBtn}>
+                <CloseIcon color="#94A3B8" size={15} />
+              </TouchableOpacity>
+            </View>
+
+            {altModal ? (
+              <>
+                <Text style={styles.modalExercisePill} numberOfLines={1}>
+                  Kaynak: {altModal.sourceName}
+                </Text>
+
+                {altModal.loading ? (
+                  <View style={styles.modalLoadingBox}>
+                    <ActivityIndicator size="small" color="#C084FC" />
+                    <Text style={styles.modalDesc}>Uygun alternatifler aranıyor...</Text>
+                  </View>
+                ) : altModal.alternatives.length === 0 ? (
+                  <Text style={styles.modalDesc}>
+                    Bu hareket için uygun başka alternatif bulunamadı.
+                  </Text>
+                ) : (
+                  <ScrollView style={styles.modalListScroll}>
+                    {altModal.alternatives.map((alt) => (
+                      <TouchableOpacity
+                        key={alt.id}
+                        style={styles.modalSelectRow}
+                        onPress={() => void handleSelectAlternative(alt)}
+                        disabled={isReplacing}
+                        activeOpacity={0.78}
+                      >
+                        <View style={styles.flexOne}>
+                          <Text style={styles.modalSelectTitle}>{alt.name}</Text>
+                          <Text style={styles.modalSelectSub}>
+                            {[alt.muscle || alt.group, alt.equipment, alt.reason]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </Text>
+                        </View>
+                        <CheckIcon color="#38BDF8" size={15} />
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                )}
+              </>
+            ) : null}
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Hareket Çıkarma Onay Modalı */}
+      <DangerConfirmModal
+        visible={removeConfirm !== null}
+        title="Hareketi Programdan Çıkar"
+        subtitle="Seans hacmi otomatik güncellenecek"
+        highlightText={removeConfirm ? `"${removeConfirm.exName}"` : ''}
+        descriptionText={
+          removeConfirm
+            ? ` hareketini ${dayLabel} seansından çıkarmak istediğine emin misin?`
+            : ''
+        }
+        warningText="Bu seanstaki haftalık hacim ve set dağılımı otomatik olarak güncellenecektir."
+        cancelText="Vazgeç"
+        confirmText="Programdan Çıkar"
+        onCancel={() => setRemoveConfirm(null)}
+        onConfirm={handleConfirmRemoveExercise}
+      />
+    </ExpertReorderShell>
+  );
+}
+
+const styles = StyleSheet.create({
+  flexOne: {
+    flex: 1,
+  },
+  orderBadgeBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: 'rgba(139, 92, 246, 0.14)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(167, 139, 250, 0.4)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  orderBadgeText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#D8B4FE',
+  },
+  itemInfo: {
+    flex: 1,
+    minWidth: 0,
+    gap: 4,
+  },
+  exerciseTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#FFFFFF',
+    letterSpacing: -0.2,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  setsPill: {
+    backgroundColor: 'rgba(139, 92, 246, 0.16)',
+    paddingHorizontal: 7.5,
+    paddingVertical: 1.5,
+    borderRadius: 6,
+  },
+  setsPillText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: '#C084FC',
+  },
+  actionsCluster: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 0,
+  },
+  exAltBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.38)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  exDelBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    backgroundColor: 'rgba(244, 63, 94, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(244, 63, 94, 0.38)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(4, 7, 16, 0.78)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 18,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 400,
+    maxHeight: '80%',
+    backgroundColor: '#0F1526',
+    borderRadius: 20,
+    borderWidth: 1.2,
+    borderColor: 'rgba(139, 92, 246, 0.42)',
+    padding: 18,
+    gap: 12,
+  },
+  modalHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  modalTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  modalCloseBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 9,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalExercisePill: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: 'rgba(139, 92, 246, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(167, 139, 250, 0.42)',
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#D8B4FE',
+  },
+  modalLoadingBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 16,
+  },
+  modalDesc: {
+    fontSize: 12.5,
+    color: '#CBD5E1',
+    lineHeight: 18,
+  },
+  modalListScroll: {
+    maxHeight: 310,
+  },
+  modalSelectRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    backgroundColor: '#0C101C',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    marginBottom: 7,
+  },
+  modalSelectTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  modalSelectSub: {
+    fontSize: 11,
+    color: '#94A3B8',
+    marginTop: 2,
+  },
+});

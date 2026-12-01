@@ -31,11 +31,14 @@ import {
   flattenDomsHistory,
 } from '@/components/expert/health-shared';
 import { InjuriesHealthPane } from '@/components/expert/injury-picker';
+import { RecommendationTabPane } from '@/components/expert/recommendation-pane';
 import {
   DangerConfirmModal,
   WorkoutValidationModal,
 } from '@/components/ui/alert-panels';
+import { useExercises } from '@/hooks/use-exercises';
 import { useExpertData } from '@/hooks/use-expert';
+import { useWorkouts } from '@/hooks/use-workouts';
 import type {
   DomsHistoryEntry,
   ExpertDataState,
@@ -125,8 +128,8 @@ const EXPERT_TABS: readonly ExpertTabConfig[] = [
   {
     key: 'split',
     index: 2,
-    label: 'Önerilen Split',
-    sectionTitle: 'Akıllı Split Önerisi',
+    label: 'Önerilen Program',
+    sectionTitle: 'Akıllı Program Önerisi',
     sectionSubtitle:
       'Salon ekipmanların, hedef kasların ve sağlık durumuna göre kişiselleştirilen haftalık split kurgusu burada oluşturulacak.',
     accentColor: C.emeraldLight,
@@ -142,6 +145,7 @@ const EXPERT_TABS: readonly ExpertTabConfig[] = [
 ] as const;
 
 const TAB_BAR_GAP = 8;
+const SUBTAB_BAR_GAP = 10;
 
 function parseExpertTab(raw?: string | string[]): ExpertTabKey {
   const value = Array.isArray(raw) ? raw[0] : raw;
@@ -422,7 +426,12 @@ export default function ExpertSystemScreen() {
     createInjuryMutation,
     updateInjuryMutation,
     deleteInjuryMutation,
+    generateRecommendationMutation,
+    reorderRecommendationMutation,
   } = useExpertData();
+
+  const { workouts } = useWorkouts();
+  const { exercises: exercisesCatalog } = useExercises();
 
   const parsedParamTab = params.tab !== undefined ? parseExpertTab(params.tab) : null;
   const [prevParamTab, setPrevParamTab] = useState<ExpertTabKey | null>(parsedParamTab);
@@ -516,6 +525,29 @@ export default function ExpertSystemScreen() {
     transform: [{ translateX: -tabProgress.value * pagerWidth }],
   }));
 
+  // Kas Ağrısı & Sakatlıklar alt sekmeleri için 120Hz kayar gösterge ve yatay pager
+  const [subtabsInnerWidth, setSubtabsInnerWidth] = useState<number>(() =>
+    Math.max(220, Math.round(windowWidth - 42))
+  );
+  const singleSubtabWidth = Math.max(80, (subtabsInnerWidth - SUBTAB_BAR_GAP) / 2);
+  const subtabIndex = healthSubTab === 'injuries' ? 1 : 0;
+  const subtabProgress = useSharedValue(subtabIndex);
+
+  useEffect(() => {
+    subtabProgress.value = withTiming(subtabIndex, {
+      duration: 260,
+      easing: ReanimatedEasing.out(ReanimatedEasing.cubic),
+    });
+  }, [subtabIndex, subtabProgress]);
+
+  const subtabIndicatorAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: subtabProgress.value * (singleSubtabWidth + SUBTAB_BAR_GAP) }],
+  }));
+
+  const subPagerTrackAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: -subtabProgress.value * pagerWidth }],
+  }));
+
   const handleOpenPreferences = useCallback(() => {
     router.push('/(app)/workout-preferences' as any);
   }, [router]);
@@ -523,6 +555,14 @@ export default function ExpertSystemScreen() {
   const handleRefresh = useCallback(() => {
     void refetch();
   }, [refetch]);
+
+  const handleOpenCustomProgram = useCallback(() => {
+    router.push('/(app)/program/custom' as any);
+  }, [router]);
+
+  const handleOpenWorkoutTab = useCallback(() => {
+    router.push('/(app)/(tabs)/workout' as any);
+  }, [router]);
 
   const handleConfirmDeleteDoms = useCallback(async () => {
     if (!domsToDelete) return;
@@ -682,146 +722,259 @@ export default function ExpertSystemScreen() {
                 pagerTrackAnimStyle,
               ]}
             >
-              {EXPERT_TABS.map((tab) => (
-                <ScrollView
-                  key={tab.key}
-                  style={{
-                    width: pagerWidth,
-                    flexGrow: 0,
-                    flexShrink: 0,
-                    height: '100%',
-                    overflow: 'hidden',
-                  }}
-                  contentContainerStyle={styles.pageContent}
-                  showsVerticalScrollIndicator={false}
-                  keyboardShouldPersistTaps="handled"
-                  refreshControl={
-                    <RefreshControl
-                      refreshing={isRefetching}
-                      onRefresh={handleRefresh}
-                      tintColor={C.purpleLight}
-                      colors={[C.purple]}
-                    />
-                  }
-                >
-                  {tab.key === 'health' ? (
-                    <View style={styles.healthTabWrap}>
-                      {/* Web paritesinde Kas Ağrısı & Sakatlıklar Alt Sekmeleri */}
+              {EXPERT_TABS.map((tab) =>
+                tab.key === 'health' ? (
+                  <View
+                    key={tab.key}
+                    style={{
+                      width: pagerWidth,
+                      flexGrow: 0,
+                      flexShrink: 0,
+                      height: '100%',
+                      minHeight: 0,
+                      overflow: 'hidden',
+                    }}
+                  >
+                    {/* Web paritesinde 120Hz Kayar Kas Ağrısı & Sakatlıklar Alt Sekmeleri */}
+                    <View style={styles.subtabsStickyWrap}>
                       <View style={styles.subtabsBar}>
-                        <TouchableOpacity
-                          style={[
-                            styles.subtabButton,
-                            healthSubTab === 'doms' && styles.subtabButtonActive,
-                          ]}
-                          onPress={() => setHealthSubTab('doms')}
-                          activeOpacity={0.78}
+                        <View
+                          style={styles.subtabsInner}
+                          onLayout={(e) => {
+                            const w = Math.round(e.nativeEvent.layout.width);
+                            if (w > 0 && w !== subtabsInnerWidth) {
+                              setSubtabsInnerWidth(w);
+                            }
+                          }}
                         >
-                          <View
+                          <Reanimated.View
+                            pointerEvents="none"
                             style={[
-                              styles.subtabDot,
-                              healthSubTab === 'doms' && styles.subtabDotActive,
+                              styles.subtabIndicator,
+                              { width: singleSubtabWidth },
+                              subtabIndicatorAnimStyle,
                             ]}
                           />
-                          <Text
-                            style={[
-                              styles.subtabText,
-                              healthSubTab === 'doms' && styles.subtabTextActive,
-                            ]}
-                          >
-                            Kas Ağrısı
-                          </Text>
-                          {activeDomsCount > 0 ? (
-                            <View style={styles.subtabCountPill}>
-                              <Text style={styles.subtabCountText}>{activeDomsCount}</Text>
-                            </View>
-                          ) : null}
-                        </TouchableOpacity>
 
-                        <TouchableOpacity
-                          style={[
-                            styles.subtabButton,
-                            healthSubTab === 'injuries' && styles.subtabButtonActive,
-                          ]}
-                          onPress={() => setHealthSubTab('injuries')}
-                          activeOpacity={0.78}
-                        >
-                          <View
-                            style={[
-                              styles.subtabDot,
-                              healthSubTab === 'injuries' && styles.subtabDotActive,
+                          <Pressable
+                            style={({ pressed }) => [
+                              styles.subtabButton,
+                              pressed && { opacity: 0.8, transform: [{ scale: 0.98 }] },
                             ]}
-                          />
-                          <Text
-                            style={[
-                              styles.subtabText,
-                              healthSubTab === 'injuries' && styles.subtabTextActive,
-                            ]}
+                            onPress={() => setHealthSubTab('doms')}
                           >
-                            Sakatlıklar
-                          </Text>
-                          {activeInjuryCount > 0 ? (
-                            <View style={styles.subtabCountPillRed}>
-                              <Text style={styles.subtabCountTextRed}>{activeInjuryCount}</Text>
-                            </View>
-                          ) : null}
-                        </TouchableOpacity>
+                            <View
+                              style={[
+                                styles.subtabDot,
+                                healthSubTab === 'doms' && styles.subtabDotActive,
+                              ]}
+                            />
+                            <Text
+                              style={[
+                                styles.subtabText,
+                                healthSubTab === 'doms' && styles.subtabTextActive,
+                              ]}
+                            >
+                              Kas Ağrısı
+                            </Text>
+                            {activeDomsCount > 0 ? (
+                              <View style={styles.subtabCountPill}>
+                                <Text style={styles.subtabCountText}>{activeDomsCount}</Text>
+                              </View>
+                            ) : null}
+                          </Pressable>
+
+                          <Pressable
+                            style={({ pressed }) => [
+                              styles.subtabButton,
+                              pressed && { opacity: 0.8, transform: [{ scale: 0.98 }] },
+                            ]}
+                            onPress={() => setHealthSubTab('injuries')}
+                          >
+                            <View
+                              style={[
+                                styles.subtabDot,
+                                healthSubTab === 'injuries' && styles.subtabDotActive,
+                              ]}
+                            />
+                            <Text
+                              style={[
+                                styles.subtabText,
+                                healthSubTab === 'injuries' && styles.subtabTextActive,
+                              ]}
+                            >
+                              Sakatlıklar
+                            </Text>
+                            {activeInjuryCount > 0 ? (
+                              <View style={styles.subtabCountPillRed}>
+                                <Text style={styles.subtabCountTextRed}>{activeInjuryCount}</Text>
+                              </View>
+                            ) : null}
+                          </Pressable>
+                        </View>
                       </View>
-
-                      {healthSubTab === 'doms' ? (
-                        <DomsHealthPane
-                          muscles={expertData?.catalog?.detailed_muscles ?? []}
-                          domsDaily={expertData?.doms_daily}
-                          isSavingBatch={saveDomsBatchMutation.isPending}
-                          isUpdatingEntry={updateDomsEntryMutation.isPending}
-                          onSaveBatch={async (items) => {
-                            await saveDomsBatchMutation.mutateAsync(items);
-                          }}
-                          onUpdateEntry={async (reportDate, muscleGroup, severity) => {
-                            await updateDomsEntryMutation.mutateAsync({
-                              reportDate,
-                              muscleGroup,
-                              data: { severity, notes: '' },
-                            });
-                          }}
-                          onRequestDelete={(entry, muscleLabel) =>
-                            setDomsToDelete({ entry, muscleLabel })
-                          }
-                          onValidationError={(title, message) =>
-                            setValidationNotice({ title, message })
-                          }
-                          onToast={showToast}
-                        />
-                      ) : (
-                        <InjuriesHealthPane
-                          injuries={expertData?.injuries}
-                          injuryAreas={expertData?.catalog?.injury_areas}
-                          injuryTypes={expertData?.catalog?.injury_types}
-                          isSubmitting={
-                            createInjuryMutation.isPending || updateInjuryMutation.isPending
-                          }
-                          onCreateInjury={async (payload) => {
-                            await createInjuryMutation.mutateAsync(payload);
-                          }}
-                          onUpdateInjury={async (injuryId, payload) => {
-                            await updateInjuryMutation.mutateAsync({ injuryId, data: payload });
-                          }}
-                          onRequestDelete={(entry, typeLabel) =>
-                            setInjuryToDelete({ entry, typeLabel })
-                          }
-                          onToast={showToast}
-                        />
-                      )}
                     </View>
-                  ) : (
+
+                    {/* 120Hz Yatay Alt Sekme Pager'ı */}
+                    <View style={styles.subPagerViewport}>
+                      <Reanimated.View
+                        style={[
+                          styles.subPagerTrack,
+                          { width: pagerWidth * 2 },
+                          subPagerTrackAnimStyle,
+                        ]}
+                      >
+                        <ScrollView
+                          style={{
+                            width: pagerWidth,
+                            flexGrow: 0,
+                            flexShrink: 0,
+                            height: '100%',
+                          }}
+                          contentContainerStyle={styles.subPageContent}
+                          showsVerticalScrollIndicator={false}
+                          keyboardShouldPersistTaps="handled"
+                          nestedScrollEnabled
+                          refreshControl={
+                            <RefreshControl
+                              refreshing={isRefetching}
+                              onRefresh={handleRefresh}
+                              tintColor={C.purpleLight}
+                              colors={[C.purple]}
+                            />
+                          }
+                        >
+                          <DomsHealthPane
+                            muscles={expertData?.catalog?.detailed_muscles ?? []}
+                            domsDaily={expertData?.doms_daily}
+                            isSavingBatch={saveDomsBatchMutation.isPending}
+                            isUpdatingEntry={updateDomsEntryMutation.isPending}
+                            onSaveBatch={async (items) => {
+                              await saveDomsBatchMutation.mutateAsync(items);
+                            }}
+                            onUpdateEntry={async (reportDate, muscleGroup, severity) => {
+                              await updateDomsEntryMutation.mutateAsync({
+                                reportDate,
+                                muscleGroup,
+                                data: { severity, notes: '' },
+                              });
+                            }}
+                            onRequestDelete={(entry, muscleLabel) =>
+                              setDomsToDelete({ entry, muscleLabel })
+                            }
+                            onValidationError={(title, message) =>
+                              setValidationNotice({ title, message })
+                            }
+                            onToast={showToast}
+                          />
+                        </ScrollView>
+
+                        <ScrollView
+                          style={{
+                            width: pagerWidth,
+                            flexGrow: 0,
+                            flexShrink: 0,
+                            height: '100%',
+                          }}
+                          contentContainerStyle={styles.subPageContent}
+                          showsVerticalScrollIndicator={false}
+                          keyboardShouldPersistTaps="handled"
+                          nestedScrollEnabled
+                          refreshControl={
+                            <RefreshControl
+                              refreshing={isRefetching}
+                              onRefresh={handleRefresh}
+                              tintColor={C.purpleLight}
+                              colors={[C.purple]}
+                            />
+                          }
+                        >
+                          <InjuriesHealthPane
+                            injuries={expertData?.injuries}
+                            injuryAreas={expertData?.catalog?.injury_areas}
+                            injuryTypes={expertData?.catalog?.injury_types}
+                            isSubmitting={
+                              createInjuryMutation.isPending || updateInjuryMutation.isPending
+                            }
+                            onCreateInjury={async (payload) => {
+                              await createInjuryMutation.mutateAsync(payload);
+                            }}
+                            onUpdateInjury={async (injuryId, payload) => {
+                              await updateInjuryMutation.mutateAsync({ injuryId, data: payload });
+                            }}
+                            onRequestDelete={(entry, typeLabel) =>
+                              setInjuryToDelete({ entry, typeLabel })
+                            }
+                            onToast={showToast}
+                          />
+                        </ScrollView>
+                      </Reanimated.View>
+                    </View>
+                  </View>
+                ) : tab.key === 'split' ? (
+                  <View
+                    key={tab.key}
+                    style={{
+                      width: pagerWidth,
+                      flexGrow: 0,
+                      flexShrink: 0,
+                      height: '100%',
+                      minHeight: 0,
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <RecommendationTabPane
+                      pagerWidth={pagerWidth}
+                      expertData={expertData}
+                      workouts={workouts}
+                      exercisesCatalog={exercisesCatalog}
+                      isRefetching={isRefetching}
+                      onRefresh={handleRefresh}
+                      onOpenCustomProgram={handleOpenCustomProgram}
+                      onOpenWorkoutTab={handleOpenWorkoutTab}
+                      onGenerate={async (durationWeeks) => {
+                        await generateRecommendationMutation.mutateAsync({
+                          duration_weeks: durationWeeks,
+                        });
+                      }}
+                      onReorder={async (weeks) => {
+                        await reorderRecommendationMutation.mutateAsync({ weeks });
+                      }}
+                      isGenerating={generateRecommendationMutation.isPending}
+                      onToast={showToast}
+                    />
+                  </View>
+                ) : (
+                  <ScrollView
+                    key={tab.key}
+                    style={{
+                      width: pagerWidth,
+                      flexGrow: 0,
+                      flexShrink: 0,
+                      height: '100%',
+                      overflow: 'hidden',
+                    }}
+                    contentContainerStyle={styles.pageContent}
+                    showsVerticalScrollIndicator={false}
+                    keyboardShouldPersistTaps="handled"
+                    refreshControl={
+                      <RefreshControl
+                        refreshing={isRefetching}
+                        onRefresh={handleRefresh}
+                        tintColor={C.purpleLight}
+                        colors={[C.purple]}
+                      />
+                    }
+                  >
                     <ExpertTabScaffold
                       config={tab}
                       expertData={expertData}
                       onOpenPreferences={handleOpenPreferences}
                       onSelectTab={setActiveTab}
                     />
-                  )}
-                </ScrollView>
-              ))}
+                  </ScrollView>
+                )
+              )}
             </Reanimated.View>
           </View>
         </KeyboardAvoidingView>
@@ -1212,17 +1365,32 @@ const styles = StyleSheet.create({
   flexOne: {
     flex: 1,
   },
-  healthTabWrap: {
-    gap: 14,
+  subtabsStickyWrap: {
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 10,
   },
   subtabsBar: {
-    flexDirection: 'row',
-    gap: 10,
     padding: 4,
     borderRadius: 14,
     backgroundColor: '#0E1322',
     borderWidth: 1,
     borderColor: 'rgba(108, 99, 255, 0.18)',
+  },
+  subtabsInner: {
+    position: 'relative',
+    flexDirection: 'row',
+    gap: SUBTAB_BAR_GAP,
+  },
+  subtabIndicator: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: 10,
+    borderWidth: 1,
+    backgroundColor: 'rgba(139, 92, 246, 0.16)',
+    borderColor: 'rgba(192, 132, 252, 0.42)',
   },
   subtabButton: {
     flex: 1,
@@ -1233,12 +1401,24 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 10,
     borderRadius: 10,
-    borderWidth: 1,
-    borderColor: 'transparent',
   },
-  subtabButtonActive: {
-    backgroundColor: 'rgba(139, 92, 246, 0.16)',
-    borderColor: 'rgba(192, 132, 252, 0.42)',
+  subPagerViewport: {
+    flex: 1,
+    minHeight: 0,
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  subPagerTrack: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    flexDirection: 'row',
+  },
+  subPageContent: {
+    paddingHorizontal: 16,
+    paddingTop: 4,
+    paddingBottom: 32,
   },
   subtabDot: {
     width: 6,

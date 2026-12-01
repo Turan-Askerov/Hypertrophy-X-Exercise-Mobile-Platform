@@ -313,7 +313,7 @@ export function InjuriesHealthPane({
               onPress={handleStartAdd}
               activeOpacity={0.8}
             >
-              <PlusIcon color="#E9D5FF" size={13} />
+              <PlusIcon color="#6EE7B7" size={13} />
               <Text style={styles.addHeaderBtnText} numberOfLines={1}>
                 Sakatlık Ekle
               </Text>
@@ -996,23 +996,20 @@ const styles = StyleSheet.create({
   addHeaderBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 5,
-    paddingHorizontal: 11,
+    paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 10,
-    backgroundColor: 'rgba(139, 92, 246, 0.16)',
-    borderWidth: 1.4,
-    borderColor: 'rgba(192, 132, 252, 0.72)',
+    backgroundColor: 'rgba(16, 185, 129, 0.16)',
+    borderWidth: 1.5,
+    borderColor: '#10B981',
     flexShrink: 0,
-    shadowColor: '#A855F7',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
   },
   addHeaderBtnText: {
     fontSize: 12,
     fontWeight: '800',
-    color: '#E9D5FF',
+    color: '#6EE7B7',
   },
 
   // ─── Boş Durum ───

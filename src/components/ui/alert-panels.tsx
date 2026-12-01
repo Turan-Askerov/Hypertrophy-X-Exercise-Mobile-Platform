@@ -154,6 +154,7 @@ export type SuccessSummaryModalProps = {
   onClose: () => void;
   buttonText?: string;
   buttonAccessibilityLabel?: string;
+  buttonAlign?: 'full' | 'left' | 'right';
   children: React.ReactNode;
 };
 
@@ -168,6 +169,7 @@ export function SuccessSummaryModal({
   onClose,
   buttonText = 'Tamam',
   buttonAccessibilityLabel = 'Tamam',
+  buttonAlign = 'full',
   children,
 }: SuccessSummaryModalProps) {
   return (
@@ -201,7 +203,13 @@ export function SuccessSummaryModal({
 
           {/* Neon Zümrüt Tamam Butonu */}
           <TouchableOpacity
-            style={successShellStyles.neonBtn}
+            style={
+              buttonAlign === 'right'
+                ? successShellStyles.neonBtnRight
+                : buttonAlign === 'left'
+                ? successShellStyles.neonBtnLeft
+                : successShellStyles.neonBtn
+            }
             onPress={onClose}
             activeOpacity={0.78}
             accessibilityRole="button"
@@ -322,6 +330,30 @@ const successShellStyles = StyleSheet.create({
     width: '100%',
     height: 46,
     borderRadius: 13,
+    borderWidth: 1.8,
+    borderColor: '#10B981',
+    backgroundColor: 'rgba(16, 185, 129, 0.18)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 6,
+  },
+  neonBtnLeft: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 28,
+    height: 42,
+    borderRadius: 12,
+    borderWidth: 1.8,
+    borderColor: '#10B981',
+    backgroundColor: 'rgba(16, 185, 129, 0.18)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 6,
+  },
+  neonBtnRight: {
+    alignSelf: 'flex-end',
+    paddingHorizontal: 28,
+    height: 42,
+    borderRadius: 12,
     borderWidth: 1.8,
     borderColor: '#10B981',
     backgroundColor: 'rgba(16, 185, 129, 0.18)',
@@ -1996,6 +2028,155 @@ export function WorkoutValidationModal({
     />
   );
 }
+
+export type CustomProgramScheduleRow = {
+  day: string;
+  session: string;
+  isRest: boolean;
+};
+
+export type CustomProgramSaveSuccessModalProps = {
+  visible: boolean;
+  weekCount: number;
+  trainingDaysCount: number;
+  restDaysCount: number;
+  scheduleRows: CustomProgramScheduleRow[];
+  onClose: () => void;
+};
+
+/**
+ * Özel program kaydedildikten sonra ekranın ortasında açılan
+ * neon zümrüt temalı başarı ve kısa program özeti panosu.
+ */
+export function CustomProgramSaveSuccessModal({
+  visible,
+  weekCount,
+  trainingDaysCount,
+  restDaysCount,
+  scheduleRows,
+  onClose,
+}: CustomProgramSaveSuccessModalProps) {
+  return (
+    <SuccessSummaryModal
+      visible={visible}
+      eyebrowText="ÖZEL PROGRAM KAYDEDİLDİ"
+      title="Başarılı! 🎉"
+      message="Özel programınız başarıyla kaydedildi."
+      buttonText="Tamam"
+      buttonAlign="right"
+      buttonAccessibilityLabel="Tamam, önceki ekrana dön"
+      onClose={onClose}
+    >
+      {/* 3 Kutulu Program Özeti */}
+      <View style={successSummaryStyles.statsRow}>
+        <View style={successSummaryStyles.statBox}>
+          <Text style={successSummaryStyles.statLabel} numberOfLines={1}>
+            DÖNGÜ
+          </Text>
+          <Text style={successSummaryStyles.statVal} numberOfLines={1}>
+            {weekCount} Hafta
+          </Text>
+        </View>
+
+        <View style={successSummaryStyles.statBox}>
+          <Text style={successSummaryStyles.statLabel} numberOfLines={1}>
+            ANTRENMAN
+          </Text>
+          <Text style={successSummaryStyles.statValHighlight} numberOfLines={1}>
+            {trainingDaysCount}/7 Gün
+          </Text>
+        </View>
+
+        <View style={successSummaryStyles.statBox}>
+          <Text style={successSummaryStyles.statLabel} numberOfLines={1}>
+            DİNLENME
+          </Text>
+          <Text style={successSummaryStyles.statVal} numberOfLines={1}>
+            {restDaysCount} Gün
+          </Text>
+        </View>
+      </View>
+
+      {scheduleRows.length > 0 ? (
+        <View style={customProgramSaveStyles.previewBox}>
+          <Text style={customProgramSaveStyles.previewLabel}>PROGRAM ÖZETİ</Text>
+          <View style={customProgramSaveStyles.rowsCol}>
+            {scheduleRows.map((row, idx) => (
+              <View
+                key={`${row.day}-${idx}`}
+                style={[
+                  customProgramSaveStyles.scheduleRow,
+                  idx < scheduleRows.length - 1 && customProgramSaveStyles.scheduleRowBorder,
+                ]}
+              >
+                <Text style={customProgramSaveStyles.dayText}>{row.day}</Text>
+                <Text
+                  style={[
+                    customProgramSaveStyles.sessionText,
+                    row.isRest && customProgramSaveStyles.sessionTextRest,
+                  ]}
+                  numberOfLines={1}
+                >
+                  {row.session}
+                </Text>
+              </View>
+            ))}
+          </View>
+        </View>
+      ) : null}
+    </SuccessSummaryModal>
+  );
+}
+
+const customProgramSaveStyles = StyleSheet.create({
+  previewBox: {
+    width: '100%',
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(16, 185, 129, 0.22)',
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    marginBottom: 10,
+    gap: 6,
+  },
+  previewLabel: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: '#34D399',
+    letterSpacing: 0.6,
+  },
+  rowsCol: {
+    width: '100%',
+  },
+  scheduleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 5,
+    gap: 10,
+  },
+  scheduleRowBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.06)',
+  },
+  dayText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#CBD5E1',
+  },
+  sessionText: {
+    flex: 1,
+    textAlign: 'right',
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#34D399',
+  },
+  sessionTextRest: {
+    color: '#64748B',
+    fontWeight: '600',
+  },
+});
 
 export type FutureDateModalProps = {
   visible: boolean;
