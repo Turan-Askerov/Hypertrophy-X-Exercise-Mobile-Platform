@@ -61,15 +61,23 @@ function daysAgoIso(days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+export interface BuildTrainingContextOptions {
+  days?: number;
+  includeHealth?: boolean;
+}
+
 /**
  * Kullanıcının antrenman geçmişi, tercihleri ve sağlık kayıtlarını
  * AI modelinin kolayca yorumlayacağı kompakt bir JSON bağlamına dönüştürür.
  */
 export function buildUserTrainingContext(
   expertData: ExpertDataState | undefined,
-  workouts: Workout[]
+  workouts: Workout[],
+  options: BuildTrainingContextOptions = {}
 ): AIUserTrainingContext {
-  const cutoff28 = daysAgoIso(28);
+  const days = options.days ?? 28;
+  const includeHealth = options.includeHealth ?? true;
+  const cutoff28 = daysAgoIso(days);
   const cutoff7 = daysAgoIso(7);
 
   const recentWorkouts = workouts.filter((w) => (w.date || '') >= cutoff28);
@@ -156,7 +164,7 @@ export function buildUserTrainingContext(
       muscle_group,
       sets_last_7_days: muscle7.get(muscle_group) || 0,
       sets_last_28_days: sets28,
-      avg_weekly_sets: Math.round((sets28 / 4) * 10) / 10,
+      avg_weekly_sets: Math.round((sets28 / Math.max(1, days / 7)) * 10) / 10,
     }))
     .sort((a, b) => b.sets_last_28_days - a.sets_last_28_days);
 
@@ -191,28 +199,32 @@ export function buildUserTrainingContext(
     preferredEq.length > 0 ? preferredEq : defaultGym?.equipment || [];
   const availableEquipment = rawEquipmentIds.map((id) => equipmentLabelMap.get(id) || id);
 
-  const activeInjuries = (expertData?.injuries || [])
-    .filter((inj) => inj.is_active !== false)
-    .map((inj) => ({
-      area: inj.area,
-      injury_type: String(inj.injury_type),
-      severity: inj.severity,
-      notes: inj.notes || undefined,
-    }));
+  const activeInjuries = includeHealth
+    ? (expertData?.injuries || [])
+        .filter((inj) => inj.is_active !== false)
+        .map((inj) => ({
+          area: inj.area,
+          injury_type: String(inj.injury_type),
+          severity: inj.severity,
+          notes: inj.notes || undefined,
+        }))
+    : [];
 
   const recentDoms: { date: string; muscle_group: string; severity: number }[] = [];
-  const domsDaily = expertData?.doms_daily || {};
-  for (const dateKey of Object.keys(domsDaily).sort().reverse()) {
-    const entries = domsDaily[dateKey] || [];
-    for (const d of entries) {
-      recentDoms.push({
-        date: dateKey,
-        muscle_group: d.muscle_group,
-        severity: d.severity,
-      });
+  if (includeHealth) {
+    const domsDaily = expertData?.doms_daily || {};
+    for (const dateKey of Object.keys(domsDaily).sort().reverse()) {
+      const entries = domsDaily[dateKey] || [];
+      for (const d of entries) {
+        recentDoms.push({
+          date: dateKey,
+          muscle_group: d.muscle_group,
+          severity: d.severity,
+        });
+        if (recentDoms.length >= 12) break;
+      }
       if (recentDoms.length >= 12) break;
     }
-    if (recentDoms.length >= 12) break;
   }
 
   return {

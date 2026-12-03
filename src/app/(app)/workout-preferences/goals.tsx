@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Dimensions,
@@ -13,6 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import Svg, { Circle, Path } from 'react-native-svg';
 
+import { TopNeonToast } from '@/components/ui/top-neon-toast';
 import { useExpertData } from '@/hooks/use-expert';
 import type { DetailedMuscleCatalogItem } from '@/types/expert';
 
@@ -345,6 +346,27 @@ export default function GoalsScreen() {
   }, [selectedMuscles]);
 
   const [activeCardIndex, setActiveCardIndex] = useState(0);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showToast = useCallback((message: string) => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    setToastMessage(message);
+    toastTimerRef.current = setTimeout(() => {
+      setToastMessage(null);
+      toastTimerRef.current = null;
+    }, 2800);
+  }, []);
 
   const openEditBottomSheet = () => {
     router.push('/(app)/workout-preferences/goals-edit' as never);
@@ -358,10 +380,7 @@ export default function GoalsScreen() {
         priority_muscles: templateMuscles,
         priority_note: priorityNote,
       });
-      Alert.alert(
-        'Şablon Uygulandı',
-        'Öncelikli hedef kaslar şablon doğrultusunda kaydedildi.'
-      );
+      showToast('Öncelikli hedef kaslarınız kaydedildi');
     } catch (err: any) {
       Alert.alert('Hata', err?.message || 'Şablon uygulanamadı.');
     }
@@ -801,6 +820,12 @@ export default function GoalsScreen() {
           </View>
         </View>
       </ScrollView>
+
+      <TopNeonToast
+        visible={toastMessage !== null}
+        message={toastMessage ?? ''}
+        onDismiss={() => setToastMessage(null)}
+      />
     </SafeAreaView>
   );
 }

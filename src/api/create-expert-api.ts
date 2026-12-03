@@ -1,4 +1,11 @@
 import type {
+  AIChatAppendMessagesRequest,
+  AIChatAppendMessagesResponse,
+  AIChatDeleteResponse,
+  AIChatDetailResponse,
+  AIChatListResponse,
+  AIChatUpdateSessionRequest,
+  AIChatUpdateSessionResponse,
   ExerciseAlternativesResponse,
   ExpertDataState,
   GenerateRecommendationRequest,
@@ -178,6 +185,61 @@ export function createExpertApi(client: ApiCaller) {
     );
   }
 
+  function listAIChatSessions(): Promise<AIChatListResponse> {
+    return client.call<AIChatListResponse>('/api/expert-data/ai-chats', {
+      method: 'GET',
+      auth: true,
+    });
+  }
+
+  function getAIChatSession(sessionId: string): Promise<AIChatDetailResponse> {
+    return client.call<AIChatDetailResponse>(
+      `/api/expert-data/ai-chats/${encodeURIComponent(sessionId)}`,
+      {
+        method: 'GET',
+        auth: true,
+      }
+    );
+  }
+
+  function appendAIChatMessages(
+    sessionId: string,
+    data: AIChatAppendMessagesRequest
+  ): Promise<AIChatAppendMessagesResponse> {
+    return client.call<AIChatAppendMessagesResponse>(
+      `/api/expert-data/ai-chats/${encodeURIComponent(sessionId)}/messages`,
+      {
+        method: 'POST',
+        body: data,
+        auth: true,
+      }
+    );
+  }
+
+  function deleteAIChatSession(sessionId: string): Promise<AIChatDeleteResponse> {
+    return client.call<AIChatDeleteResponse>(
+      `/api/expert-data/ai-chats/${encodeURIComponent(sessionId)}`,
+      {
+        method: 'DELETE',
+        auth: true,
+      }
+    );
+  }
+
+  function updateAIChatSession(
+    sessionId: string,
+    data: AIChatUpdateSessionRequest
+  ): Promise<AIChatUpdateSessionResponse> {
+    return client.call<AIChatUpdateSessionResponse>(
+      `/api/expert-data/ai-chats/${encodeURIComponent(sessionId)}`,
+      {
+        method: 'PATCH',
+        body: data,
+        auth: true,
+      }
+    );
+  }
+
   return {
     getExpertData,
     createGym,
@@ -196,6 +258,11 @@ export function createExpertApi(client: ApiCaller) {
     reorderRecommendation,
     getExerciseAlternatives,
     replaceRecommendationExercise,
+    listAIChatSessions,
+    getAIChatSession,
+    appendAIChatMessages,
+    deleteAIChatSession,
+    updateAIChatSession,
   };
 }
 

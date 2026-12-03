@@ -196,6 +196,71 @@ export interface SaveMovementPreferencesRequest {
   avoid_exercise_ids: string[];
 }
 
+export interface AIChatSessionSummary {
+  id: string;
+  title: string;
+  provider: string;
+  model: string;
+  is_pinned?: boolean;
+  message_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AIChatMessageRecord {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  structured_payload?: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface AIChatSessionDetail extends AIChatSessionSummary {
+  messages: AIChatMessageRecord[];
+}
+
+export interface AIChatListResponse {
+  success: boolean;
+  sessions: AIChatSessionSummary[];
+}
+
+export interface AIChatDetailResponse {
+  success: boolean;
+  session: AIChatSessionDetail;
+}
+
+export interface AIChatAppendMessagesRequest {
+  title?: string;
+  provider?: string;
+  model?: string;
+  messages: {
+    role: 'user' | 'assistant';
+    content: string;
+    structured_payload?: Record<string, unknown> | null;
+  }[];
+}
+
+export interface AIChatAppendMessagesResponse {
+  success: boolean;
+  session: AIChatSessionSummary;
+  inserted_messages: AIChatMessageRecord[];
+}
+
+export interface AIChatDeleteResponse {
+  success: boolean;
+  deleted_id: string;
+}
+
+export interface AIChatUpdateSessionRequest {
+  title?: string;
+  is_pinned?: boolean;
+}
+
+export interface AIChatUpdateSessionResponse {
+  success: boolean;
+  session: AIChatSessionSummary;
+}
+
 export interface SaveGoalsRequest {
   primary_goal: string;
   priority_muscles: string[];

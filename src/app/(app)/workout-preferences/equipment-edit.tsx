@@ -1,7 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   ScrollView,
   StyleSheet,
   Text,
@@ -13,6 +12,7 @@ import { useRouter } from 'expo-router';
 import Svg, { Path } from 'react-native-svg';
 
 import { ModernSwitch } from '@/components/ui/modern-switch';
+import { TopNeonToast } from '@/components/ui/top-neon-toast';
 import { useExpertData } from '@/hooks/use-expert';
 import type { GymEquipmentCatalogItem } from '@/types/expert';
 
@@ -198,6 +198,16 @@ function EquipmentEditContent({
 export default function EquipmentEditScreen() {
   const router = useRouter();
   const { expertData, isLoading, saveEquipmentMutation } = useExpertData();
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const backTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (backTimerRef.current) {
+        clearTimeout(backTimerRef.current);
+      }
+    };
+  }, []);
 
   const catalogEquipment = useMemo(
     () => expertData?.catalog?.gym_equipment || [],
@@ -233,8 +243,13 @@ export default function EquipmentEditScreen() {
     await saveEquipmentMutation.mutateAsync({
       preferred_equipment: equipmentIds,
     });
-    Alert.alert('Başarılı', 'Özel ekipman tercihleriniz kaydedildi.');
-    router.back();
+    setToastMessage('Özel ekipman tercihleriniz kaydedildi');
+    if (backTimerRef.current) {
+      clearTimeout(backTimerRef.current);
+    }
+    backTimerRef.current = setTimeout(() => {
+      router.back();
+    }, 1100);
   };
 
   return (
@@ -265,11 +280,17 @@ export default function EquipmentEditScreen() {
           initialEquipment={initialEquipment}
           catalogEquipment={catalogEquipment}
           groupedEquipment={groupedEquipment}
-          isSaving={saveEquipmentMutation.isPending}
+          isSaving={saveEquipmentMutation.isPending || toastMessage !== null}
           onCancel={() => router.back()}
           onSave={handleSave}
         />
       )}
+
+      <TopNeonToast
+        visible={Boolean(toastMessage)}
+        message={toastMessage ?? ''}
+        onDismiss={() => setToastMessage(null)}
+      />
     </SafeAreaView>
   );
 }

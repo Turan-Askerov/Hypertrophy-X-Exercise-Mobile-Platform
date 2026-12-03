@@ -45,6 +45,19 @@ export function ProgramIcon({ color, size = 22 }: IconProps) {
   );
 }
 
+export function ExpertSystemIcon({ color, size = 22 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
+      <Path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="2"
+        d="M3 12h4l3-7 4 14 3-7h4"
+      />
+    </Svg>
+  );
+}
+
 export function HistoryIcon({ color, size = 22 }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>

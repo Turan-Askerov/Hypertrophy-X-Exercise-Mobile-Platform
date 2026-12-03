@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Alert,
+  Dimensions,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -18,11 +19,22 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import Reanimated, { SlideInLeft } from 'react-native-reanimated';
-import Svg, { Path, Rect } from 'react-native-svg';
+import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
+import { expertApi } from '@/api/expert';
 import { ExpertPreferencesGateCard } from '@/components/expert/preferences-gate';
+import { TopNeonToast } from '@/components/ui/top-neon-toast';
+import { useAIChatSessionDetail, useAIChatSessions } from '@/hooks/use-ai-chats';
 import { useExpertData } from '@/hooks/use-expert';
 import { useWorkouts } from '@/hooks/use-workouts';
+import {
+  computeSessionTitle,
+  DEFAULT_CHAT_TITLE,
+  mergeSidebarSessions,
+  resolveActiveSession,
+  type ChatMessageItem,
+  type SidebarChatItem,
+} from '@/lib/ai-chat-state';
 import {
   AI_PROVIDER_META,
   getEnvGeminiApiKey,
@@ -42,9 +54,13 @@ import {
   BUILTIN_AI_SKILLS,
   buildCoachSystemPrompt,
   getDefaultEnabledSkillIds,
+  type AICoachTone,
   type AISkillId,
 } from '@/lib/ai-skills';
 import { hasRequiredExpertPreferences } from '@/lib/expert-recommendation';
+
+const SCREEN_HEIGHT = Dimensions.get('screen').height;
+const INITIAL_WINDOW_HEIGHT = Dimensions.get('window').height;
 
 const C = {
   bg: '#080B14',
@@ -123,28 +139,14 @@ const WELCOME_FEATURES: readonly {
 const QUICK_FULL_ANALYSIS_PROMPT =
   'Son 4 haftalık antrenman geçmişimi hacim, progresyon ve toparlanma açısından kapsamlı analiz et.';
 
-interface ChatMessage {
-  id: string;
-  role: 'user' | 'assistant';
-  content: string;
-  isError?: boolean;
-}
+const COACH_TONE_LABELS: Record<AICoachTone, string> = {
+  scientific: 'Bilimsel',
+  concise: 'Kısa & Net',
+  strict: 'Sert',
+};
 
-interface ChatSession {
-  id: string;
-  title: string;
-  updatedLabel: string;
-  messages: ChatMessage[];
-}
-
-function createInitialSession(): ChatSession {
-  return {
-    id: `chat-${Date.now()}`,
-    title: 'Yeni Antrenman Analizi',
-    updatedLabel: 'Şimdi',
-    messages: [],
-  };
-}
+const COACH_TONE_ORDER: readonly AICoachTone[] = ['scientific', 'concise', 'strict'];
+const ANALYSIS_DAYS_ORDER: readonly number[] = [14, 28, 90];
 
 function BackIcon({ color = C.text, size = 20 }: { color?: string; size?: number }) {
   return (
@@ -300,34 +302,237 @@ function FeatureChipIcon({
   );
 }
 
-function CloseIcon({ color = C.muted, size = 16 }: { color?: string; size?: number }) {
+function MoreVerticalIcon({ color = C.muted, size = 16 }: { color?: string; size?: number }) {
   return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M18 6L6 18M6 6l12 12" />
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill={color}>
+      <Circle cx="12" cy="5" r="1.8" />
+      <Circle cx="12" cy="12" r="1.8" />
+      <Circle cx="12" cy="19" r="1.8" />
     </Svg>
   );
 }
+
+function ShareIcon({ color = C.text, size = 16 }: { color?: string; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
+      <Circle cx="18" cy="5" r="2.5" strokeWidth={1.9} />
+      <Circle cx="6" cy="12" r="2.5" strokeWidth={1.9} />
+      <Circle cx="18" cy="19" r="2.5" strokeWidth={1.9} />
+      <Path strokeLinecap="round" strokeWidth={1.9} d="M8.3 10.9l7.4-4.7M8.3 13.1l7.4 4.7" />
+    </Svg>
+  );
+}
+
+function PinIcon({ color = C.text, size = 15 }: { color?: string; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
+      <Path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={1.9}
+        d="M12 17v5M9 4h6l1 6 2 3H6l2-3 1-6z"
+      />
+    </Svg>
+  );
+}
+
+function PinOffIcon({ color = C.text, size = 15 }: { color?: string; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
+      <Path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={1.9}
+        d="M12 17v5M9 4h6l1 6 2 3H6l2-3 1-6zM3 3l18 18"
+      />
+    </Svg>
+  );
+}
+
+function TrashIcon({ color = C.dangerLight, size = 16 }: { color?: string; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
+      <Path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={1.9}
+        d="M3 6h18M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2M6 6l1 14a1 1 0 001 1h8a1 1 0 001-1l1-14"
+      />
+    </Svg>
+  );
+}
+
+function KeyIcon({ color = C.purpleLight, size = 16 }: { color?: string; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
+      <Circle cx="7.5" cy="15.5" r="4.5" strokeWidth={1.9} />
+      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.9} d="M10.9 12.1L20 3M17 6l3 3" />
+    </Svg>
+  );
+}
+
+function ClockIcon({ color = C.text, size = 16 }: { color?: string; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
+      <Circle cx="12" cy="12" r="9" strokeWidth={1.9} />
+      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.9} d="M12 7v5l3 2" />
+    </Svg>
+  );
+}
+
+function SlidersInlineIcon({ color = C.text, size = 16 }: { color?: string; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
+      <Path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={1.9}
+        d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"
+      />
+    </Svg>
+  );
+}
+
+function ShieldCheckIcon({ color = C.emeraldLight, size = 16 }: { color?: string; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
+      <Path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={1.9}
+        d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"
+      />
+      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4" />
+    </Svg>
+  );
+}
+
+const StreamingAssistantText = React.memo(function StreamingAssistantText({
+  text,
+  animate,
+  onTick,
+  onDone,
+}: {
+  text: string;
+  animate: boolean;
+  onTick?: () => void;
+  onDone?: () => void;
+}) {
+  const [visibleCount, setVisibleCount] = useState(() => (animate ? 0 : text.length));
+  const onTickRef = useRef(onTick);
+  const onDoneRef = useRef(onDone);
+
+  useEffect(() => {
+    onTickRef.current = onTick;
+    onDoneRef.current = onDone;
+  }, [onTick, onDone]);
+
+  useEffect(() => {
+    if (!animate) {
+      return;
+    }
+
+    const total = text.length;
+    if (total === 0) {
+      onDoneRef.current?.();
+      return;
+    }
+
+    // Uzun yanıtlarda da akıcı ve dengeli hızda (harf/kelime akışı) tamamlanması için uyarlanabilir adım
+    const charsPerTick = total > 650 ? 4 : total > 300 ? 3 : 2;
+    let current = 0;
+    let tickNum = 0;
+
+    const timer = setInterval(() => {
+      current = Math.min(total, current + charsPerTick);
+      tickNum += 1;
+      setVisibleCount(current);
+
+      if (tickNum % 6 === 0 || current === total) {
+        onTickRef.current?.();
+      }
+
+      if (current >= total) {
+        clearInterval(timer);
+        onDoneRef.current?.();
+      }
+    }, 18);
+
+    return () => {
+      clearInterval(timer);
+    };
+  }, [text, animate]);
+
+  const isTyping = animate && visibleCount < text.length;
+  const displayed = isTyping ? text.slice(0, visibleCount) : text;
+
+  return (
+    <Text style={styles.bubbleText}>
+      {displayed}
+      {isTyping ? <Text style={styles.streamCursor}>▍</Text> : null}
+    </Text>
+  );
+});
 
 export default function ExpertAnalysisScreen() {
   const router = useRouter();
   const { expertData, isLoading: expertLoading } = useExpertData();
   const { workouts } = useWorkouts();
+  const {
+    sessions: savedSessions,
+    appendMessagesMutation,
+    deleteSessionMutation,
+    updateSessionMutation,
+  } = useAIChatSessions();
 
   const chatScrollRef = useRef<ScrollViewInstance | null>(null);
 
-  // Sohbet oturumları
-  const [sessions, setSessions] = useState<ChatSession[]>(() => [createInitialSession()]);
-  const [activeSessionId, setActiveSessionId] = useState<string>(() => sessions[0].id);
+  // Sohbet oturumları (activeSessionId null = Hoş geldiniz boş durumu; yalnızca mesaj atılınca kayıt açılır)
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [pendingSession, setPendingSession] = useState<SidebarChatItem | null>(null);
+  const [localMessagesBySession, setLocalMessagesBySession] = useState<
+    Record<string, ChatMessageItem[]>
+  >({});
   const [inputText, setInputText] = useState('');
   const [isSending, setIsSending] = useState(false);
+  const [animatingMessageId, setAnimatingMessageId] = useState<string | null>(null);
 
-  // Modallar & Kenar Çubuğu Arama
+  // Modallar & Kenar Çubuğu Arama / 3 Nokta & Alt Ayar Menüsü
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerSearchOpen, setDrawerSearchOpen] = useState(false);
   const [drawerSearchQuery, setDrawerSearchQuery] = useState('');
+  const [drawerSettingsOpen, setDrawerSettingsOpen] = useState(false);
+  const [menuTarget, setMenuTarget] = useState<{ session: SidebarChatItem; anchorY: number } | null>(
+    null
+  );
+  const [renameTarget, setRenameTarget] = useState<SidebarChatItem | null>(null);
+  const [renameText, setRenameText] = useState('');
+  const [chatToDelete, setChatToDelete] = useState<SidebarChatItem | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [skillsModalOpen, setSkillsModalOpen] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // AI Yapılandırma & Skills
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showToast = useCallback((message: string) => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    setToastMessage(message);
+    toastTimerRef.current = setTimeout(() => {
+      setToastMessage(null);
+      toastTimerRef.current = null;
+    }, 2800);
+  }, []);
+
+  // AI Yapılandırma, Skills & Koç Tercihleri
   const [aiConfig, setAiConfig] = useState<AIConfigState>({
     keyMode: 'app_default',
     provider: 'gemini',
@@ -340,6 +545,9 @@ export default function ExpertAnalysisScreen() {
   const [enabledSkills, setEnabledSkills] = useState<AISkillId[]>(() =>
     getDefaultEnabledSkillIds()
   );
+  const [coachTone, setCoachTone] = useState<AICoachTone>('scientific');
+  const [analysisDays, setAnalysisDays] = useState<number>(28);
+  const [includeHealthContext, setIncludeHealthContext] = useState<boolean>(true);
 
   useEffect(() => {
     let mounted = true;
@@ -355,14 +563,46 @@ export default function ExpertAnalysisScreen() {
     };
   }, []);
 
-  const activeSession = useMemo(
-    () => sessions.find((s) => s.id === activeSessionId) ?? sessions[0],
-    [sessions, activeSessionId]
+  const isActiveSavedOnServer = useMemo(
+    () => Boolean(activeSessionId && savedSessions.some((s) => s.id === activeSessionId)),
+    [savedSessions, activeSessionId]
   );
 
+  const detailQuery = useAIChatSessionDetail(activeSessionId, isActiveSavedOnServer);
+
+  const sessions = useMemo<SidebarChatItem[]>(
+    () => mergeSidebarSessions(savedSessions, pendingSession),
+    [savedSessions, pendingSession]
+  );
+
+  const activeSession = useMemo<SidebarChatItem | null>(
+    () => resolveActiveSession(activeSessionId, sessions),
+    [activeSessionId, sessions]
+  );
+
+  const activeMessages = useMemo<ChatMessageItem[]>(() => {
+    if (!activeSessionId) return [];
+    const localOverride = localMessagesBySession[activeSessionId];
+    if (localOverride && localOverride.length > 0) {
+      return localOverride;
+    }
+    return (detailQuery.data?.session?.messages ?? []).map((m) => ({
+      id: m.id,
+      role: m.role,
+      content: m.content,
+    }));
+  }, [activeSessionId, localMessagesBySession, detailQuery.data?.session?.messages]);
+
+  const isLoadingActiveMessages =
+    isActiveSavedOnServer && detailQuery.isLoading && activeMessages.length === 0;
+
   const trainingContext = useMemo(
-    () => buildUserTrainingContext(expertData, workouts),
-    [expertData, workouts]
+    () =>
+      buildUserTrainingContext(expertData, workouts, {
+        days: analysisDays,
+        includeHealth: includeHealthContext,
+      }),
+    [analysisDays, expertData, includeHealthContext, workouts]
   );
   const contextJson = useMemo(
     () => formatTrainingContextJson(trainingContext),
@@ -386,10 +626,10 @@ export default function ExpertAnalysisScreen() {
   const userDisplayName = expertData?.user?.username || 'Hypertrophy-X';
   const userInitial = userDisplayName.charAt(0).toUpperCase();
 
-  const scrollToBottom = useCallback(() => {
+  const scrollToBottom = useCallback((animated = true) => {
     setTimeout(() => {
-      chatScrollRef.current?.scrollToEnd({ animated: true });
-    }, 60);
+      chatScrollRef.current?.scrollToEnd({ animated });
+    }, 40);
   }, []);
 
   const handleOpenSettings = useCallback(() => {
@@ -409,10 +649,11 @@ export default function ExpertAnalysisScreen() {
     try {
       await saveAIConfig(nextConfig);
       setSettingsOpen(false);
+      showToast('API ayarları kaydedildi');
     } catch {
       Alert.alert('Hata', 'API ayarları kaydedilemedi.');
     }
-  }, [draftApiKey, draftKeyMode, draftProvider]);
+  }, [draftApiKey, draftKeyMode, draftProvider, showToast]);
 
   const handleShareJson = useCallback(async () => {
     try {
@@ -432,25 +673,151 @@ export default function ExpertAnalysisScreen() {
     );
   }, []);
 
+  const handleCycleCoachTone = useCallback(() => {
+    setCoachTone((curr) => {
+      const idx = COACH_TONE_ORDER.indexOf(curr);
+      return COACH_TONE_ORDER[(idx + 1) % COACH_TONE_ORDER.length];
+    });
+  }, []);
+
+  const handleCycleAnalysisDays = useCallback(() => {
+    setAnalysisDays((curr) => {
+      const idx = ANALYSIS_DAYS_ORDER.indexOf(curr);
+      return ANALYSIS_DAYS_ORDER[(idx + 1) % ANALYSIS_DAYS_ORDER.length];
+    });
+  }, []);
+
   const handleCreateNewChat = useCallback(() => {
-    const fresh = createInitialSession();
-    setSessions((prev) => [fresh, ...prev]);
-    setActiveSessionId(fresh.id);
+    setAnimatingMessageId(null);
+    setPendingSession(null);
+    setActiveSessionId(null);
+    setMenuTarget(null);
     setDrawerOpen(false);
   }, []);
 
   const handleDeleteChat = useCallback(
     (id: string) => {
-      setSessions((prev) => {
-        if (prev.length <= 1) return prev;
-        const next = prev.filter((s) => s.id !== id);
-        if (activeSessionId === id && next.length > 0) {
-          setActiveSessionId(next[0].id);
-        }
-        return next;
+      if (savedSessions.some((s) => s.id === id)) {
+        deleteSessionMutation.mutate(id, {
+          onSuccess: () => {
+            showToast('Kayıt silindi');
+          },
+          onError: () => {
+            Alert.alert('Hata', 'Sohbet silinemedi. Lütfen tekrar dene.');
+          },
+        });
+      } else {
+        showToast('Kayıt silindi');
+      }
+      setPendingSession((curr) => (curr?.id === id ? null : curr));
+      setLocalMessagesBySession((prev) => {
+        if (!(id in prev)) return prev;
+        const copy = { ...prev };
+        delete copy[id];
+        return copy;
       });
+      if (activeSessionId === id) {
+        setAnimatingMessageId(null);
+        setActiveSessionId(null);
+      }
     },
-    [activeSessionId]
+    [activeSessionId, deleteSessionMutation, savedSessions, showToast]
+  );
+
+  const handleTogglePinChat = useCallback(
+    (session: SidebarChatItem) => {
+      const nextPinned = !session.isPinned;
+      setMenuTarget(null);
+      setPendingSession((curr) =>
+        curr && curr.id === session.id ? { ...curr, isPinned: nextPinned } : curr
+      );
+      if (savedSessions.some((s) => s.id === session.id)) {
+        updateSessionMutation.mutate(
+          {
+            sessionId: session.id,
+            data: { is_pinned: nextPinned },
+          },
+          {
+            onError: () => {
+              Alert.alert('Hata', 'Sabitleme durumu güncellenemedi.');
+            },
+          }
+        );
+      }
+    },
+    [savedSessions, updateSessionMutation]
+  );
+
+  const handleOpenRenameChat = useCallback((session: SidebarChatItem) => {
+    setMenuTarget(null);
+    setRenameTarget(session);
+    setRenameText(session.title);
+  }, []);
+
+  const handleSubmitRenameChat = useCallback(() => {
+    if (!renameTarget) return;
+    const trimmed = renameText.trim();
+    if (!trimmed) {
+      Alert.alert('Uyarı', 'Sohbet başlığı boş bırakılamaz.');
+      return;
+    }
+    const targetId = renameTarget.id;
+    setRenameTarget(null);
+    setPendingSession((curr) =>
+      curr && curr.id === targetId ? { ...curr, title: trimmed } : curr
+    );
+    if (savedSessions.some((s) => s.id === targetId)) {
+      updateSessionMutation.mutate(
+        {
+          sessionId: targetId,
+          data: { title: trimmed },
+        },
+        {
+          onSuccess: () => {
+            showToast('Sohbet başlığı güncellendi');
+          },
+          onError: () => {
+            Alert.alert('Hata', 'Sohbet başlığı güncellenemedi.');
+          },
+        }
+      );
+    } else {
+      showToast('Sohbet başlığı güncellendi');
+    }
+  }, [renameTarget, renameText, savedSessions, showToast, updateSessionMutation]);
+
+  const handleShareChatSession = useCallback(
+    async (session: SidebarChatItem) => {
+      setMenuTarget(null);
+      try {
+        let msgs: { role: 'user' | 'assistant'; content: string }[] =
+          localMessagesBySession[session.id] || [];
+
+        if (msgs.length === 0 && savedSessions.some((s) => s.id === session.id)) {
+          const detail = await expertApi.getAIChatSession(session.id);
+          msgs = detail.session.messages || [];
+        }
+
+        if (msgs.length === 0) {
+          Alert.alert('Bilgi', 'Bu sohbette henüz paylaşılacak mesaj bulunmuyor.');
+          return;
+        }
+
+        const formatted = [
+          `Hypertrophy-X Bilimsel Analiz — ${session.title}`,
+          '',
+          ...msgs.map((m) => `${m.role === 'user' ? 'Sen' : 'AI Koç'}: ${m.content}`),
+        ].join('\n\n');
+
+        await Share.share({
+          title: session.title,
+          message: formatted,
+        });
+      } catch {
+        Alert.alert('Hata', 'Sohbet paylaşılamadı.');
+      }
+    },
+    [localMessagesBySession, savedSessions]
   );
 
   const handleSend = useCallback(
@@ -458,35 +825,37 @@ export default function ExpertAnalysisScreen() {
       const text = (overrideText ?? inputText).trim();
       if (!text || isSending) return;
 
-      const userMsg: ChatMessage = {
+      const userMsg: ChatMessageItem = {
         id: `u-${Date.now()}`,
         role: 'user',
         content: text,
       };
 
-      const targetSessionId = activeSession.id;
-      const previousHistory = activeSession.messages
+      const isBrandNewSession = activeSessionId === null;
+      const targetSessionId = activeSessionId ?? `chat-${Date.now()}`;
+      const baseMessages = isBrandNewSession ? [] : activeMessages;
+      const previousHistory = baseMessages
         .filter((m) => !m.isError)
         .map((m) => ({ role: m.role, content: m.content }));
 
+      const currentTitle = activeSession?.title ?? DEFAULT_CHAT_TITLE;
+      const nextTitle = computeSessionTitle(currentTitle, text);
+
       setInputText('');
-      setSessions((prev) =>
-        prev.map((s) => {
-          if (s.id !== targetSessionId) return s;
-          const nextTitle =
-            s.title === 'Yeni Antrenman Analizi'
-              ? text.length > 28
-                ? `${text.slice(0, 28)}…`
-                : text
-              : s.title;
-          return {
-            ...s,
-            title: nextTitle,
-            updatedLabel: 'Az önce',
-            messages: [...s.messages, userMsg],
-          };
-        })
-      );
+      if (isBrandNewSession) {
+        setActiveSessionId(targetSessionId);
+        setPendingSession({
+          id: targetSessionId,
+          title: nextTitle,
+          updatedAt: new Date().toISOString(),
+          isPinned: false,
+        });
+      }
+
+      setLocalMessagesBySession((prev) => ({
+        ...prev,
+        [targetSessionId]: [...baseMessages, userMsg],
+      }));
       scrollToBottom();
 
       setIsSending(true);
@@ -494,6 +863,7 @@ export default function ExpertAnalysisScreen() {
         const systemPrompt = buildCoachSystemPrompt({
           enabledSkillIds: enabledSkills,
           userContextJson: contextJson,
+          coachTone,
         });
 
         const reply = await sendCoachMessage({
@@ -503,43 +873,68 @@ export default function ExpertAnalysisScreen() {
           messages: [...previousHistory, { role: 'user', content: text }],
         });
 
-        const aiMsg: ChatMessage = {
+        const aiMsg: ChatMessageItem = {
           id: `a-${Date.now()}`,
           role: 'assistant',
           content: reply,
         };
 
-        setSessions((prev) =>
-          prev.map((s) =>
-            s.id === targetSessionId
-              ? { ...s, updatedLabel: 'Az önce', messages: [...s.messages, aiMsg] }
-              : s
-          )
-        );
+        setAnimatingMessageId(aiMsg.id);
+        setLocalMessagesBySession((prev) => ({
+          ...prev,
+          [targetSessionId]: [...(prev[targetSessionId] ?? [...baseMessages, userMsg]), aiMsg],
+        }));
+
+        // Arka planda veritabanına (SQLite / PostgreSQL) kalıcı olarak kaydet
+        void appendMessagesMutation
+          .mutateAsync({
+            sessionId: targetSessionId,
+            data: {
+              title: isBrandNewSession ? nextTitle : undefined,
+              provider: effectiveCreds.provider,
+              model: effectiveCreds.model,
+              messages: [
+                { role: 'user', content: text },
+                { role: 'assistant', content: reply },
+              ],
+            },
+          })
+          .then(() => {
+            setPendingSession((curr) => (curr?.id === targetSessionId ? null : curr));
+          })
+          .catch(() => {
+            Alert.alert(
+              'Kayıt Hatası',
+              'Yanıt alındı ancak sohbet geçmişi sunucuya kaydedilemedi.'
+            );
+          });
       } catch (err: unknown) {
         const msg =
           err instanceof Error ? err.message : 'Yapay zeka yanıt verirken bir hata oluştu.';
-        const errMsg: ChatMessage = {
+        const errMsg: ChatMessageItem = {
           id: `e-${Date.now()}`,
           role: 'assistant',
           content: msg,
           isError: true,
         };
-        setSessions((prev) =>
-          prev.map((s) =>
-            s.id === targetSessionId ? { ...s, messages: [...s.messages, errMsg] } : s
-          )
-        );
+        setLocalMessagesBySession((prev) => ({
+          ...prev,
+          [targetSessionId]: [...(prev[targetSessionId] ?? [...baseMessages, userMsg]), errMsg],
+        }));
       } finally {
         setIsSending(false);
         scrollToBottom();
       }
     },
     [
-      activeSession.id,
-      activeSession.messages,
+      activeMessages,
+      activeSession?.title,
+      activeSessionId,
+      appendMessagesMutation,
+      coachTone,
       contextJson,
       effectiveCreds.apiKey,
+      effectiveCreds.model,
       effectiveCreds.provider,
       enabledSkills,
       inputText,
@@ -564,7 +959,7 @@ export default function ExpertAnalysisScreen() {
 
           <View style={styles.headerTitleCol}>
             <Text style={styles.headerTitle} numberOfLines={1}>
-              {activeSession.title}
+              {activeSession?.title ?? DEFAULT_CHAT_TITLE}
             </Text>
             <View style={styles.headerSubRow}>
               <View
@@ -584,17 +979,6 @@ export default function ExpertAnalysisScreen() {
               </Text>
             </View>
           </View>
-        </View>
-
-        <View style={styles.headerRight}>
-          <TouchableOpacity
-            onPress={handleOpenSettings}
-            style={styles.iconBtn}
-            activeOpacity={0.75}
-            accessibilityLabel="AI ve API ayarları"
-          >
-            <SettingsIcon size={17} color={C.text} />
-          </TouchableOpacity>
         </View>
       </View>
 
@@ -649,7 +1033,12 @@ export default function ExpertAnalysisScreen() {
             </View>
           ) : null}
 
-          {activeSession.messages.length === 0 && !isSending ? (
+          {isLoadingActiveMessages ? (
+            <View style={styles.centerBox}>
+              <ActivityIndicator size="large" color={C.purpleLight} />
+              <Text style={styles.loadingText}>Sohbet geçmişi yükleniyor...</Text>
+            </View>
+          ) : activeMessages.length === 0 && !isSending ? (
             /* ─── Boş Durum: Ortalanmış "Hoş geldiniz" Karşılama Ekranı ─── */
             <ScrollView
               style={styles.flexOne}
@@ -686,7 +1075,7 @@ export default function ExpertAnalysisScreen() {
                     <TouchableOpacity
                       style={styles.heroModePill}
                       activeOpacity={0.75}
-                      onPress={handleOpenSettings}
+                      onPress={() => setSkillsModalOpen(true)}
                     >
                       <Text style={styles.heroModePillText}>Koç Modu ▾</Text>
                     </TouchableOpacity>
@@ -744,7 +1133,7 @@ export default function ExpertAnalysisScreen() {
                 showsVerticalScrollIndicator={false}
                 keyboardShouldPersistTaps="handled"
               >
-                {activeSession.messages.map((msg) => {
+                {activeMessages.map((msg) => {
                   const isUser = msg.role === 'user';
                   return (
                     <View
@@ -770,14 +1159,25 @@ export default function ExpertAnalysisScreen() {
                               : styles.bubbleAi,
                         ]}
                       >
-                        <Text
-                          style={[
-                            styles.bubbleText,
-                            msg.isError ? styles.bubbleTextError : null,
-                          ]}
-                        >
-                          {msg.content}
-                        </Text>
+                        {!isUser && !msg.isError ? (
+                          <StreamingAssistantText
+                            text={msg.content}
+                            animate={msg.id === animatingMessageId}
+                            onTick={() => scrollToBottom(false)}
+                            onDone={() =>
+                              setAnimatingMessageId((curr) => (curr === msg.id ? null : curr))
+                            }
+                          />
+                        ) : (
+                          <Text
+                            style={[
+                              styles.bubbleText,
+                              msg.isError ? styles.bubbleTextError : null,
+                            ]}
+                          >
+                            {msg.content}
+                          </Text>
+                        )}
                       </View>
                     </View>
                   );
@@ -866,8 +1266,14 @@ export default function ExpertAnalysisScreen() {
       <Modal
         visible={drawerOpen}
         transparent
+        statusBarTranslucent
         animationType="fade"
-        onRequestClose={() => setDrawerOpen(false)}
+        onRequestClose={() => {
+          setMenuTarget(null);
+          setRenameTarget(null);
+          setDrawerSettingsOpen(false);
+          setDrawerOpen(false);
+        }}
       >
         <View style={styles.drawerBackdrop}>
           <Reanimated.View entering={SlideInLeft.duration(200)} style={styles.drawerPanel}>
@@ -894,7 +1300,12 @@ export default function ExpertAnalysisScreen() {
                 <TouchableOpacity
                   style={styles.drawerCollapseBtn}
                   activeOpacity={0.75}
-                  onPress={() => setDrawerOpen(false)}
+                  onPress={() => {
+                    setMenuTarget(null);
+                    setRenameTarget(null);
+                    setDrawerSettingsOpen(false);
+                    setDrawerOpen(false);
+                  }}
                   accessibilityLabel="Kenar çubuğunu kapat"
                 >
                   <SidebarIcon size={17} color={C.text} />
@@ -931,7 +1342,7 @@ export default function ExpertAnalysisScreen() {
                 activeOpacity={0.7}
                 onPress={() => {
                   setDrawerOpen(false);
-                  handleOpenSettings();
+                  setSkillsModalOpen(true);
                 }}
               >
                 <SparkleIcon size={17} color={C.purpleLight} />
@@ -960,17 +1371,19 @@ export default function ExpertAnalysisScreen() {
               <Text style={styles.drawerSectionCount}>{filteredSessions.length}</Text>
             </View>
 
-            {/* Sohbet Listesi (Gemini Düz Pill Satırları) */}
+            {/* Sohbet Listesi (Gemini Düz Pill Satırları + 3 Nokta Menüsü) */}
             <ScrollView style={styles.flexOne} showsVerticalScrollIndicator={false}>
               {filteredSessions.map((session) => {
-                const isActive = session.id === activeSession.id;
+                const isActive = session.id === activeSession?.id;
                 return (
                   <TouchableOpacity
                     key={session.id}
                     style={[styles.chatHistoryItem, isActive && styles.chatHistoryItemActive]}
                     activeOpacity={0.72}
                     onPress={() => {
+                      setAnimatingMessageId(null);
                       setActiveSessionId(session.id);
+                      setMenuTarget(null);
                       setDrawerOpen(false);
                     }}
                   >
@@ -984,15 +1397,25 @@ export default function ExpertAnalysisScreen() {
                       {session.title}
                     </Text>
 
-                    {sessions.length > 1 ? (
+                    <View style={styles.chatHistoryRightRow}>
+                      {session.isPinned ? (
+                        <View style={styles.chatPinBadge}>
+                          <PinIcon size={12} color={C.purpleLight} />
+                        </View>
+                      ) : null}
+
                       <TouchableOpacity
-                        style={styles.chatDeleteBtn}
-                        onPress={() => handleDeleteChat(session.id)}
+                        style={styles.chatMoreBtn}
+                        onPress={(e) => {
+                          const pageY = e?.nativeEvent?.pageY ?? 220;
+                          setMenuTarget({ session, anchorY: pageY });
+                        }}
                         hitSlop={8}
+                        accessibilityLabel="Sohbet seçenekleri"
                       >
-                        <CloseIcon size={12} color={C.dim} />
+                        <MoreVerticalIcon size={15} color={C.muted} />
                       </TouchableOpacity>
-                    ) : null}
+                    </View>
                   </TouchableOpacity>
                 );
               })}
@@ -1020,23 +1443,296 @@ export default function ExpertAnalysisScreen() {
                 style={styles.drawerIconBtn}
                 activeOpacity={0.7}
                 onPress={() => {
-                  setDrawerOpen(false);
-                  handleOpenSettings();
+                  setMenuTarget(null);
+                  setDrawerSettingsOpen((prev) => !prev);
                 }}
                 accessibilityLabel="AI Ayarları"
               >
-                <SettingsIcon size={17} color={C.muted} />
+                <SettingsIcon
+                  size={17}
+                  color={drawerSettingsOpen ? C.purpleLight : C.muted}
+                />
               </TouchableOpacity>
             </View>
           </Reanimated.View>
-          <Pressable style={styles.drawerDismissArea} onPress={() => setDrawerOpen(false)} />
+          <Pressable
+            style={styles.drawerDismissArea}
+            onPress={() => {
+              setMenuTarget(null);
+              setRenameTarget(null);
+              setDrawerSettingsOpen(false);
+              setDrawerOpen(false);
+            }}
+          />
+
+          {/* ─── Kenar Çubuğu Alt Ayarlar Menüsü (Gemini Stili Gruplu Yüzen Pano) ─── */}
+          {drawerSettingsOpen ? (
+            <View style={styles.popoverOverlay}>
+              <Pressable
+                style={StyleSheet.absoluteFill}
+                onPress={() => setDrawerSettingsOpen(false)}
+              />
+              <View style={styles.drawerSettingsCard}>
+                {/* Grup 1: AI Bağlantısı */}
+                <Text style={styles.drawerSettingsSection}>AI Bağlantısı</Text>
+                <TouchableOpacity
+                  style={styles.drawerSettingsRow}
+                  activeOpacity={0.72}
+                  onPress={() => {
+                    setDrawerSettingsOpen(false);
+                    setDrawerOpen(false);
+                    handleOpenSettings();
+                  }}
+                >
+                  <KeyIcon size={16} color={C.purpleLight} />
+                  <Text style={styles.drawerSettingsLabel}>API Anahtarı & Model</Text>
+                  <Text style={styles.drawerSettingsValue} numberOfLines={1}>
+                    {aiConfig.keyMode === 'custom_byok'
+                      ? AI_PROVIDER_META[aiConfig.provider].label
+                      : 'Gemini 3.5'}
+                  </Text>
+                </TouchableOpacity>
+
+                <View style={styles.drawerSettingsDivider} />
+
+                {/* Grup 2: Koç Tercihleri */}
+                <Text style={styles.drawerSettingsSection}>Koç Tercihleri</Text>
+                <TouchableOpacity
+                  style={styles.drawerSettingsRow}
+                  activeOpacity={0.72}
+                  onPress={() => {
+                    setDrawerSettingsOpen(false);
+                    setDrawerOpen(false);
+                    setSkillsModalOpen(true);
+                  }}
+                >
+                  <SparkleIcon size={16} color={C.purpleLight} />
+                  <Text style={styles.drawerSettingsLabel}>Bilimsel Skills</Text>
+                  <Text style={styles.drawerSettingsValue}>
+                    {enabledSkills.length}/{BUILTIN_AI_SKILLS.length}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.drawerSettingsRow}
+                  activeOpacity={0.72}
+                  onPress={handleCycleCoachTone}
+                >
+                  <SlidersInlineIcon size={16} color={C.text} />
+                  <Text style={styles.drawerSettingsLabel}>Koç Üslubu</Text>
+                  <Text style={styles.drawerSettingsValue}>{COACH_TONE_LABELS[coachTone]}</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.drawerSettingsRow}
+                  activeOpacity={0.72}
+                  onPress={handleCycleAnalysisDays}
+                >
+                  <ClockIcon size={16} color={C.text} />
+                  <Text style={styles.drawerSettingsLabel}>Analiz Aralığı</Text>
+                  <Text style={styles.drawerSettingsValue}>{analysisDays} Gün</Text>
+                </TouchableOpacity>
+
+                <View style={styles.drawerSettingsDivider} />
+
+                {/* Grup 3: Veriler ve Gizlilik */}
+                <Text style={styles.drawerSettingsSection}>Veriler ve Gizlilik</Text>
+                <TouchableOpacity
+                  style={styles.drawerSettingsRow}
+                  activeOpacity={0.72}
+                  onPress={() => {
+                    setDrawerSettingsOpen(false);
+                    setDrawerOpen(false);
+                    void handleShareJson();
+                  }}
+                >
+                  <ExportIcon size={16} color={C.text} />
+                  <Text style={styles.drawerSettingsLabel}>JSON İndir / Paylaş</Text>
+                  <Text style={styles.drawerSettingsValue}>{contextSizeKb} KB</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.drawerSettingsRow}
+                  activeOpacity={0.72}
+                  onPress={() => setIncludeHealthContext((prev) => !prev)}
+                >
+                  <ShieldCheckIcon
+                    size={16}
+                    color={includeHealthContext ? C.emeraldLight : C.dim}
+                  />
+                  <Text style={styles.drawerSettingsLabel}>Sağlık Verisi</Text>
+                  <Text
+                    style={[
+                      styles.drawerSettingsValue,
+                      includeHealthContext
+                        ? styles.drawerSettingsValueActive
+                        : styles.drawerSettingsValueMuted,
+                    ]}
+                  >
+                    {includeHealthContext ? 'Açık' : 'Kapalı'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          ) : null}
+
+          {/* ─── 3 Nokta Küçük Aksiyon Panosu (Gemini Tarzı) ─── */}
+          {menuTarget ? (
+            <View style={styles.popoverOverlay}>
+              <Pressable
+                style={StyleSheet.absoluteFill}
+                onPress={() => setMenuTarget(null)}
+              />
+              <View
+                style={[
+                  styles.popoverCard,
+                  {
+                    top: Math.max(96, Math.min(menuTarget.anchorY - 16, INITIAL_WINDOW_HEIGHT - 250)),
+                  },
+                ]}
+              >
+                <TouchableOpacity
+                  style={styles.popoverRow}
+                  activeOpacity={0.72}
+                  onPress={() => void handleShareChatSession(menuTarget.session)}
+                >
+                  <ShareIcon size={16} color={C.text} />
+                  <Text style={styles.popoverRowText}>Sohbeti paylaş</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.popoverRow}
+                  activeOpacity={0.72}
+                  onPress={() => handleTogglePinChat(menuTarget.session)}
+                >
+                  {menuTarget.session.isPinned ? (
+                    <PinOffIcon size={16} color={C.text} />
+                  ) : (
+                    <PinIcon size={16} color={C.text} />
+                  )}
+                  <Text style={styles.popoverRowText}>
+                    {menuTarget.session.isPinned ? 'Sabitlemeyi kaldır' : 'Sabitle'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.popoverRow}
+                  activeOpacity={0.72}
+                  onPress={() => handleOpenRenameChat(menuTarget.session)}
+                >
+                  <EditComposeIcon size={16} color={C.text} />
+                  <Text style={styles.popoverRowText}>Yeniden adlandır</Text>
+                </TouchableOpacity>
+
+                <View style={styles.popoverDivider} />
+
+                <TouchableOpacity
+                  style={styles.popoverRow}
+                  activeOpacity={0.72}
+                  onPress={() => {
+                    const target = menuTarget.session;
+                    setMenuTarget(null);
+                    setChatToDelete(target);
+                  }}
+                >
+                  <TrashIcon size={16} color={C.dangerLight} />
+                  <Text style={[styles.popoverRowText, styles.popoverRowDangerText]}>Sil</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          ) : null}
+
+          {/* ─── Sohbet Başlığı Yeniden Adlandırma Panosu ─── */}
+          {renameTarget ? (
+            <View style={styles.renameOverlay}>
+              <Pressable
+                style={StyleSheet.absoluteFill}
+                onPress={() => setRenameTarget(null)}
+              />
+              <View style={styles.renameCard}>
+                <Text style={styles.renameTitle}>Sohbeti Yeniden Adlandır</Text>
+                <TextInput
+                  style={styles.renameInput}
+                  value={renameText}
+                  onChangeText={setRenameText}
+                  placeholder="Yeni sohbet başlığı..."
+                  placeholderTextColor={C.dim}
+                  maxLength={120}
+                  autoFocus
+                  selectionColor={C.purple}
+                />
+                <View style={styles.renameActionsRow}>
+                  <TouchableOpacity
+                    style={styles.renameCancelBtn}
+                    activeOpacity={0.75}
+                    onPress={() => setRenameTarget(null)}
+                  >
+                    <Text style={styles.renameCancelText}>Vazgeç</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.renameSaveBtn}
+                    activeOpacity={0.8}
+                    onPress={handleSubmitRenameChat}
+                  >
+                    <Text style={styles.renameSaveText}>Kaydet</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
+          ) : null}
+
+          {/* ─── Minimalist Kırmızı Sohbet Silme Onay Panosu ─── */}
+          {chatToDelete ? (
+            <View style={styles.renameOverlay}>
+              <Pressable
+                style={StyleSheet.absoluteFill}
+                onPress={() => setChatToDelete(null)}
+              />
+              <View style={styles.deleteConfirmCard}>
+                <View style={styles.deleteConfirmIconCircle}>
+                  <TrashIcon size={20} color="#FCA5A5" />
+                </View>
+                <Text style={styles.deleteConfirmTitle}>Sohbeti Sil</Text>
+                <Text style={styles.deleteConfirmDesc} numberOfLines={2}>
+                  &quot;{chatToDelete.title}&quot; sohbeti kalıcı olarak silinecek.
+                </Text>
+                <View style={styles.deleteConfirmActionsRow}>
+                  <TouchableOpacity
+                    style={styles.deleteConfirmCancelBtn}
+                    activeOpacity={0.75}
+                    onPress={() => setChatToDelete(null)}
+                  >
+                    <Text style={styles.deleteConfirmCancelText}>Vazgeç</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.deleteConfirmSubmitBtn}
+                    activeOpacity={0.8}
+                    onPress={() => {
+                      const targetId = chatToDelete.id;
+                      setChatToDelete(null);
+                      handleDeleteChat(targetId);
+                    }}
+                  >
+                    <Text style={styles.deleteConfirmSubmitText}>Sil</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
+          ) : null}
+
+          <TopNeonToast
+            visible={toastMessage !== null && drawerOpen}
+            message={toastMessage ?? ''}
+            onDismiss={() => setToastMessage(null)}
+          />
         </View>
       </Modal>
 
-      {/* ─── AI, API ANAHTARI, SKILLS & JSON ORTALANMIŞ PANO ─── */}
+      {/* ─── API ANAHTARI & MODEL ORTALANMIŞ PANO ─── */}
       <Modal
         visible={settingsOpen}
         transparent
+        statusBarTranslucent
         animationType="fade"
         onRequestClose={() => setSettingsOpen(false)}
       >
@@ -1050,13 +1746,7 @@ export default function ExpertAnalysisScreen() {
             style={styles.centerModalCard}
           >
             <View style={styles.sheetHead}>
-              <Text style={styles.sheetTitle}>AI Bağlantısı & Veri Paketi</Text>
-              <TouchableOpacity
-                style={styles.smallCloseBtn}
-                onPress={() => setSettingsOpen(false)}
-              >
-                <CloseIcon size={15} color={C.muted} />
-              </TouchableOpacity>
+              <Text style={styles.sheetTitle}>API Anahtarı & Model</Text>
             </View>
 
             <ScrollView
@@ -1170,74 +1860,105 @@ export default function ExpertAnalysisScreen() {
                   </Text>
                 </>
               )}
-
-              {/* 4. Gömülü Bilimsel Skills */}
-              <Text style={[styles.fieldLabel, { marginTop: 14 }]}>
-                GÖMÜLÜ BİLİMSEL SKILLS
-              </Text>
-              <View style={styles.skillsWrap}>
-                {BUILTIN_AI_SKILLS.map((skill) => {
-                  const isActive = skill.locked || enabledSkills.includes(skill.id);
-                  return (
-                    <TouchableOpacity
-                      key={skill.id}
-                      style={[
-                        styles.skillChip,
-                        skill.locked
-                          ? styles.skillChipLocked
-                          : isActive
-                            ? styles.skillChipActive
-                            : styles.skillChipOff,
-                      ]}
-                      activeOpacity={skill.locked ? 1 : 0.75}
-                      onPress={() => handleToggleSkill(skill.id, skill.locked)}
-                    >
-                      <Text
-                        style={[
-                          styles.skillChipText,
-                          skill.locked
-                            ? styles.skillChipTextLocked
-                            : isActive
-                              ? styles.skillChipTextActive
-                              : styles.skillChipTextOff,
-                        ]}
-                      >
-                        {skill.locked ? '🔒 ' : isActive ? '✓ ' : '+ '}
-                        {skill.shortLabel}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-
-              {/* 5. JSON Veri Paketi */}
-              <Text style={[styles.fieldLabel, { marginTop: 14 }]}>
-                ANTRENMAN META VERİSİ (JSON · {contextSizeKb} KB)
-              </Text>
-              <View style={styles.jsonBox}>
-                <Text style={styles.jsonPreviewText} numberOfLines={5}>
-                  {contextJson}
-                </Text>
-                <TouchableOpacity
-                  style={styles.jsonShareBtn}
-                  activeOpacity={0.8}
-                  onPress={() => void handleShareJson()}
-                >
-                  <Text style={styles.jsonShareBtnText}>JSON İndir / Paylaş</Text>
-                </TouchableOpacity>
-              </View>
             </ScrollView>
 
-            <TouchableOpacity
-              style={styles.saveSettingsBtn}
-              activeOpacity={0.8}
-              onPress={() => void handleSaveSettings()}
-            >
-              <Text style={styles.saveSettingsBtnText}>Ayarları Kaydet</Text>
-            </TouchableOpacity>
+            <View style={styles.settingsFooterRow}>
+              <TouchableOpacity
+                style={styles.settingsCloseBtn}
+                activeOpacity={0.75}
+                onPress={() => setSettingsOpen(false)}
+              >
+                <Text style={styles.settingsCloseBtnText}>Kapat</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.saveSettingsBtn}
+                activeOpacity={0.8}
+                onPress={() => void handleSaveSettings()}
+              >
+                <Text style={styles.saveSettingsBtnText}>Kaydet</Text>
+              </TouchableOpacity>
+            </View>
           </KeyboardAvoidingView>
         </View>
       </Modal>
+
+      {/* ─── GÖMÜLÜ BİLİMSEL SKILLS ORTALANMIŞ PANO ─── */}
+      <Modal
+        visible={skillsModalOpen}
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        onRequestClose={() => setSkillsModalOpen(false)}
+      >
+        <View style={styles.centerModalBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setSkillsModalOpen(false)}
+          />
+          <View style={styles.centerModalCard}>
+            <View style={styles.sheetHead}>
+              <Text style={styles.sheetTitle}>Bilimsel Skills</Text>
+            </View>
+
+            <Text style={styles.skillsDesc}>
+              Yapay zekanın antrenman verilerini yorumlarken kullandığı bilimsel analiz
+              modüllerini açıp kapatabilirsin.
+            </Text>
+
+            <View style={styles.skillsWrap}>
+              {BUILTIN_AI_SKILLS.map((skill) => {
+                const isActive = skill.locked || enabledSkills.includes(skill.id);
+                return (
+                  <TouchableOpacity
+                    key={skill.id}
+                    style={[
+                      styles.skillChip,
+                      skill.locked
+                        ? styles.skillChipLocked
+                        : isActive
+                          ? styles.skillChipActive
+                          : styles.skillChipOff,
+                    ]}
+                    activeOpacity={skill.locked ? 1 : 0.75}
+                    onPress={() => handleToggleSkill(skill.id, skill.locked)}
+                  >
+                    <Text
+                      style={[
+                        styles.skillChipText,
+                        skill.locked
+                          ? styles.skillChipTextLocked
+                          : isActive
+                            ? styles.skillChipTextActive
+                            : styles.skillChipTextOff,
+                      ]}
+                    >
+                      {skill.locked ? '🔒 ' : isActive ? '✓ ' : '+ '}
+                      {skill.shortLabel}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <View style={styles.settingsFooterRow}>
+              <TouchableOpacity
+                style={styles.settingsCloseBtn}
+                activeOpacity={0.75}
+                onPress={() => setSkillsModalOpen(false)}
+              >
+                <Text style={styles.settingsCloseBtnText}>Kapat</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      <TopNeonToast
+        visible={toastMessage !== null && !drawerOpen}
+        message={toastMessage ?? ''}
+        onDismiss={() => setToastMessage(null)}
+      />
     </SafeAreaView>
   );
 }
@@ -1267,12 +1988,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     minWidth: 0,
-  },
-  headerRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    flexShrink: 0,
   },
   iconBtn: {
     width: 36,
@@ -1569,6 +2284,10 @@ const styles = StyleSheet.create({
   bubbleTextError: {
     color: C.dangerLight,
   },
+  streamCursor: {
+    color: C.purpleLight,
+    fontWeight: '800',
+  },
   typingBubble: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1654,14 +2373,18 @@ const styles = StyleSheet.create({
 
   // ─── Sol Kenar Çubuğu (Gemini Stili) ───
   drawerBackdrop: {
-    flex: 1,
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: SCREEN_HEIGHT,
     flexDirection: 'row',
     backgroundColor: 'rgba(3, 5, 12, 0.72)',
   },
   drawerPanel: {
     width: '82%',
     maxWidth: 316,
-    height: '100%',
+    height: INITIAL_WINDOW_HEIGHT,
     backgroundColor: '#0E121D',
     borderRightWidth: 1,
     borderRightColor: 'rgba(255, 255, 255, 0.08)',
@@ -1768,16 +2491,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: C.dim,
   },
-  smallCloseBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 9,
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
-    borderWidth: 1,
-    borderColor: C.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   chatHistoryItem: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1801,12 +2514,199 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: C.text,
   },
-  chatDeleteBtn: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+  chatHistoryRightRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    flexShrink: 0,
+  },
+  chatPinBadge: {
+    width: 20,
+    height: 20,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  chatMoreBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  popoverOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 30,
+  },
+  popoverCard: {
+    position: 'absolute',
+    right: 22,
+    width: 218,
+    backgroundColor: '#161B2E',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    paddingVertical: 6,
+    paddingHorizontal: 6,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.45,
+    shadowRadius: 20,
+    elevation: 14,
+  },
+  popoverRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    borderRadius: 10,
+  },
+  popoverRowText: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: C.text,
+  },
+  popoverRowDangerText: {
+    color: C.dangerLight,
+  },
+  popoverDivider: {
+    height: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    marginVertical: 4,
+    marginHorizontal: 8,
+  },
+  renameOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 40,
+    backgroundColor: 'rgba(3, 5, 12, 0.65)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 24,
+  },
+  renameCard: {
+    width: '100%',
+    maxWidth: 340,
+    backgroundColor: '#14192B',
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderColor: C.purpleBorder,
+    padding: 16,
+    gap: 12,
+  },
+  renameTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: C.text,
+  },
+  renameInput: {
+    backgroundColor: C.cardInner,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    borderRadius: 11,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 13.5,
+    color: C.text,
+  },
+  renameActionsRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  renameCancelBtn: {
+    flex: 1,
+    height: 40,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    borderWidth: 1,
+    borderColor: C.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  renameCancelText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: C.muted,
+  },
+  renameSaveBtn: {
+    flex: 1.2,
+    height: 40,
+    borderRadius: 10,
+    backgroundColor: C.emeraldBg,
+    borderWidth: 1.5,
+    borderColor: C.emerald,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  renameSaveText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: C.emeraldLight,
+  },
+  drawerSettingsCard: {
+    position: 'absolute',
+    bottom: 72,
+    right: 16,
+    width: 264,
+    backgroundColor: '#161B2E',
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.5,
+    shadowRadius: 22,
+    elevation: 16,
+  },
+  drawerSettingsSection: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: C.dim,
+    letterSpacing: 0.4,
+    paddingHorizontal: 10,
+    paddingTop: 4,
+    paddingBottom: 4,
+  },
+  drawerSettingsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderRadius: 10,
+  },
+  drawerSettingsLabel: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '600',
+    color: C.text,
+  },
+  drawerSettingsValue: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: C.purpleLight,
+    maxWidth: 88,
+  },
+  drawerSettingsValueActive: {
+    color: C.emeraldLight,
+  },
+  drawerSettingsValueMuted: {
+    color: C.dim,
+  },
+  drawerSettingsDivider: {
+    height: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    marginVertical: 6,
+    marginHorizontal: 8,
   },
   drawerFooter: {
     flexDirection: 'row',
@@ -2031,46 +2931,115 @@ const styles = StyleSheet.create({
   skillChipTextOff: {
     color: C.dim,
   },
-  jsonBox: {
-    backgroundColor: '#070A12',
-    borderWidth: 1,
-    borderColor: C.border,
-    borderRadius: 12,
-    padding: 10,
+  skillsDesc: {
+    fontSize: 12.5,
+    color: C.muted,
+    lineHeight: 18,
+    marginBottom: 14,
+  },
+  settingsFooterRow: {
+    flexDirection: 'row',
     gap: 10,
+    marginTop: 14,
   },
-  jsonPreviewText: {
-    fontSize: 10.5,
-    color: '#93C5FD',
-    lineHeight: 15,
-  },
-  jsonShareBtn: {
-    height: 36,
-    borderRadius: 9,
-    backgroundColor: C.emeraldBg,
+  settingsCloseBtn: {
+    flex: 1,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
     borderWidth: 1,
-    borderColor: C.emeraldBorder,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  jsonShareBtnText: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: C.emeraldLight,
+  settingsCloseBtnText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#94A3B8',
   },
   saveSettingsBtn: {
-    marginTop: 8,
-    height: 46,
+    flex: 1.2,
+    height: 44,
     borderRadius: 12,
-    backgroundColor: C.purpleBg,
+    backgroundColor: C.emeraldBg,
     borderWidth: 1.5,
-    borderColor: C.purple,
+    borderColor: C.emerald,
     alignItems: 'center',
     justifyContent: 'center',
   },
   saveSettingsBtnText: {
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '800',
-    color: C.purpleLight,
+    color: C.emeraldLight,
+  },
+  deleteConfirmCard: {
+    width: '100%',
+    maxWidth: 330,
+    backgroundColor: '#101524',
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderColor: 'rgba(239, 68, 68, 0.55)',
+    padding: 18,
+    alignItems: 'center',
+  },
+  deleteConfirmIconCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(239, 68, 68, 0.14)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(239, 68, 68, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
+  },
+  deleteConfirmTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: C.text,
+    marginBottom: 6,
+    textAlign: 'center',
+  },
+  deleteConfirmDesc: {
+    fontSize: 12.5,
+    color: C.muted,
+    textAlign: 'center',
+    lineHeight: 18,
+    marginBottom: 18,
+  },
+  deleteConfirmActionsRow: {
+    flexDirection: 'row',
+    gap: 10,
+    width: '100%',
+  },
+  deleteConfirmCancelBtn: {
+    flex: 1,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: 'rgba(148, 163, 184, 0.08)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(148, 163, 184, 0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  deleteConfirmCancelText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#94A3B8',
+  },
+  deleteConfirmSubmitBtn: {
+    flex: 1,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: 'rgba(239, 68, 68, 0.16)',
+    borderWidth: 1.5,
+    borderColor: '#EF4444',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  deleteConfirmSubmitText: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#FCA5A5',
   },
 });

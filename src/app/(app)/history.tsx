@@ -32,6 +32,7 @@ import Svg, { Path, Rect } from 'react-native-svg';
 
 import { Skeleton } from '@/components/ui/skeleton';
 import { SmoothAccordion } from '@/components/ui/smooth-accordion';
+import { TopNeonToast } from '@/components/ui/top-neon-toast';
 import { useWorkouts } from '@/hooks/use-workouts';
 import {
   buildWorkoutHierarchy,
@@ -1323,6 +1324,27 @@ export default function HistoryScreen() {
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [showCalendarModal, setShowCalendarModal] = useState<boolean>(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showToast = useCallback((message: string) => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    setToastMessage(message);
+    toastTimerRef.current = setTimeout(() => {
+      setToastMessage(null);
+      toastTimerRef.current = null;
+    }, 2800);
+  }, []);
 
   const isFilterActive = selectedDate !== null || searchQuery.trim().length > 0;
 
@@ -1541,13 +1563,13 @@ export default function HistoryScreen() {
       });
 
       setEditModes((prev) => ({ ...prev, [workoutId]: false }));
-      Alert.alert('Başarılı', 'Antrenman seansı güncellendi.');
+      showToast('Antrenman seansı güncellendi');
     } catch (err: any) {
       Alert.alert('Hata', err?.message || 'Seans güncellenirken bir sorun oluştu.');
     } finally {
       setSavingWorkoutIds((prev) => ({ ...prev, [workoutId]: false }));
     }
-  }, [updateWorkout]);
+  }, [showToast, updateWorkout]);
 
   // Silme Onay Panosu Durumu
   const [workoutToDelete, setWorkoutToDelete] = useState<Workout | null>(null);
@@ -1561,6 +1583,7 @@ export default function HistoryScreen() {
       const deletedId = workoutToDelete.id;
       await deleteWorkout(deletedId);
       setWorkoutToDelete(null);
+      showToast('Kayıt silindi');
 
       // Silinen seans sonrası seçili ay/yıl boşaldıysa bir üst seviyeye güvenle dön
       const remaining = workouts.filter((w) => w.id !== deletedId);
@@ -1937,6 +1960,12 @@ export default function HistoryScreen() {
         isDeleting={isDeletingWorkout}
         onConfirm={handleConfirmDelete}
         onCancel={() => setWorkoutToDelete(null)}
+      />
+
+      <TopNeonToast
+        visible={toastMessage !== null}
+        message={toastMessage ?? ''}
+        onDismiss={() => setToastMessage(null)}
       />
     </SafeAreaView>
   );

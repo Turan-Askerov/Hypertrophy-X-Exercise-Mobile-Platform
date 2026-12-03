@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Keyboard,
@@ -17,6 +17,7 @@ import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { TopNeonToast } from '@/components/ui/top-neon-toast';
 import { useUser } from '@/hooks/use-user';
 import { formatLocalTimestampTrDate } from '@/lib/rpe';
 
@@ -248,6 +249,27 @@ export default function SecurityScreen() {
   const emailCardY = useRef(0);
   const passwordCardY = useRef(0);
   const [keyboardPadding, setKeyboardPadding] = useState(0);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showToast = useCallback((message: string) => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    setToastMessage(message);
+    toastTimerRef.current = setTimeout(() => {
+      setToastMessage(null);
+      toastTimerRef.current = null;
+    }, 2800);
+  }, []);
 
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
@@ -318,7 +340,7 @@ export default function SecurityScreen() {
         token: emailOtpToken,
         code: trimmedCode,
       });
-      Alert.alert('Başarılı', res.message || 'E-posta adresiniz başarıyla güncellendi.');
+      showToast(res.message || 'E-posta adresiniz güncellendi');
       setEmailStep('request');
       setNewEmail('');
       setEmailOtpCode('');
@@ -381,7 +403,7 @@ export default function SecurityScreen() {
         token: passwordOtpToken,
         code: trimmedCode,
       });
-      Alert.alert('Başarılı', res.message || 'Şifreniz başarıyla güncellendi.');
+      showToast(res.message || 'Şifreniz güncellendi');
       setLocalPasswordChangedDate(res.password_changed_at || new Date().toISOString());
       setPasswordStep('request');
       setOldPassword('');
@@ -772,6 +794,12 @@ export default function SecurityScreen() {
         </View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <TopNeonToast
+        visible={toastMessage !== null}
+        message={toastMessage ?? ''}
+        onDismiss={() => setToastMessage(null)}
+      />
     </SafeAreaView>
   );
 }

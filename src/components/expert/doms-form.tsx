@@ -220,7 +220,7 @@ export function DomsHealthPane({
         setEditDraft(null);
         setGridOverrides({});
       });
-      onToast('Bugünkü kas ağrısı kayıtları güncellendi.', 'success');
+      onToast('Kas ağrısı kaydedildi', 'success');
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Kas ağrısı kayıtları güncellenemedi.';
       onToast(msg, 'error');
@@ -239,7 +239,7 @@ export function DomsHealthPane({
         setEditDraft(null);
         setShowAddForm(false);
       });
-      onToast('Kas ağrısı kaydı güncellendi.', 'success');
+      onToast('Kas ağrısı kaydedildi', 'success');
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Kas ağrısı kaydı güncellenemedi.';
       onToast(msg, 'error');

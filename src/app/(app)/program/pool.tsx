@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -18,6 +18,7 @@ import Animated, {
   LinearTransition,
 } from 'react-native-reanimated';
 
+import { TopNeonToast } from '@/components/ui/top-neon-toast';
 import { useProgram } from '@/hooks/use-program';
 import { useUser } from '@/hooks/use-user';
 import type { CustomDay } from '@/types/program';
@@ -304,6 +305,14 @@ function ExpertPulseIcon({ color = colors.emeraldLight, size = 20 }: { color?: s
   );
 }
 
+function BackIcon({ color = colors.text, size = 20 }: { color?: string; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
+      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M15 19l-7-7 7-7" />
+    </Svg>
+  );
+}
+
 export default function ProgramPoolScreen() {
   const router = useRouter();
   const { user } = useUser();
@@ -312,6 +321,27 @@ export default function ProgramPoolScreen() {
   // Açık olan kartın id'si (Varsayılan olarak tüm kartlar kapalı)
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [savingProgramId, setSavingProgramId] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showToast = useCallback((message: string) => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    setToastMessage(message);
+    toastTimerRef.current = setTimeout(() => {
+      setToastMessage(null);
+      toastTimerRef.current = null;
+    }, 2800);
+  }, []);
 
   // Kullanıcının şu anki split'ini kontrol et
   const activePresetId = useMemo(() => {
@@ -364,11 +394,7 @@ export default function ProgramPoolScreen() {
       await saveCustomProgram({
         program: [program.days],
       });
-      Alert.alert(
-        '🎉 Program Aktif Edildi!',
-        `"${program.name}" programı başarıyla ana antrenman split'iniz olarak belirlendi.`,
-        [{ text: 'Harika!' }]
-      );
+      showToast(`"${program.name}" programı aktif edildi`);
     } catch (err: any) {
       Alert.alert('Hata', err?.message || 'Program kaydedilirken bir sorun oluştu.');
     } finally {
@@ -381,16 +407,26 @@ export default function ProgramPoolScreen() {
       <View style={styles.container}>
         {/* Sayfa Üst Başlığı */}
         <View style={styles.header}>
-          <View>
-            <View style={styles.headerTitleRow}>
-              <Text style={styles.screenTitle}>Program Havuzu</Text>
-              <View style={styles.poolBadge}>
-                <Text style={styles.poolBadgeText}>{POPULAR_PROGRAMS.length} Popüler Plan</Text>
+          <View style={styles.headerTopRow}>
+            <TouchableOpacity
+              onPress={() => router.back()}
+              style={styles.headerBackBtn}
+              activeOpacity={0.7}
+              accessibilityLabel="Geri dön"
+            >
+              <BackIcon size={20} color={colors.text} />
+            </TouchableOpacity>
+            <View style={styles.headerTextCol}>
+              <View style={styles.headerTitleRow}>
+                <Text style={styles.screenTitle}>Program Havuzu</Text>
+                <View style={styles.poolBadge}>
+                  <Text style={styles.poolBadgeText}>{POPULAR_PROGRAMS.length} Popüler Plan</Text>
+                </View>
               </View>
+              <Text style={styles.screenSubtitle}>
+                Bilimsel ve kanıtlanmış haftalık antrenman programlarını keşfedin
+              </Text>
             </View>
-            <Text style={styles.screenSubtitle}>
-              Bilimsel ve kanıtlanmış haftalık antrenman programlarını keşfedin
-            </Text>
           </View>
         </View>
 
@@ -643,6 +679,12 @@ export default function ProgramPoolScreen() {
           </View>
         </ScrollView>
       </View>
+
+      <TopNeonToast
+        visible={toastMessage !== null}
+        message={toastMessage ?? ''}
+        onDismiss={() => setToastMessage(null)}
+      />
     </SafeAreaView>
   );
 }
@@ -656,11 +698,31 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   header: {
-    paddingHorizontal: 20,
-    paddingTop: 14,
+    paddingHorizontal: 16,
+    paddingTop: 10,
     paddingBottom: 12,
     borderBottomWidth: 1,
     borderBottomColor: colors.cardBorder,
+  },
+  headerTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  headerBackBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  headerTextCol: {
+    flex: 1,
+    minWidth: 0,
   },
   headerTitleRow: {
     flexDirection: 'row',

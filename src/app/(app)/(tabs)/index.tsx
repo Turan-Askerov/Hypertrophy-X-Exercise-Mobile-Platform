@@ -930,12 +930,11 @@ export default function DashboardScreen() {
 
   // ─── KULLANICININ ÖZEL PROGRAMI VEYA STANDART UZMAN SPLİTİ ───
   const userCustomSplit = user?.custom_split;
-  const { baseProgram, hasCustomProgram, programBadgeText } = useMemo(() => {
+  const { baseProgram, hasCustomProgram } = useMemo(() => {
     const parsed = parseCustomProgramWeeks(userCustomSplit);
     return {
       baseProgram: parsed.firstWeekDashboardDays,
       hasCustomProgram: parsed.hasCustomProgram,
-      programBadgeText: parsed.hasCustomProgram ? 'Özel Programım' : 'Uzman Önerisi',
     };
   }, [userCustomSplit]);
 
@@ -1548,7 +1547,7 @@ export default function DashboardScreen() {
 
           <View style={styles.greetingCol}>
             <Text style={styles.greetingTitle} numberOfLines={1} adjustsFontSizeToFit>
-              Tekrar Hoş Geldin {username} 👋
+              Tekrar Hoş Geldiniz 👋
             </Text>
             <Text style={styles.greetingDate}>{todayFormatted}</Text>
           </View>
@@ -1557,11 +1556,11 @@ export default function DashboardScreen() {
             <TouchableOpacity
               style={styles.expertHeaderBtn}
               activeOpacity={0.75}
-              onPress={() => router.push('/(app)/analyze' as any)}
-              accessibilityLabel="Uzman Sistemi"
+              onPress={() => router.push('/(app)/expert/analysis' as never)}
+              accessibilityLabel="AI ile Sohbet"
             >
               <ExpertPulseIcon size={15} color="#C084FC" />
-              <Text style={styles.expertHeaderBtnText}>Analiz</Text>
+              <Text style={styles.expertHeaderBtnText}>AI</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -1722,16 +1721,50 @@ export default function DashboardScreen() {
         <View style={styles.sectionHeader}>
           <View style={styles.sectionTitleRow}>
             <Text style={styles.sectionTitle}>Antrenman Programım</Text>
-            <TouchableOpacity
-              style={styles.programSourceButton}
-              activeOpacity={0.65}
-              hitSlop={{ top: 10, bottom: 10, left: 8, right: 12 }}
-              accessibilityRole="button"
-              accessibilityLabel={`${programBadgeText}, mevcut programı görüntüle ve düzenle`}
-              onPress={() => router.push('/(app)/program/custom')}
-            >
-              <Text style={styles.programSourceText}>{programBadgeText}</Text>
-            </TouchableOpacity>
+            <View style={styles.programSourceRow}>
+              <TouchableOpacity
+                style={[
+                  styles.programSourceChip,
+                  hasCustomProgram && styles.programSourceChipActive,
+                ]}
+                activeOpacity={0.7}
+                hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                accessibilityRole="button"
+                accessibilityLabel="Özel programım sayfasına git"
+                onPress={() => router.push('/(app)/program/custom')}
+              >
+                <Text
+                  style={[
+                    styles.programSourceChipText,
+                    hasCustomProgram && styles.programSourceChipTextActive,
+                  ]}
+                >
+                  Özel
+                </Text>
+              </TouchableOpacity>
+              <Text style={styles.programSourceSep}>/</Text>
+              <TouchableOpacity
+                style={[
+                  styles.programSourceChip,
+                  !hasCustomProgram && styles.programSourceChipActive,
+                ]}
+                activeOpacity={0.7}
+                hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                accessibilityRole="button"
+                accessibilityLabel="Uzman önerisi sayfasına git"
+                onPress={() => router.push('/(app)/expert/recommendation')}
+              >
+                <Text
+                  style={[
+                    styles.programSourceChipText,
+                    !hasCustomProgram && styles.programSourceChipTextActive,
+                  ]}
+                >
+                  Uzman
+                </Text>
+              </TouchableOpacity>
+              <Text style={styles.programSourceSuffix}>Programım</Text>
+            </View>
           </View>
         </View>
 
@@ -2525,17 +2558,46 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#FFFFFF',
   },
-  programSourceButton: {
-    paddingVertical: 2,
-    paddingHorizontal: 0,
-    backgroundColor: 'transparent',
+  programSourceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    flexWrap: 'wrap',
+  },
+  programSourceChip: {
+    paddingVertical: 3,
+    paddingHorizontal: 8,
+    borderRadius: 8,
+    backgroundColor: 'rgba(139, 92, 246, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(169, 139, 255, 0.28)',
     justifyContent: 'center',
   },
-  programSourceText: {
+  programSourceChipActive: {
+    backgroundColor: 'rgba(139, 92, 246, 0.22)',
+    borderColor: 'rgba(192, 132, 252, 0.65)',
+  },
+  programSourceChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#A98BFF',
+    letterSpacing: 0.15,
+  },
+  programSourceChipTextActive: {
+    color: '#DDD6FE',
+    fontWeight: '800',
+  },
+  programSourceSep: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: 'rgba(169, 139, 255, 0.45)',
+  },
+  programSourceSuffix: {
     fontSize: 11.5,
     fontWeight: '700',
     color: '#A98BFF',
     letterSpacing: 0.1,
+    marginLeft: 1,
   },
   segmentedTabs: {
     flexDirection: 'row',

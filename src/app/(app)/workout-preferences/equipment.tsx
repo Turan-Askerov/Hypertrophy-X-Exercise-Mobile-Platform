@@ -1,8 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   Dimensions,
+  Modal,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -14,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import Svg, { Path } from 'react-native-svg';
 
+import { TopNeonToast } from '@/components/ui/top-neon-toast';
 import { useExpertData } from '@/hooks/use-expert';
 import type { GymEquipmentCatalogItem } from '@/types/expert';
 
@@ -231,6 +234,17 @@ export default function EquipmentPreferencesScreen() {
     : (defaultGym?.equipment?.length || 0);
 
   const [activeCardIndex, setActiveCardIndex] = useState(0);
+  const [resetModalVisible, setResetModalVisible] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   // ID -> Label Haritası
   const equipmentMap = useMemo(() => {
@@ -294,29 +308,28 @@ export default function EquipmentPreferencesScreen() {
     router.push('/(app)/workout-preferences/equipment-edit' as never);
   };
 
-  // Seçimleri Sıfırla (Özel tercihi siler, varsayılan salona döner)
+  // Seçimleri Sıfırla Pano Aç (Özel tercihi siler, varsayılan salona döner)
   const handleResetToDefaultGym = () => {
-    Alert.alert(
-      'Seçimleri Sıfırla',
-      'Özel ekipman tercihlerini sıfırlayıp varsayılan salonunun olanaklarına dönmek istiyor musun?',
-      [
-        { text: 'Vazgeç', style: 'cancel' },
-        {
-          text: 'Sıfırla',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await saveEquipmentMutation.mutateAsync({
-                preferred_equipment: [],
-              });
-              Alert.alert('Bilgi', 'Özel tercihler sıfırlandı. Artık varsayılan salon kullanılacak.');
-            } catch (err: any) {
-              Alert.alert('Hata', err?.message || 'Sıfırlama başarısız.');
-            }
-          },
-        },
-      ]
-    );
+    setResetModalVisible(true);
+  };
+
+  const confirmResetToDefaultGym = async () => {
+    try {
+      await saveEquipmentMutation.mutateAsync({
+        preferred_equipment: [],
+      });
+      setResetModalVisible(false);
+      setToastMessage('Özel tercihler sıfırlandı');
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+      toastTimerRef.current = setTimeout(() => {
+        setToastMessage(null);
+      }, 2800);
+    } catch (err: any) {
+      setResetModalVisible(false);
+      Alert.alert('Hata', err?.message || 'Sıfırlama başarısız.');
+    }
   };
 
   return (
@@ -677,6 +690,64 @@ export default function EquipmentPreferencesScreen() {
           </View>
         )}
       </ScrollView>
+
+      {/* Minimalist Kırmızı Sıfırlama Onay Panosu */}
+      <Modal
+        visible={resetModalVisible}
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        onRequestClose={() => setResetModalVisible(false)}
+      >
+        <View style={styles.resetModalBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setResetModalVisible(false)}
+          />
+          <View style={styles.resetModalCard}>
+            <View style={styles.resetIconCircle}>
+              <ResetIcon size={20} color="#FCA5A5" />
+            </View>
+            <Text style={styles.resetModalTitle}>Seçimleri Sıfırla</Text>
+            <Text style={styles.resetModalDesc}>
+              Özel ekipman tercihlerin temizlenip varsayılan salon olanaklarına dönülecek.
+            </Text>
+
+            <View style={styles.resetBtnRow}>
+              <TouchableOpacity
+                style={styles.resetCancelNeonBtn}
+                onPress={() => setResetModalVisible(false)}
+                activeOpacity={0.75}
+                disabled={saveEquipmentMutation.isPending}
+              >
+                <Text style={styles.resetCancelNeonBtnText}>Vazgeç</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.resetConfirmNeonBtn,
+                  saveEquipmentMutation.isPending && { opacity: 0.6 },
+                ]}
+                onPress={() => void confirmResetToDefaultGym()}
+                activeOpacity={0.8}
+                disabled={saveEquipmentMutation.isPending}
+              >
+                {saveEquipmentMutation.isPending ? (
+                  <ActivityIndicator size="small" color="#FCA5A5" />
+                ) : (
+                  <Text style={styles.resetConfirmNeonBtnText}>Sıfırla</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      <TopNeonToast
+        visible={Boolean(toastMessage)}
+        message={toastMessage ?? ''}
+        onDismiss={() => setToastMessage(null)}
+      />
     </SafeAreaView>
   );
 }
@@ -1200,6 +1271,85 @@ const styles = StyleSheet.create({
   inactiveDot: {
     width: 6,
     backgroundColor: 'rgba(255, 255, 255, 0.2)',
+  },
+
+  // ─── Minimalist Kırmızı Sıfırlama Panosu ───
+  resetModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(3, 5, 12, 0.78)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 24,
+  },
+  resetModalCard: {
+    width: '100%',
+    maxWidth: 340,
+    backgroundColor: '#101524',
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderColor: 'rgba(239, 68, 68, 0.55)',
+    padding: 18,
+    alignItems: 'center',
+  },
+  resetIconCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(239, 68, 68, 0.14)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(239, 68, 68, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
+  },
+  resetModalTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: colors.text,
+    marginBottom: 6,
+    textAlign: 'center',
+  },
+  resetModalDesc: {
+    fontSize: 12.5,
+    color: colors.textMuted,
+    textAlign: 'center',
+    lineHeight: 18,
+    marginBottom: 18,
+  },
+  resetBtnRow: {
+    flexDirection: 'row',
+    gap: 10,
+    width: '100%',
+  },
+  resetCancelNeonBtn: {
+    flex: 1,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: 'rgba(148, 163, 184, 0.08)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(148, 163, 184, 0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  resetCancelNeonBtnText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#94A3B8',
+  },
+  resetConfirmNeonBtn: {
+    flex: 1,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: 'rgba(239, 68, 68, 0.16)',
+    borderWidth: 1.5,
+    borderColor: '#EF4444',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  resetConfirmNeonBtnText: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#FCA5A5',
   },
 });
 

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -16,6 +16,7 @@ import Svg, { Path } from 'react-native-svg';
 
 import { useExpertData } from '@/hooks/use-expert';
 import { DangerConfirmModal } from '@/components/ui/alert-panels';
+import { TopNeonToast } from '@/components/ui/top-neon-toast';
 import type { Gym } from '@/types/expert';
 
 // ─── Cyber Dark Renk Paleti ───
@@ -191,6 +192,27 @@ export default function GymsScreen() {
 
   const [gymToDelete, setGymToDelete] = useState<Gym | null>(null);
   const [activeGymIndex, setActiveGymIndex] = useState(0);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showToast = useCallback((message: string) => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    setToastMessage(message);
+    toastTimerRef.current = setTimeout(() => {
+      setToastMessage(null);
+      toastTimerRef.current = null;
+    }, 2800);
+  }, []);
 
   const openAddModal = () => {
     router.push('/(app)/workout-preferences/gym-form' as never);
@@ -214,6 +236,7 @@ export default function GymsScreen() {
       await deleteGymMutation.mutateAsync(targetGym.id);
       setGymToDelete(null);
       setActiveGymIndex((prev) => Math.max(0, Math.min(prev, Math.max(0, gyms.length - 2))));
+      showToast('Kayıt silindi');
     } catch (err: any) {
       setGymToDelete(null);
       Alert.alert('Hata', err?.message || 'Salon silinemedi.');
@@ -551,6 +574,12 @@ export default function GymsScreen() {
           }
         }}
         onConfirm={handleConfirmDeleteGym}
+      />
+
+      <TopNeonToast
+        visible={toastMessage !== null}
+        message={toastMessage ?? ''}
+        onDismiss={() => setToastMessage(null)}
       />
     </SafeAreaView>
   );

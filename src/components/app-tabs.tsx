@@ -5,9 +5,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   DashboardIcon,
+  ExpertSystemIcon,
   NutritionIcon,
   ProfileIcon,
-  ProgramIcon,
   ProgressIcon,
   WorkoutIcon,
 } from '@/components/tab-icons';
@@ -125,10 +125,10 @@ export default function AppTabs() {
       />
 
       <Tabs.Screen
-        name="program"
+        name="expert"
         options={{
-          title: 'Özel Program',
-          tabBarIcon: ({ color }) => <ProgramIcon color={color} size={20} />,
+          title: 'Uzman Sistem',
+          tabBarIcon: ({ color }) => <ExpertSystemIcon color={color} size={20} />,
         }}
       />
 

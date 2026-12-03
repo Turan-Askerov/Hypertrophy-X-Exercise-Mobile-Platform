@@ -19,20 +19,19 @@ import Reanimated, {
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import Svg, { Path } from 'react-native-svg';
 
 import { DomsHealthPane } from '@/components/expert/doms-form';
 import {
-  AlertTriangleIcon,
-  CheckIcon,
   HealthDeletePreviewCard,
   computeHealthCounts,
   flattenDomsHistory,
 } from '@/components/expert/health-shared';
 import { InjuriesHealthPane } from '@/components/expert/injury-picker';
 import { DangerConfirmModal, WorkoutValidationModal } from '@/components/ui/alert-panels';
+import { TopNeonToast } from '@/components/ui/top-neon-toast';
 import { useExpertData } from '@/hooks/use-expert';
 import type { DomsHistoryEntry, InjuryRecord } from '@/types/expert';
 
@@ -69,7 +68,6 @@ function BackIcon({ color = C.text, size = 20 }: { color?: string; size?: number
 
 export default function ExpertHealthScreen() {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
   const params = useLocalSearchParams<{ subtab?: string | string[] }>();
 
@@ -172,7 +170,7 @@ export default function ExpertHealthScreen() {
         muscleGroup: domsToDelete.entry.muscle_group,
       });
       setDomsToDelete(null);
-      showToast('Kas ağrısı kaydı silindi.', 'success');
+      showToast('Kayıt silindi', 'success');
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Kas ağrısı kaydı silinemedi.';
       showToast(msg, 'error');
@@ -184,7 +182,7 @@ export default function ExpertHealthScreen() {
     try {
       await deleteInjuryMutation.mutateAsync(injuryToDelete.entry.id);
       setInjuryToDelete(null);
-      showToast('Sakatlık kaydı silindi.', 'success');
+      showToast('Kayıt silindi', 'success');
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Sakatlık kaydı silinemedi.';
       showToast(msg, 'error');
@@ -411,23 +409,12 @@ export default function ExpertHealthScreen() {
         </KeyboardAvoidingView>
       )}
 
-      {toastState ? (
-        <View
-          pointerEvents="none"
-          style={[
-            styles.toastBanner,
-            { bottom: Math.max(18, insets.bottom + 12) },
-            toastState.tone === 'error' ? styles.toastBannerError : styles.toastBannerSuccess,
-          ]}
-        >
-          {toastState.tone === 'error' ? (
-            <AlertTriangleIcon color="#FB7185" size={16} />
-          ) : (
-            <CheckIcon color={C.emeraldLight} size={16} />
-          )}
-          <Text style={styles.toastText}>{toastState.message}</Text>
-        </View>
-      ) : null}
+      <TopNeonToast
+        visible={toastState !== null}
+        message={toastState?.message ?? ''}
+        tone={toastState?.tone ?? 'success'}
+        onDismiss={() => setToastState(null)}
+      />
 
       <DangerConfirmModal
         visible={domsToDelete !== null}
@@ -640,35 +627,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 14,
     paddingBottom: 32,
-  },
-  toastBanner: {
-    position: 'absolute',
-    left: 18,
-    right: 18,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: 14,
-    borderWidth: 1.2,
-    backgroundColor: '#0D1324',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.45,
-    shadowRadius: 14,
-    elevation: 10,
-  },
-  toastBannerSuccess: {
-    borderColor: 'rgba(16, 185, 129, 0.55)',
-  },
-  toastBannerError: {
-    borderColor: 'rgba(244, 63, 94, 0.55)',
-  },
-  toastText: {
-    flex: 1,
-    fontSize: 12.5,
-    fontWeight: '700',
-    color: '#F8FAFC',
   },
 });

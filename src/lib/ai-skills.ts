@@ -113,11 +113,24 @@ export function getDefaultEnabledSkillIds(): AISkillId[] {
   );
 }
 
+export type AICoachTone = 'scientific' | 'concise' | 'strict';
+
+const TONE_DIRECTIVES: Record<AICoachTone, string> = {
+  scientific:
+    'KOÇ ÜSLUBU (BİLİMSEL): Açıklamalarını fizyolojik ve biyomekanik gerekçelerle destekle, net bilimsel kavramlar kullan.',
+  concise:
+    'KOÇ ÜSLUBU (KISA & NET): Gereksiz açıklamayı kes, doğrudan maddeli tespit ve uygulanabilir aksiyon ver.',
+  strict:
+    'KOÇ ÜSLUBU (SERT ANTRENÖR): Disiplinli, net ve bahanesiz konuş; doğrudan eksikleri ve yapılması gerekenleri söyle.',
+};
+
 export interface BuildCoachSystemPromptOptions {
   /** Kullanıcının aktif ettiği skill ID'leri (kilitli skill'ler otomatik dahil edilir) */
   enabledSkillIds?: AISkillId[];
   /** Paketlenmiş kullanıcı antrenman bağlam JSON'ı */
   userContextJson?: string;
+  /** Koç üslubu */
+  coachTone?: AICoachTone;
 }
 
 /**
@@ -132,9 +145,12 @@ export function buildCoachSystemPrompt(options: BuildCoachSystemPromptOptions = 
     (skill) => skill.locked || requestedSet.has(skill.id)
   );
 
+  const toneDirective = TONE_DIRECTIVES[options.coachTone ?? 'scientific'];
+
   const sections: string[] = [
     '=== HYPERTROPHY-X BİLİMSEL ANALİZ SİSTEM KURALLARI ===',
     ...activeSkills.map((skill) => skill.instruction),
+    toneDirective,
   ];
 
   if (options.userContextJson && options.userContextJson.trim().length > 0) {

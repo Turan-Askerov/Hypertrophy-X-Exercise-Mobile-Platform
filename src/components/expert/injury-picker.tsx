@@ -234,10 +234,10 @@ export function InjuriesHealthPane({
     try {
       if (formDraft.id) {
         await onUpdateInjury(formDraft.id, payload);
-        onToast('Sakatlık kaydı güncellendi.', 'success');
+        onToast('Sakatlık kaydedildi', 'success');
       } else {
         await onCreateInjury(payload);
-        onToast('Sakatlık kaydı eklendi (aktif).', 'success');
+        onToast('Sakatlık kaydedildi', 'success');
       }
       runTransition('backward', () => {
         setDraft(null);
