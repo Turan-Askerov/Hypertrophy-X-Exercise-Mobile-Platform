@@ -25,12 +25,17 @@ import Svg, {
 } from 'react-native-svg';
 
 import { useAuth } from '@/auth/auth-provider';
+import { useExpertData } from '@/hooks/use-expert';
 import { useUser } from '@/hooks/use-user';
 import { useWorkouts } from '@/hooks/use-workouts';
 import {
+  DashboardProgramDay,
   DEFAULT_WEEKLY_SCHEDULE,
+  isRestDayLabel,
   parseCustomProgramWeeks,
+  WEEKDAYS,
 } from '@/lib/custom-program';
+import type { ExpertRecommendation, RecommendationDay } from '@/types/expert';
 
 // ─── Minimalist Vektörel İkonlar ───
 function BellIcon({ size = 18, color = '#A98BFF' }: { size?: number; color?: string }) {
@@ -52,6 +57,20 @@ function ExpertPulseIcon({ size = 15, color = '#C084FC' }: { size?: number; colo
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
       <Path
         d="M3 12h4l3-7 4 14 3-7h4"
+        stroke={color}
+        strokeWidth={2.2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
+function ArrowRightIcon({ size = 15, color = '#38BDF8' }: { size?: number; color?: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M5 12h14M13 6l6 6-6 6"
         stroke={color}
         strokeWidth={2.2}
         strokeLinecap="round"
@@ -375,10 +394,93 @@ type WeekScheduleItem = {
   plannedFocus: string;
   isRest: boolean;
   exercises: any[];
-  status: 'done' | 'today' | 'missed' | 'rest' | 'planned';
+  status: 'done' | 'today' | 'missed' | 'rest' | 'planned' | 'neutral';
   badgeText: string;
   actualWorkout?: any;
 };
+
+function toLocalIsoDate(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function getMondayOfDate(d: Date): Date {
+  const clean = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const distToMon = (clean.getDay() + 6) % 7;
+  clean.setDate(clean.getDate() - distToMon);
+  return clean;
+}
+
+function parseExpertStartDate(rawGeneratedAt?: string | null): Date | null {
+  if (!rawGeneratedAt) return null;
+  const trimmed = String(rawGeneratedAt).trim();
+  if (!trimmed) return null;
+  const isoDateOnly = /^\d{4}-\d{2}-\d{2}$/.exec(trimmed);
+  if (isoDateOnly) {
+    const [y, m, day] = trimmed.split('-').map(Number);
+    return new Date(y, m - 1, day);
+  }
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) {
+    const prefix = trimmed.slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(prefix)) {
+      const [y, m, day] = prefix.split('-').map(Number);
+      return new Date(y, m - 1, day);
+    }
+    return null;
+  }
+  return new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
+}
+
+function recommendationDaysToScheduleDays(
+  days?: RecommendationDay[] | null
+): DashboardProgramDay[] {
+  return Array.from({ length: 7 }, (_, idx) => {
+    const raw = Array.isArray(days) ? days[idx] : undefined;
+    const weekday = WEEKDAYS[idx % WEEKDAYS.length];
+    if (!raw || typeof raw !== 'object') {
+      return {
+        day: weekday,
+        type: 'Dinlenme Günü',
+        focus: 'Aktif Toparlanma',
+        isRest: true,
+        exercises: [],
+      };
+    }
+    const rawType = String(raw.type || raw.session_type || '').trim();
+    const isRest =
+      raw.isRest !== undefined
+        ? Boolean(raw.isRest)
+        : rawType
+          ? isRestDayLabel(rawType)
+          : !(Array.isArray(raw.exercises) && raw.exercises.length > 0);
+    const title = isRest ? rawType || 'Dinlenme Günü' : rawType || 'Antrenman';
+    const focus = String(raw.focus || raw.content_reason || '').trim() || (isRest ? 'Toparlanma ve dinlenme' : 'Uzman önerisi seansı');
+    const exercises = Array.isArray(raw.exercises)
+      ? raw.exercises.map((ex, exIdx) => {
+          const setsCount = Number(ex.sets || (Array.isArray(ex.sets_data) ? ex.sets_data.length : 0) || 3);
+          const repsVal = ex.reps ?? ex.sets_data?.[0]?.reps ?? '8-12';
+          return {
+            index: exIdx + 1,
+            name: String(ex.name || ex.exercise_name || ex.title || `Egzersiz ${exIdx + 1}`),
+            target: focus,
+            setsCount,
+            sets: `${setsCount} set`,
+            reps: `${repsVal} tekrar`,
+          };
+        })
+      : [];
+    return {
+      day: weekday,
+      type: title,
+      focus,
+      isRest,
+      exercises,
+    };
+  });
+}
 
 type MonthDayCellData = {
   kind: 'day';
@@ -413,12 +515,58 @@ const WeekPage = React.memo(function WeekPage({
   width,
   pageIndex,
   scrollX,
+  cascadeTrigger,
+  isCascadeTarget,
 }: {
   schedule: WeekScheduleItem[];
   width: number;
   pageIndex: number;
   scrollX: Animated.Value;
+  cascadeTrigger: number;
+  isCascadeTarget: boolean;
 }) {
+  const [cardAnims] = useState(() =>
+    Array.from({ length: 7 }, () => new Animated.Value(1))
+  );
+  const lastTriggerRef = useRef(0);
+
+  useEffect(() => {
+    if (cascadeTrigger <= 0 || cascadeTrigger === lastTriggerRef.current) {
+      return;
+    }
+    lastTriggerRef.current = cascadeTrigger;
+
+    if (!isCascadeTarget) {
+      cardAnims.forEach((anim) => {
+        anim.stopAnimation();
+        anim.setValue(1);
+      });
+      return;
+    }
+
+    cardAnims.forEach((anim) => {
+      anim.stopAnimation();
+      anim.setValue(0);
+    });
+
+    const composite = Animated.stagger(
+      55,
+      cardAnims.map((anim) =>
+        Animated.timing(anim, {
+          toValue: 1,
+          duration: 360,
+          easing: Easing.bezier(0.25, 1, 0.5, 1),
+          useNativeDriver: Platform.OS !== 'web',
+        })
+      )
+    );
+    composite.start();
+
+    return () => {
+      composite.stop();
+    };
+  }, [cascadeTrigger, isCascadeTarget, cardAnims]);
+
   const inputRange = [(pageIndex - 1) * width, pageIndex * width, (pageIndex + 1) * width];
   const pageOpacity = scrollX.interpolate({
     inputRange,
@@ -447,9 +595,16 @@ const WeekPage = React.memo(function WeekPage({
           const isDone = item.status === 'done';
           const isMissed = item.status === 'missed';
           const isRest = item.status === 'rest';
+          const cardAnim = cardAnims[idx];
+          const cardTranslateY = cardAnim
+            ? cardAnim.interpolate({
+                inputRange: [0, 1],
+                outputRange: [-18, 0],
+              })
+            : 0;
 
           return (
-            <View
+            <Animated.View
               key={`${item.dateIso}-${idx}`}
               style={[
                 styles.programCard,
@@ -457,6 +612,12 @@ const WeekPage = React.memo(function WeekPage({
                 isMissed && styles.cardMissed,
                 isRest && styles.cardRest,
                 isToday && styles.cardToday,
+                cardAnim
+                  ? {
+                      opacity: cardAnim,
+                      transform: [{ translateY: cardTranslateY }],
+                    }
+                  : null,
               ]}
             >
               <View style={styles.cardTopRow}>
@@ -478,29 +639,31 @@ const WeekPage = React.memo(function WeekPage({
                   <Text style={styles.cardSub}>{item.subtitle}</Text>
                 </View>
 
-                <View
-                  style={[
-                    styles.statusBadge,
-                    isDone && styles.statusBadgeDone,
-                    isMissed && styles.statusBadgeMissed,
-                    isRest && styles.statusBadgeRest,
-                    isToday && styles.statusBadgeToday,
-                  ]}
-                >
-                  <Text
+                {item.badgeText.trim().length > 0 ? (
+                  <View
                     style={[
-                      styles.statusBadgeText,
-                      isDone && styles.statusBadgeTextDone,
-                      isMissed && styles.statusBadgeTextMissed,
-                      isRest && styles.statusBadgeTextRest,
-                      isToday && styles.statusBadgeTextToday,
+                      styles.statusBadge,
+                      isDone && styles.statusBadgeDone,
+                      isMissed && styles.statusBadgeMissed,
+                      isRest && styles.statusBadgeRest,
+                      isToday && styles.statusBadgeToday,
                     ]}
                   >
-                    {item.badgeText}
-                  </Text>
-                </View>
+                    <Text
+                      style={[
+                        styles.statusBadgeText,
+                        isDone && styles.statusBadgeTextDone,
+                        isMissed && styles.statusBadgeTextMissed,
+                        isRest && styles.statusBadgeTextRest,
+                        isToday && styles.statusBadgeTextToday,
+                      ]}
+                    >
+                      {item.badgeText}
+                    </Text>
+                  </View>
+                ) : null}
               </View>
-            </View>
+            </Animated.View>
           );
         })}
       </Animated.View>
@@ -643,9 +806,11 @@ export default function DashboardScreen() {
   const { state } = useAuth();
   const { user } = useUser();
   const { workouts } = useWorkouts();
+  const { expertData } = useExpertData();
 
   // Durum Yönetimi: Sekmeler & Hero Akordiyon (Kullanıcı isteği: default kapalı)
   const [viewTab, setViewTab] = useState<'weekly' | 'monthly'>('weekly');
+  const isWeeklyView = viewTab === 'weekly';
   const [isHeroOpen, setIsHeroOpen] = useState<boolean>(false);
   const [isHeroMounted, setIsHeroMounted] = useState<boolean>(false);
   const [heroContentHeight, setHeroContentHeight] = useState<number>(360);
@@ -866,6 +1031,141 @@ export default function DashboardScreen() {
     activeMonthIndexRef.current = activeMonthIndex;
   }, [activeMonthIndex]);
 
+  // Kayıtlı gerçek antrenmanların haritası
+  const workoutDatesMap = useMemo(() => {
+    const map = new Map<string, (typeof workouts)[0]>();
+    workouts.forEach((w) => {
+      map.set(w.date, w);
+    });
+    return map;
+  }, [workouts]);
+
+  // ─── KULLANICININ ÖZEL PROGRAMI & UZMAN SİSTEM ÖNERİSİ ───
+  const userCustomSplit = user?.custom_split;
+  const userDashboardPreferencesRaw = user?.dashboard_preferences;
+
+  const { baseProgram, hasCustomProgram } = useMemo(() => {
+    const parsed = parseCustomProgramWeeks(userCustomSplit);
+    return {
+      baseProgram: parsed.firstWeekDashboardDays,
+      hasCustomProgram: parsed.hasCustomProgram,
+    };
+  }, [userCustomSplit]);
+
+  const parsedDashboardPrefs = useMemo(() => {
+    if (!userDashboardPreferencesRaw) return {} as Record<string, unknown>;
+    if (typeof userDashboardPreferencesRaw === 'object') {
+      return userDashboardPreferencesRaw as Record<string, unknown>;
+    }
+    if (typeof userDashboardPreferencesRaw === 'string') {
+      try {
+        const parsed = JSON.parse(userDashboardPreferencesRaw);
+        return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+      } catch {
+        return {} as Record<string, unknown>;
+      }
+    }
+    return {} as Record<string, unknown>;
+  }, [userDashboardPreferencesRaw]);
+
+  const expertRecommendation: ExpertRecommendation | null = useMemo(() => {
+    const fromExpert = expertData?.recommendation;
+    if (fromExpert && Array.isArray(fromExpert.weeks) && fromExpert.weeks.length > 0) {
+      return fromExpert;
+    }
+    const rawPrefRec = parsedDashboardPrefs.expert_recommendation as ExpertRecommendation | undefined;
+    if (rawPrefRec && Array.isArray(rawPrefRec.weeks) && rawPrefRec.weeks.length > 0) {
+      return rawPrefRec;
+    }
+    return null;
+  }, [expertData?.recommendation, parsedDashboardPrefs]);
+
+  const [manualProgramSource, setManualProgramSource] = useState<'custom' | 'expert' | null>(null);
+  const [sourceCascadeTrigger, setSourceCascadeTrigger] = useState(0);
+
+  const defaultProgramSource: 'custom' | 'expert' = useMemo(() => {
+    if (hasCustomProgram) return 'custom';
+    if (expertRecommendation) return 'expert';
+    return 'custom';
+  }, [hasCustomProgram, expertRecommendation]);
+
+  const programSource: 'custom' | 'expert' = manualProgramSource ?? defaultProgramSource;
+
+  const handleSelectProgramSource = (nextSource: 'custom' | 'expert') => {
+    if (!isWeeklyView || nextSource === programSource) return;
+    setManualProgramSource(nextSource);
+    setSourceCascadeTrigger((prev) => prev + 1);
+  };
+
+  const expertStartDate = useMemo(
+    () => parseExpertStartDate(expertRecommendation?.generated_at),
+    [expertRecommendation?.generated_at]
+  );
+
+  const expertStartIso = useMemo(
+    () => (expertStartDate ? toLocalIsoDate(expertStartDate) : null),
+    [expertStartDate]
+  );
+
+  const elapsedExpertWeeks = useMemo(() => {
+    if (!expertStartDate) return 0;
+    const todayMon = getMondayOfDate(today);
+    const startMon = getMondayOfDate(expertStartDate);
+    const diffWeeks = Math.floor((todayMon.getTime() - startMon.getTime()) / (7 * 24 * 60 * 60 * 1000));
+    return Math.max(0, diffWeeks);
+  }, [expertStartDate, today]);
+
+  const weekOffsets = useMemo(() => {
+    if (programSource === 'custom') {
+      return [-4, -3, -2, -1, 0];
+    }
+    const weeksLen = expertRecommendation?.weeks?.length ?? 0;
+    if (!weeksLen) {
+      return [0];
+    }
+    const minBack = -Math.min(3, elapsedExpertWeeks);
+    const maxForward =
+      weeksLen <= 1
+        ? 0
+        : elapsedExpertWeeks < weeksLen - 1
+          ? weeksLen - 1 - elapsedExpertWeeks
+          : Math.min(weeksLen - 1, 3);
+    const result: number[] = [];
+    for (let o = minBack; o <= maxForward; o += 1) {
+      result.push(o);
+    }
+    return result.length > 0 ? result : [0];
+  }, [programSource, expertRecommendation?.weeks?.length, elapsedExpertWeeks]);
+
+  const thisWeekIndex = useMemo(() => {
+    const idx = weekOffsets.indexOf(0);
+    return idx >= 0 ? idx : 0;
+  }, [weekOffsets]);
+
+  const maxWeekIndex = Math.max(0, weekOffsets.length - 1);
+  const maxWeekIndexRef = useRef(maxWeekIndex);
+
+  useEffect(() => {
+    maxWeekIndexRef.current = maxWeekIndex;
+  }, [maxWeekIndex]);
+
+  const weekOffsetsKey = weekOffsets.join(',');
+  const prevWeekModeKeyRef = useRef('');
+
+  useEffect(() => {
+    const modeKey = `${programSource}:${weekOffsetsKey}`;
+    if (prevWeekModeKeyRef.current !== modeKey) {
+      prevWeekModeKeyRef.current = modeKey;
+      activeWeekIndexRef.current = thisWeekIndex;
+      setActiveWeekIndex(thisWeekIndex);
+      const targetX = thisWeekIndex * containerWidth;
+      requestAnimationFrame(() => {
+        weekScrollRef.current?.scrollTo({ x: targetX, animated: false });
+        weekScrollX.setValue(targetX);
+      });
+    }
+  }, [programSource, weekOffsetsKey, thisWeekIndex, containerWidth, weekScrollX]);
+
   const handlePrevWeek = () => {
     if (activeWeekIndex > 0) {
       const target = activeWeekIndex - 1;
@@ -877,7 +1177,7 @@ export default function DashboardScreen() {
   };
 
   const handleNextWeek = () => {
-    if (activeWeekIndex < 4) {
+    if (activeWeekIndex < maxWeekIndex) {
       const target = activeWeekIndex + 1;
       isProgrammaticWeekScrollRef.current = true;
       activeWeekIndexRef.current = target;
@@ -899,7 +1199,7 @@ export default function DashboardScreen() {
   useEffect(() => {
     const listenerId = weekScrollX.addListener(({ value }) => {
       if (isProgrammaticWeekScrollRef.current || containerWidth <= 0) return;
-      const idx = Math.max(0, Math.min(4, Math.round(value / containerWidth)));
+      const idx = Math.max(0, Math.min(maxWeekIndexRef.current, Math.round(value / containerWidth)));
       if (idx !== activeWeekIndexRef.current) {
         activeWeekIndexRef.current = idx;
         setActiveWeekIndex(idx);
@@ -919,27 +1219,21 @@ export default function DashboardScreen() {
     });
   }, [monthGridWidth, monthScrollX]);
 
-  // Kayıtlı gerçek antrenmanların haritası
-  const workoutDatesMap = useMemo(() => {
-    const map = new Map<string, (typeof workouts)[0]>();
-    workouts.forEach((w) => {
-      map.set(w.date, w);
-    });
-    return map;
-  }, [workouts]);
-
-  // ─── KULLANICININ ÖZEL PROGRAMI VEYA STANDART UZMAN SPLİTİ ───
-  const userCustomSplit = user?.custom_split;
-  const { baseProgram, hasCustomProgram } = useMemo(() => {
-    const parsed = parseCustomProgramWeeks(userCustomSplit);
-    return {
-      baseProgram: parsed.firstWeekDashboardDays,
-      hasCustomProgram: parsed.hasCustomProgram,
-    };
-  }, [userCustomSplit]);
-
   const buildWeekSchedule = React.useCallback(
-    (offset: number) => {
+    (offset: number, sourceOverride?: 'custom' | 'expert') => {
+      const targetSource = sourceOverride ?? programSource;
+      const isExpertActive =
+        targetSource === 'expert' &&
+        Boolean(expertRecommendation?.weeks?.length);
+
+      const weeksList = expertRecommendation?.weeks ?? [];
+      let activeDaysPool: DashboardProgramDay[] = baseProgram;
+      if (isExpertActive && weeksList.length > 0) {
+        const rawWeekIdx = elapsedExpertWeeks + offset;
+        const safeWeekIdx = ((rawWeekIdx % weeksList.length) + weeksList.length) % weeksList.length;
+        activeDaysPool = recommendationDaysToScheduleDays(weeksList[safeWeekIdx]?.days);
+      }
+
       // Haftanın (Pazartesi - Pazar) gün tarihlerini hesapla
       const dayOfWeek = today.getDay(); // 0: Pazar, 1: Pazartesi
       const distToMon = (dayOfWeek + 6) % 7; // Pazartesi = 0
@@ -947,7 +1241,13 @@ export default function DashboardScreen() {
       const dayLabelsTR = ['PZT', 'SAL', 'ÇAR', 'PER', 'CUM', 'CMT', 'PAZ'];
       const fullDayLabelsTR = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
 
-      const weekDates = [];
+      const weekDates: {
+        dateIso: string;
+        dayNum: string;
+        dayName: string;
+        fullDayName: string;
+        index: number;
+      }[] = [];
       for (let i = 0; i < 7; i++) {
         const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - distToMon + offset * 7 + i);
         const y = d.getFullYear();
@@ -963,8 +1263,8 @@ export default function DashboardScreen() {
       }
 
       // Başlangıç haftalık kartlarını oluştur
-      const result = weekDates.map((wDate, idx) => {
-        const base = baseProgram[idx] || DEFAULT_WEEKLY_SCHEDULE[idx];
+      const result: WeekScheduleItem[] = weekDates.map((wDate, idx) => {
+        const base = activeDaysPool[idx] || DEFAULT_WEEKLY_SCHEDULE[idx];
         const focusText = base.focus || (base.isRest ? 'Toparlanma ve dinlenme' : 'Genel antrenman');
         return {
           dayNum: wDate.dayNum,
@@ -976,9 +1276,9 @@ export default function DashboardScreen() {
           plannedFocus: focusText,
           isRest: !!base.isRest,
           exercises: base.exercises || [],
-          status: 'planned' as 'done' | 'today' | 'missed' | 'rest' | 'planned',
+          status: 'planned',
           badgeText: 'Planlandı',
-          actualWorkout: undefined as (typeof workouts)[0] | undefined,
+          actualWorkout: undefined,
         };
       });
 
@@ -991,9 +1291,27 @@ export default function DashboardScreen() {
         }
       }
 
+      const isPreExpertStart = (idx: number) =>
+        isExpertActive && Boolean(expertStartIso && weekDates[idx].dateIso < expertStartIso);
+
       if (offset === 0) {
         // 5. Adaptif Seans Yer Değiştirme (Dinamik Reconcile & Swap Logic - Sadece Bu Hafta için)
         for (const [sourceIndex, actual] of actualSlots.entries()) {
+          if (isPreExpertStart(sourceIndex)) {
+            result[sourceIndex].title = formatSessionTitle(actual.session_type || result[sourceIndex].title);
+            result[sourceIndex].subtitle = actual.exercises?.length
+              ? `${actual.exercises.length} Egzersiz Tamamlandı`
+              : (result[sourceIndex].subtitle || 'Antrenman tamamlandı');
+            result[sourceIndex].isRest = false;
+            result[sourceIndex].status = 'done';
+            result[sourceIndex].badgeText = 'Yapıldı ✓';
+            result[sourceIndex].actualWorkout = actual;
+            if (actual.exercises && actual.exercises.length > 0) {
+              result[sourceIndex].exercises = actual.exercises;
+            }
+            continue;
+          }
+
           const actualKind = getSessionKind(actual.session_type);
           if (!actualKind || actualKind === 'rest') continue;
 
@@ -1013,7 +1331,7 @@ export default function DashboardScreen() {
           const candidates = [
             ...Array.from({ length: 7 - sourceIndex - 1 }, (_, k) => sourceIndex + 1 + k),
             ...Array.from({ length: sourceIndex }, (_, k) => sourceIndex - 1 - k),
-          ];
+          ].filter((idx) => !isPreExpertStart(idx));
 
           let targetIndex = candidates.find(
             (idx) =>
@@ -1064,7 +1382,10 @@ export default function DashboardScreen() {
         const todayIndex = distToMon;
         for (let i = 0; i < 7; i++) {
           if (!actualSlots.has(i)) {
-            if (i < todayIndex) {
+            if (isPreExpertStart(i)) {
+              result[i].status = 'neutral';
+              result[i].badgeText = '';
+            } else if (i < todayIndex) {
               if (result[i].isRest) {
                 result[i].status = 'rest';
                 result[i].badgeText = 'Dinlenme ☾';
@@ -1091,7 +1412,7 @@ export default function DashboardScreen() {
             }
           }
         }
-      } else {
+      } else if (offset < 0) {
         // GEÇMİŞ HAFTALAR İÇİN (offset < 0)
         // Hangi günler antrenman yapılmışsa doğrudan gösterilir
         for (let i = 0; i < 7; i++) {
@@ -1108,6 +1429,9 @@ export default function DashboardScreen() {
             if (actual.exercises && actual.exercises.length > 0) {
               result[i].exercises = actual.exercises;
             }
+          } else if (isPreExpertStart(i)) {
+            result[i].status = 'neutral';
+            result[i].badgeText = '';
           } else {
             if (result[i].isRest) {
               result[i].status = 'rest';
@@ -1118,11 +1442,30 @@ export default function DashboardScreen() {
             }
           }
         }
+      } else {
+        // GELECEK HAFTALAR İÇİN (offset > 0 - çok haftalı uzman sistemi)
+        for (let i = 0; i < 7; i++) {
+          if (result[i].isRest) {
+            result[i].status = 'rest';
+            result[i].badgeText = 'Dinlenme ☾';
+          } else {
+            result[i].status = 'planned';
+            result[i].badgeText = 'Planlandı';
+          }
+        }
       }
 
       return result;
     },
-    [baseProgram, today, workoutDatesMap]
+    [
+      programSource,
+      expertRecommendation,
+      baseProgram,
+      elapsedExpertWeeks,
+      today,
+      workoutDatesMap,
+      expertStartIso,
+    ]
   );
 
   const getWeekInfo = React.useCallback(
@@ -1139,9 +1482,9 @@ export default function DashboardScreen() {
 
       let label = 'Bu Hafta';
       if (offset === -1) label = 'Geçen Hafta';
-      else if (offset === -2) label = '2 Hafta Önce';
-      else if (offset === -3) label = '3 Hafta Önce';
-      else if (offset === -4) label = '4 Hafta Önce';
+      else if (offset < -1) label = `${Math.abs(offset)} Hafta Önce`;
+      else if (offset === 1) label = 'Gelecek Hafta';
+      else if (offset > 1) label = `${offset} Hafta Sonra`;
 
       const mMonth = monthNamesTR[monday.getMonth()];
       const sMonth = monthNamesTR[sunday.getMonth()];
@@ -1158,11 +1501,9 @@ export default function DashboardScreen() {
     [today]
   );
 
-  const WEEK_OFFSETS = useMemo(() => [-4, -3, -2, -1, 0] as const, []);
-
-  // 5 Haftalık Tüm Veriler Önceden Hazırlanır (Yatay kaydırma anında yan yana durur)
+  // Haftalık Tüm Veriler Önceden Hazırlanır (Yatay kaydırma anında yan yana durur)
   const allWeeksData = useMemo(() => {
-    return WEEK_OFFSETS.map((offset) => {
+    return weekOffsets.map((offset) => {
       const schedule = buildWeekSchedule(offset);
       const info = getWeekInfo(offset);
       return {
@@ -1171,12 +1512,19 @@ export default function DashboardScreen() {
         info,
       };
     });
-  }, [WEEK_OFFSETS, buildWeekSchedule, getWeekInfo]);
+  }, [weekOffsets, buildWeekSchedule, getWeekInfo]);
 
-  const currentWeekItem = allWeeksData[activeWeekIndex] || allWeeksData[4];
+  const currentWeekItem = allWeeksData[activeWeekIndex] || allWeeksData[thisWeekIndex] || allWeeksData[0];
 
-  // Bugünün planı kartı için veriler (Haftalık uyumlaştırılmış plandan otomatik çekilir - daima mevcut hafta)
-  const currentWeekSchedule = useMemo(() => buildWeekSchedule(0), [buildWeekSchedule]);
+  // Bugünün planı kartı için veriler (Aktif kaynak)
+  const todayEffectiveSource: 'custom' | 'expert' =
+    programSource === 'expert' && Boolean(expertRecommendation?.weeks?.length)
+      ? 'expert'
+      : 'custom';
+  const currentWeekSchedule = useMemo(
+    () => buildWeekSchedule(0, todayEffectiveSource),
+    [buildWeekSchedule, todayEffectiveSource]
+  );
   const todayIndex = useMemo(() => (today.getDay() + 6) % 7, [today]);
   const todayCard = useMemo(
     () => currentWeekSchedule[todayIndex] || currentWeekSchedule[0],
@@ -1723,49 +2071,67 @@ export default function DashboardScreen() {
             <Text style={styles.sectionTitle}>Antrenman Programım</Text>
             <View style={styles.programSourceRow}>
               <TouchableOpacity
+                disabled={!isWeeklyView}
                 style={[
                   styles.programSourceChip,
-                  hasCustomProgram && styles.programSourceChipActive,
+                  isWeeklyView && programSource === 'custom' && styles.programSourceChipActive,
+                  !isWeeklyView && styles.programSourceChipDisabled,
                 ]}
                 activeOpacity={0.7}
                 hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
                 accessibilityRole="button"
-                accessibilityLabel="Özel programım sayfasına git"
-                onPress={() => router.push('/(app)/program/custom')}
+                accessibilityLabel="Özel programım kartını göster"
+                accessibilityState={{ disabled: !isWeeklyView, selected: isWeeklyView && programSource === 'custom' }}
+                onPress={() => handleSelectProgramSource('custom')}
               >
                 <Text
                   style={[
                     styles.programSourceChipText,
-                    hasCustomProgram && styles.programSourceChipTextActive,
+                    isWeeklyView && programSource === 'custom' && styles.programSourceChipTextActive,
+                    !isWeeklyView && styles.programSourceChipTextDisabled,
                   ]}
                 >
                   Özel
                 </Text>
               </TouchableOpacity>
-              <Text style={styles.programSourceSep}>/</Text>
+              <Text style={[styles.programSourceSep, !isWeeklyView && styles.programSourceSepDisabled]}>/</Text>
               <TouchableOpacity
+                disabled={!isWeeklyView}
                 style={[
                   styles.programSourceChip,
-                  !hasCustomProgram && styles.programSourceChipActive,
+                  isWeeklyView && programSource === 'expert' && styles.programSourceChipActive,
+                  !isWeeklyView && styles.programSourceChipDisabled,
                 ]}
                 activeOpacity={0.7}
                 hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
                 accessibilityRole="button"
-                accessibilityLabel="Uzman önerisi sayfasına git"
-                onPress={() => router.push('/(app)/expert/recommendation')}
+                accessibilityLabel="Uzman sistemi öneri kartını göster"
+                accessibilityState={{ disabled: !isWeeklyView, selected: isWeeklyView && programSource === 'expert' }}
+                onPress={() => handleSelectProgramSource('expert')}
               >
                 <Text
                   style={[
                     styles.programSourceChipText,
-                    !hasCustomProgram && styles.programSourceChipTextActive,
+                    isWeeklyView && programSource === 'expert' && styles.programSourceChipTextActive,
+                    !isWeeklyView && styles.programSourceChipTextDisabled,
                   ]}
                 >
                   Uzman
                 </Text>
               </TouchableOpacity>
-              <Text style={styles.programSourceSuffix}>Programım</Text>
             </View>
           </View>
+
+          <TouchableOpacity
+            style={styles.programPoolArrowBtn}
+            activeOpacity={0.75}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            accessibilityRole="button"
+            accessibilityLabel="Program Havuzu sayfasına git"
+            onPress={() => router.push('/(app)/program/pool')}
+          >
+            <ArrowRightIcon size={18} color="#38BDF8" />
+          </TouchableOpacity>
         </View>
 
         {/* Hafta / Ay Geçiş Düğmeleri (Kayan Akıcı Gösterge) */}
@@ -1862,103 +2228,151 @@ export default function DashboardScreen() {
               }}
             >
               <View style={styles.weeklyBoard}>
-                {/* Eğer özel programı yoksa Web stili yönlendirici banner (Sadece bu haftada) */}
-                {activeWeekIndex === 4 && !hasCustomProgram && (
-                  <TouchableOpacity
-                    style={[styles.noProgramBanner, { marginBottom: 10 }]}
-                    activeOpacity={0.8}
-                    onPress={() => router.push('/(app)/program/custom')}
-                  >
-                    <View style={styles.noProgramIconWrap}>
-                      <Text style={styles.noProgramIconText}>⚡</Text>
+                {programSource === 'expert' && !expertRecommendation?.weeks?.length ? (
+                  <View style={styles.expertStateCard}>
+                    <View style={styles.expertStateIconBadge}>
+                      <ExpertPulseIcon size={20} color="#55D6FF" />
                     </View>
-                    <View style={styles.noProgramTexts}>
-                      <Text style={styles.noProgramTitle}>Uzman Önerisi Aktif (Standart Split)</Text>
-                      <Text style={styles.noProgramDesc}>
-                        Kendine özel haftalık splitini yazmak ve egzersizlerini belirlemek için dokun.
-                      </Text>
-                    </View>
-                    <Text style={styles.noProgramArrow}>→</Text>
-                  </TouchableOpacity>
-                )}
-
-                {/* Hafta Gezinme Başlığı (Aylık Takvim gibi Oklar & Başlık) */}
-                <View style={styles.weekCenterNav}>
-                  <TouchableOpacity
-                    style={[styles.weekArrowBtn, activeWeekIndex <= 0 && styles.arrowBtnDisabled]}
-                    onPress={handlePrevWeek}
-                    disabled={activeWeekIndex <= 0}
-                    activeOpacity={0.7}
-                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                  >
-                    <Text style={[styles.weekArrowText, activeWeekIndex <= 0 && styles.arrowTextDisabled]}>‹</Text>
-                  </TouchableOpacity>
-
-                  <View style={styles.weekTitleWrap}>
-                    <Text style={styles.weekTitleText}>{currentWeekItem.info.label}</Text>
-                    <Text style={styles.weekRangeText}>{currentWeekItem.info.rangeText}</Text>
+                    <Text style={styles.expertStateTitle}>Uzman Split Programı Henüz Oluşturulmadı</Text>
+                    <Text style={styles.expertStateDesc}>
+                      Profiline, ekipmanlarına ve kas hedeflerine özel haftalık uzman programı üretebilirsin.
+                    </Text>
+                    <TouchableOpacity
+                      style={styles.expertStatePrimaryBtn}
+                      activeOpacity={0.8}
+                      onPress={() => router.push('/(app)/expert/recommendation')}
+                    >
+                      <Text style={styles.expertStatePrimaryBtnText}>Uzman Sisteminden Program Üret →</Text>
+                    </TouchableOpacity>
                   </View>
+                ) : (
+                  <>
+                    {/* Eğer özel programı yoksa Web stili yönlendirici banner (Sadece Özel görünüm & bu haftada) */}
+                    {programSource === 'custom' && activeWeekIndex === thisWeekIndex && !hasCustomProgram ? (
+                      <TouchableOpacity
+                        style={[styles.noProgramBanner, { marginBottom: 10 }]}
+                        activeOpacity={0.8}
+                        onPress={() => router.push('/(app)/program/custom')}
+                      >
+                        <View style={styles.noProgramIconWrap}>
+                          <Text style={styles.noProgramIconText}>⚡</Text>
+                        </View>
+                        <View style={styles.noProgramTexts}>
+                          <Text style={styles.noProgramTitle}>Özel Program Henüz Tanımlanmadı</Text>
+                          <Text style={styles.noProgramDesc}>
+                            Kendine özel haftalık splitini yazmak ve egzersizlerini belirlemek için dokun.
+                          </Text>
+                        </View>
+                        <Text style={styles.noProgramArrow}>→</Text>
+                      </TouchableOpacity>
+                    ) : null}
 
-                  <TouchableOpacity
-                    style={[styles.weekArrowBtn, activeWeekIndex >= 4 && styles.arrowBtnDisabled]}
-                    onPress={handleNextWeek}
-                    disabled={activeWeekIndex >= 4}
-                    activeOpacity={0.7}
-                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                  >
-                    <Text style={[styles.weekArrowText, activeWeekIndex >= 4 && styles.arrowTextDisabled]}>›</Text>
-                  </TouchableOpacity>
-                </View>
+                    {/* Hafta Gezinme Başlığı (Aylık Takvim gibi Oklar & Başlık) */}
+                    <View style={styles.weekCenterNav}>
+                      <TouchableOpacity
+                        style={[styles.weekArrowBtn, activeWeekIndex <= 0 && styles.arrowBtnDisabled]}
+                        onPress={handlePrevWeek}
+                        disabled={activeWeekIndex <= 0}
+                        activeOpacity={0.7}
+                        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                      >
+                        <Text style={[styles.weekArrowText, activeWeekIndex <= 0 && styles.arrowTextDisabled]}>‹</Text>
+                      </TouchableOpacity>
 
-                {/* Modern Yatay Paging ScrollView: Yumuşak ivmelenme ve sayfa geçiş animasyonu */}
-                <View
-                  style={styles.weekContainer}
-                  onLayout={(e) => {
-                    const w = e.nativeEvent.layout.width;
-                    if (w > 0 && Math.abs(w - containerWidth) > 1) {
-                      setContainerWidth(w);
-                    }
-                  }}
-                >
-                  <Animated.ScrollView
-                    ref={weekScrollRef}
-                    horizontal
-                    pagingEnabled={true}
-                    decelerationRate="normal"
-                    showsHorizontalScrollIndicator={false}
-                    nestedScrollEnabled={true}
-                    directionalLockEnabled={true}
-                    overScrollMode="never"
-                    scrollEventThrottle={16}
-                    contentOffset={{ x: 4 * containerWidth, y: 0 }}
-                    onScrollBeginDrag={() => {
-                      isProgrammaticWeekScrollRef.current = false;
-                    }}
-                    onScroll={Animated.event(
-                      [{ nativeEvent: { contentOffset: { x: weekScrollX } } }],
-                      { useNativeDriver: Platform.OS !== 'web' }
-                    )}
-                    onMomentumScrollEnd={(e) => {
-                      isProgrammaticWeekScrollRef.current = false;
-                      const x = e.nativeEvent.contentOffset.x;
-                      const idx = Math.max(0, Math.min(4, Math.round(x / containerWidth)));
-                      if (idx !== activeWeekIndexRef.current) {
-                        activeWeekIndexRef.current = idx;
-                        setActiveWeekIndex(idx);
-                      }
-                    }}
-                  >
-                    {allWeeksData.map((weekItem, wIndex) => (
-                      <WeekPage
-                        key={`week-${weekItem.offset}`}
-                        schedule={weekItem.schedule}
-                        width={containerWidth}
-                        pageIndex={wIndex}
-                        scrollX={weekScrollX}
-                      />
-                    ))}
-                  </Animated.ScrollView>
-                </View>
+                      <View style={styles.weekTitleWrap}>
+                        <Text style={styles.weekTitleText}>{currentWeekItem.info.label}</Text>
+                        <Text style={styles.weekRangeText}>{currentWeekItem.info.rangeText}</Text>
+                      </View>
+
+                      <TouchableOpacity
+                        style={[styles.weekArrowBtn, activeWeekIndex >= maxWeekIndex && styles.arrowBtnDisabled]}
+                        onPress={handleNextWeek}
+                        disabled={activeWeekIndex >= maxWeekIndex}
+                        activeOpacity={0.7}
+                        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                      >
+                        <Text style={[styles.weekArrowText, activeWeekIndex >= maxWeekIndex && styles.arrowTextDisabled]}>›</Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    {/* Modern Yatay Paging ScrollView: Yumuşak ivmelenme ve sayfa geçiş animasyonu */}
+                    <View
+                      style={styles.weekContainer}
+                      onLayout={(e) => {
+                        const w = e.nativeEvent.layout.width;
+                        if (w > 0 && Math.abs(w - containerWidth) > 1) {
+                          setContainerWidth(w);
+                        }
+                      }}
+                    >
+                      <Animated.ScrollView
+                        key={`week-pager-${programSource}-${weekOffsetsKey}`}
+                        ref={weekScrollRef}
+                        horizontal
+                        pagingEnabled={true}
+                        scrollEnabled={allWeeksData.length > 1}
+                        decelerationRate="normal"
+                        showsHorizontalScrollIndicator={false}
+                        nestedScrollEnabled={true}
+                        directionalLockEnabled={true}
+                        overScrollMode="never"
+                        scrollEventThrottle={16}
+                        contentOffset={{ x: thisWeekIndex * containerWidth, y: 0 }}
+                        onScrollBeginDrag={() => {
+                          isProgrammaticWeekScrollRef.current = false;
+                        }}
+                        onScroll={Animated.event(
+                          [{ nativeEvent: { contentOffset: { x: weekScrollX } } }],
+                          { useNativeDriver: Platform.OS !== 'web' }
+                        )}
+                        onMomentumScrollEnd={(e) => {
+                          isProgrammaticWeekScrollRef.current = false;
+                          const x = e.nativeEvent.contentOffset.x;
+                          const idx = Math.max(0, Math.min(maxWeekIndex, Math.round(x / containerWidth)));
+                          if (idx !== activeWeekIndexRef.current) {
+                            activeWeekIndexRef.current = idx;
+                            setActiveWeekIndex(idx);
+                          }
+                        }}
+                      >
+                        {allWeeksData.map((weekItem, wIndex) => (
+                          <WeekPage
+                            key={`week-${programSource}-${weekItem.offset}`}
+                            schedule={weekItem.schedule}
+                            width={containerWidth}
+                            pageIndex={wIndex}
+                            scrollX={weekScrollX}
+                            cascadeTrigger={sourceCascadeTrigger}
+                            isCascadeTarget={weekItem.offset === 0}
+                          />
+                        ))}
+                      </Animated.ScrollView>
+                    </View>
+
+                    {/* Uzman Önerisi alt şeridi (Programın İsmi ve Düzenle butonu) */}
+                    {programSource === 'expert' && expertRecommendation ? (
+                      <View style={styles.expertBoardFooterBar}>
+                        <View style={styles.expertBoardTopInfo}>
+                          <Text style={styles.expertBoardTopTitle} numberOfLines={1}>
+                            {expertRecommendation.name || 'Uzman Önerisi'}
+                          </Text>
+                          {expertRecommendation.weeks.length > 1 ? (
+                            <Text style={styles.expertBoardTopSub}>
+                              {expertRecommendation.weeks.length} Haftalık Döngüsel Plan
+                            </Text>
+                          ) : null}
+                        </View>
+                        <TouchableOpacity
+                          style={styles.expertEditMiniBtn}
+                          activeOpacity={0.75}
+                          onPress={() => router.push('/(app)/expert/recommendation')}
+                        >
+                          <Text style={styles.expertEditMiniText}>Düzenle</Text>
+                        </TouchableOpacity>
+                      </View>
+                    ) : null}
+                  </>
+                )}
               </View>
             </Animated.View>
 
@@ -2551,7 +2965,8 @@ const styles = StyleSheet.create({
   sectionTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
+    flexShrink: 1,
   },
   sectionTitle: {
     fontSize: 15,
@@ -2562,7 +2977,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    flexWrap: 'wrap',
   },
   programSourceChip: {
     paddingVertical: 3,
@@ -2577,6 +2991,11 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(139, 92, 246, 0.22)',
     borderColor: 'rgba(192, 132, 252, 0.65)',
   },
+  programSourceChipDisabled: {
+    opacity: 0.35,
+    backgroundColor: 'rgba(148, 163, 184, 0.06)',
+    borderColor: 'rgba(148, 163, 184, 0.16)',
+  },
   programSourceChipText: {
     fontSize: 11,
     fontWeight: '700',
@@ -2587,17 +3006,23 @@ const styles = StyleSheet.create({
     color: '#DDD6FE',
     fontWeight: '800',
   },
+  programSourceChipTextDisabled: {
+    color: '#64748B',
+  },
   programSourceSep: {
     fontSize: 12,
     fontWeight: '700',
     color: 'rgba(169, 139, 255, 0.45)',
   },
-  programSourceSuffix: {
-    fontSize: 11.5,
-    fontWeight: '700',
-    color: '#A98BFF',
-    letterSpacing: 0.1,
-    marginLeft: 1,
+  programSourceSepDisabled: {
+    color: 'rgba(148, 163, 184, 0.25)',
+  },
+  programPoolArrowBtn: {
+    paddingVertical: 4,
+    paddingHorizontal: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 8,
   },
   segmentedTabs: {
     flexDirection: 'row',
@@ -2738,6 +3163,88 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
     color: '#55D6FF',
+  },
+  expertBoardFooterBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingTop: 10,
+    marginTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  expertBoardTopInfo: {
+    flex: 1,
+    minWidth: 0,
+  },
+  expertBoardTopTitle: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#DDD6FE',
+  },
+  expertBoardTopSub: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: '#55D6FF',
+    marginTop: 2,
+  },
+  expertEditMiniBtn: {
+    paddingVertical: 5,
+    paddingHorizontal: 11,
+    borderRadius: 8,
+    backgroundColor: 'rgba(85, 214, 255, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(85, 214, 255, 0.35)',
+  },
+  expertEditMiniText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#55D6FF',
+  },
+  expertStateCard: {
+    alignItems: 'center',
+    paddingVertical: 18,
+    paddingHorizontal: 14,
+    gap: 8,
+  },
+  expertStateIconBadge: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: 'rgba(85, 214, 255, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(85, 214, 255, 0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  expertStateTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    textAlign: 'center',
+  },
+  expertStateDesc: {
+    fontSize: 11.5,
+    color: '#94A3B8',
+    textAlign: 'center',
+    lineHeight: 17,
+  },
+  expertStatePrimaryBtn: {
+    marginTop: 6,
+    width: '100%',
+    paddingVertical: 11,
+    borderRadius: 12,
+    backgroundColor: 'rgba(85, 214, 255, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(85, 214, 255, 0.45)',
+    alignItems: 'center',
+  },
+  expertStatePrimaryBtnText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#7DD3FC',
   },
   programCard: {
     borderRadius: 12,

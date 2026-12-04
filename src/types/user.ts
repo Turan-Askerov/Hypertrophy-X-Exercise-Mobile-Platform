@@ -27,6 +27,7 @@ export type User = {
   created_at: string;
   updated_at: string;
   password_changed_at?: string | null;
+  email_changed_at?: string | null;
   age: number;
   gender: string;
   height: number;
@@ -123,4 +124,21 @@ export type DeleteAccountRequest = {
   token?: string;
   code?: string;
   confirmation?: string;
+};
+
+export type BodyMeasurementLog = {
+  id: number;
+  recorded_date: string;
+  weight_kg: number;
+  height_cm: number | null;
+  bmi: number | null;
+  updated_at: string;
+};
+
+export type BodyMeasurementsResponse = {
+  logs: BodyMeasurementLog[];
+  last_recorded_at: string | null;
+  current_weight: number | null;
+  current_height: number | null;
+  current_bmi: number | null;
 };

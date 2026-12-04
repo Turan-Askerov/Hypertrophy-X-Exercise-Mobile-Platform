@@ -311,19 +311,46 @@ function parseWorkoutExercises(rawExercises: unknown): Record<string, unknown>[]
   return list.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object');
 }
 
+interface CatalogLookupMaps {
+  byId: Map<string | number, Partial<Exercise>>;
+  byName: Map<string, Partial<Exercise>>;
+}
+
+function buildCatalogLookupMaps(catalog: readonly Partial<Exercise>[]): CatalogLookupMaps {
+  const byId = new Map<string | number, Partial<Exercise>>();
+  const byName = new Map<string, Partial<Exercise>>();
+  for (const item of catalog) {
+    if (item.id !== undefined && item.id !== null) {
+      byId.set(item.id, item);
+    }
+    if (typeof item.name === 'string' && item.name.length > 0 && !byName.has(item.name)) {
+      byName.set(item.name, item);
+    }
+  }
+  return { byId, byName };
+}
+
 function findCatalogExercise(
-  catalog: readonly Partial<Exercise>[],
+  maps: CatalogLookupMaps,
   ex: Record<string, unknown>,
 ): Partial<Exercise> | undefined {
-  return catalog.find(
-    (item) =>
-      (ex.canonical_exercise_id !== undefined &&
-        ex.canonical_exercise_id !== null &&
-        item.id === ex.canonical_exercise_id) ||
-      (ex.exercise_id !== undefined && ex.exercise_id !== null && item.id === ex.exercise_id) ||
-      (ex.exercise_name !== undefined && item.name === ex.exercise_name) ||
-      (ex.name !== undefined && item.name === ex.name),
-  );
+  if (ex.canonical_exercise_id !== undefined && ex.canonical_exercise_id !== null) {
+    const match = maps.byId.get(ex.canonical_exercise_id as string | number);
+    if (match) return match;
+  }
+  if (ex.exercise_id !== undefined && ex.exercise_id !== null) {
+    const match = maps.byId.get(ex.exercise_id as string | number);
+    if (match) return match;
+  }
+  if (typeof ex.exercise_name === 'string') {
+    const match = maps.byName.get(ex.exercise_name);
+    if (match) return match;
+  }
+  if (typeof ex.name === 'string') {
+    const match = maps.byName.get(ex.name);
+    if (match) return match;
+  }
+  return undefined;
 }
 
 function extractMuscleArray(
@@ -632,17 +659,19 @@ export function calculateWeeklySplitStreak(input: {
 export function calculateRpgState(input: CalculateRpgStateInput): RpgState {
   const workouts = Array.isArray(input.workouts) ? input.workouts : [];
   const catalog = Array.isArray(input.exercises) ? input.exercises : [];
+  const catalogMaps = buildCatalogLookupMaps(catalog);
 
-  const sorted = [...workouts].sort((a, b) => {
-    const recA = asRecord(a);
-    const recB = asRecord(b);
-    const timeA = new Date(String(recA.date ?? '')).getTime();
-    const timeB = new Date(String(recB.date ?? '')).getTime();
-    const safeA = Number.isNaN(timeA) ? 0 : timeA;
-    const safeB = Number.isNaN(timeB) ? 0 : timeB;
-    if (safeA !== safeB) return safeA - safeB;
-    return (Number(recA.id) || 0) - (Number(recB.id) || 0);
-  });
+  const sorted = workouts
+    .map((w) => {
+      const rec = asRecord(w);
+      const t = new Date(String(rec.date ?? '')).getTime();
+      return {
+        workout: rec,
+        time: Number.isNaN(t) ? 0 : t,
+        id: Number(rec.id) || 0,
+      };
+    })
+    .sort((a, b) => (a.time !== b.time ? a.time - b.time : a.id - b.id));
 
   const completedMusclesSet = new Set<string>();
   const baselines: Record<string, number> = {};
@@ -651,8 +680,8 @@ export function calculateRpgState(input: CalculateRpgStateInput): RpgState {
   let lastWorkoutGain = 0;
   let calibrationUnlocked = false;
 
-  for (const rawWorkout of sorted) {
-    const workout = asRecord(rawWorkout);
+  for (const item of sorted) {
+    const workout = item.workout;
     let sessionPoints = 0;
     const exercises = parseWorkoutExercises(workout.exercises);
     const wasCalibrationCompleteBeforeThisWorkout =
@@ -660,7 +689,7 @@ export function calculateRpgState(input: CalculateRpgStateInput): RpgState {
 
     for (const ex of exercises) {
       const exName = normalizeRpgText(ex.exercise_name ?? ex.name ?? '');
-      const catalogExercise = findCatalogExercise(catalog, ex);
+      const catalogExercise = findCatalogExercise(catalogMaps, ex);
       const matchedMuscles = resolveExerciseMuscles(ex, catalogExercise);
       const setsList = extractExerciseSets(ex);
 

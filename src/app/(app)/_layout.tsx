@@ -2,14 +2,16 @@ import { useEffect } from 'react';
 import { Stack } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 
+import { exercisesApi } from '@/api/exercises';
 import { expertApi } from '@/api/expert';
 import { AI_CHAT_SESSIONS_QUERY_KEY } from '@/hooks/use-ai-chats';
+import { EXERCISES_QUERY_KEY } from '@/hooks/use-exercises';
 import { EXPERT_DATA_QUERY_KEY } from '@/hooks/use-expert';
 
 export default function AppLayout() {
   const queryClient = useQueryClient();
 
-  // Uygulamaya girilince hafif özet verileri (sohbet başlıkları + uzman verisi) arka planda RAM'e çek
+  // Uygulamaya girilince özet verileri (sohbet başlıkları + uzman verisi + egzersiz kataloğu) arka planda RAM'e çek
   useEffect(() => {
     void queryClient.prefetchQuery({
       queryKey: AI_CHAT_SESSIONS_QUERY_KEY,
@@ -20,6 +22,11 @@ export default function AppLayout() {
       queryKey: EXPERT_DATA_QUERY_KEY,
       queryFn: () => expertApi.getExpertData(),
       staleTime: 1000 * 60 * 2,
+    });
+    void queryClient.prefetchQuery({
+      queryKey: EXERCISES_QUERY_KEY,
+      queryFn: () => exercisesApi.listExercises(),
+      staleTime: 1000 * 60 * 60,
     });
   }, [queryClient]);
 

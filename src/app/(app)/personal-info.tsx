@@ -1,12 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Animated,
   Dimensions,
   Easing,
   Keyboard,
+  KeyboardAvoidingView,
   Modal,
-  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -19,12 +19,32 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
+import * as SecureStore from 'expo-secure-store';
 import Svg, { Circle, Defs, LinearGradient, Path, Stop } from 'react-native-svg';
 
-import { PersonalInfoSaveSuccessModal } from '@/components/ui/alert-panels';
 import { Card } from '@/components/ui/card';
-import { useUser } from '@/hooks/use-user';
-import { formatTrDate } from '@/lib/rpe';
+import { TopNeonToast } from '@/components/ui/top-neon-toast';
+import { useBodyMeasurements, useUser } from '@/hooks/use-user';
+import { formatLocalTimestampTrDate } from '@/lib/rpe';
+
+const MONTHS_SHORT_TR = [
+  'Oca',
+  'Şub',
+  'Mar',
+  'Nis',
+  'May',
+  'Haz',
+  'Tem',
+  'Ağu',
+  'Eyl',
+  'Eki',
+  'Kas',
+  'Ara',
+];
+
+function getBodyMeasurementKey(userId: number): string {
+  return `hx_body_measurement_meta_${userId}`;
+}
 
 // ─── Renk Token'ları (Cyber Dark Paleti) ───
 const colors = {
@@ -336,67 +356,16 @@ function normalizeGender(raw?: string | null): 'male' | 'female' {
   return 'male';
 }
 
-/**
- * Her cihazda (iOS, Android, farklı ekran en-boy oranları, klavye yükseklikleri ve
- * sistem pencere yeniden boyutlandırma davranışlarında - adjustResize vs adjustNothing)
- * panonun klavyenin hemen üzerine hizalanmasını sağlayan otomatik dinamik hesaplama fonksiyonu.
- */
-function calculateAutoKeyboardShift(params: {
-  keyboardScreenY?: number;
-  keyboardHeight: number;
-  containerLayoutY: number;
-  containerHeight: number;
-  sheetHeight: number;
-  statusBarInset?: number;
-}): number {
-  const {
-    keyboardScreenY = 0,
-    keyboardHeight,
-    containerLayoutY,
-    containerHeight,
-    sheetHeight,
-    statusBarInset = 44,
-  } = params;
-
-  if (keyboardHeight <= 0) return 0;
-
-  const screenH = Dimensions.get('screen').height;
-  const windowH = Dimensions.get('window').height;
-  const baseScreenHeight = Math.max(screenH, windowH);
-
-  // 1. Android / Sistem Otomatik Boyutlandırma Kontrolü:
-  // Eğer sistem (örneğin Android adjustResize) pencereyi zaten klavye kadar küçülttüyse,
-  // containerHeight pencere boyuna daralmıştır ve pano otomatik olarak klavyenin üzerine oturmuştur.
-  // Bu durumda ek kaydırma uygulamak panoyu ekranın yukarısına fırlatır!
-  const isAlreadyResizedBySystem = containerHeight <= baseScreenHeight - (keyboardHeight * 0.7);
-  if (isAlreadyResizedBySystem) {
-    return 0;
-  }
-
-  // 2. Ekran Geometrisi:
-  // Klavyenin ekran üzerindeki başlangıç Y koordinatı
-  const actualKeyboardTop =
-    keyboardScreenY > 0 && keyboardScreenY < baseScreenHeight
-      ? keyboardScreenY
-      : baseScreenHeight - keyboardHeight;
-
-  // Panonun alt kenarının mutlak ekran konumu
-  const containerScreenBottom = containerLayoutY + containerHeight;
-
-  // Panonun klavye ile çakışan (altta kalan) piksel miktarı
-  const overlap = Math.max(0, containerScreenBottom - actualKeyboardTop);
-  if (overlap <= 0) return 0;
-
-  // 3. Tavan Güvenliği:
-  // Panonun üst kenarı hiçbir telefonda ekranın tepesinden (durum çubuğu + çentik) yukarı taşamaz
-  const maxAllowedShift = Math.max(0, containerHeight - sheetHeight - statusBarInset);
-
-  return Math.min(overlap, maxAllowedShift);
-}
-
 export default function PersonalInfoScreen() {
   const router = useRouter();
   const { user, updateProfile, isUpdatingProfile } = useUser();
+  const { data: measurementsData } = useBodyMeasurements(365);
+
+  const cardHeightRef = useRef(0);
+  const scrollWrapTopRef = useRef(0);
+  const scrollOffsetRef = useRef(0);
+  const prefRowLayoutRef = useRef({ y: 0, height: 0 });
+  const durationLayoutRef = useRef({ y: 0, height: 0 });
 
   // Düzenleme Modalı State'leri
   const [isEditModalVisible, setIsEditModalVisible] = useState(false);
@@ -411,17 +380,179 @@ export default function PersonalInfoScreen() {
   const [formSessionTimeMins, setFormSessionTimeMins] = useState(60);
   const [activeDropdown, setActiveDropdown] = useState<'goal' | 'level' | null>(null);
   const [isDurationOpen, setIsDurationOpen] = useState(false);
-  const [saveSuccessSummary, setSaveSuccessSummary] = useState<{
-    gender: 'male' | 'female';
-    age: number | null;
-    height: number | null;
-    weight: number | null;
-    targetWeight: number | null;
-    goalLabel: string;
-    fitnessLevelLabel: string;
-    daysPerWeek: number;
-    sessionTimeMins: number;
-  } | null>(null);
+  const [dropdownTop, setDropdownTop] = useState(140);
+  const [lastMeasurementDate, setLastMeasurementDate] = useState<string | null>(null);
+  const [chartPeriod, setChartPeriod] = useState<'monthly' | 'yearly'>('monthly');
+  const [periodMenuMounted, setPeriodMenuMounted] = useState(false);
+  const [periodMenuAnim] = useState(() => new Animated.Value(0));
+  const [selectedChartMetric, setSelectedChartMetric] = useState<'weight' | 'bmi'>('weight');
+  const [chartPlotWidth, setChartPlotWidth] = useState(250);
+  const [chartBeamProgress] = useState(() => new Animated.Value(0));
+  const [chartBeamOpacity] = useState(() => new Animated.Value(0));
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const playChartBeamReveal = useCallback(() => {
+    chartBeamProgress.stopAnimation();
+    chartBeamOpacity.stopAnimation();
+
+    chartBeamProgress.setValue(0);
+    chartBeamOpacity.setValue(1);
+
+    Animated.timing(chartBeamProgress, {
+      toValue: 1,
+      duration: 760,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: Platform.OS !== 'web',
+    }).start(({ finished }) => {
+      if (finished) {
+        Animated.timing(chartBeamOpacity, {
+          toValue: 0,
+          duration: 160,
+          easing: Easing.out(Easing.quad),
+          useNativeDriver: Platform.OS !== 'web',
+        }).start();
+      }
+    });
+  }, [chartBeamOpacity, chartBeamProgress]);
+
+  useEffect(() => {
+    playChartBeamReveal();
+  }, [playChartBeamReveal]);
+
+  const openPeriodMenu = useCallback(() => {
+    setPeriodMenuMounted(true);
+    periodMenuAnim.setValue(0);
+    Animated.spring(periodMenuAnim, {
+      toValue: 1,
+      tension: 120,
+      friction: 14,
+      useNativeDriver: true,
+    }).start();
+  }, [periodMenuAnim]);
+
+  const closePeriodMenu = useCallback(() => {
+    Animated.timing(periodMenuAnim, {
+      toValue: 0,
+      duration: 140,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (finished) {
+        setPeriodMenuMounted(false);
+      }
+    });
+  }, [periodMenuAnim]);
+
+  const togglePeriodMenu = useCallback(() => {
+    if (periodMenuMounted) {
+      closePeriodMenu();
+    } else {
+      openPeriodMenu();
+    }
+  }, [closePeriodMenu, openPeriodMenu, periodMenuMounted]);
+
+  const handleSelectChartPeriod = useCallback(
+    (nextPeriod: 'monthly' | 'yearly') => {
+      if (nextPeriod !== chartPeriod) {
+        setChartPeriod(nextPeriod);
+        playChartBeamReveal();
+      }
+      closePeriodMenu();
+    },
+    [chartPeriod, closePeriodMenu, playChartBeamReveal]
+  );
+
+  const handleSelectChartMetric = useCallback(
+    (nextMetric: 'weight' | 'bmi') => {
+      if (periodMenuMounted) {
+        closePeriodMenu();
+      }
+      if (nextMetric !== selectedChartMetric) {
+        setSelectedChartMetric(nextMetric);
+        playChartBeamReveal();
+      }
+    },
+    [closePeriodMenu, periodMenuMounted, playChartBeamReveal, selectedChartMetric]
+  );
+
+  useEffect(() => {
+    const userId = user?.id;
+    if (!userId) return;
+
+    let cancelled = false;
+    const curHeight = user.height ?? null;
+    const curWeight = user.weight ?? null;
+    const fallbackDate =
+      curHeight || curWeight ? user.updated_at || user.created_at || null : null;
+    const storageKey = getBodyMeasurementKey(userId);
+
+    void (async () => {
+      try {
+        const raw = await SecureStore.getItemAsync(storageKey);
+        if (cancelled) return;
+
+        if (raw) {
+          const parsed = JSON.parse(raw) as {
+            height?: number | null;
+            weight?: number | null;
+            updatedAt?: string | null;
+          };
+          const prevHeight = parsed.height ?? null;
+          const prevWeight = parsed.weight ?? null;
+
+          if (prevHeight !== curHeight || prevWeight !== curWeight) {
+            const nextDate = user.updated_at || new Date().toISOString();
+            await SecureStore.setItemAsync(
+              storageKey,
+              JSON.stringify({ height: curHeight, weight: curWeight, updatedAt: nextDate })
+            );
+            if (!cancelled) {
+              setLastMeasurementDate(nextDate);
+            }
+          } else if (!cancelled) {
+            setLastMeasurementDate(parsed.updatedAt ?? fallbackDate);
+          }
+          return;
+        }
+
+        await SecureStore.setItemAsync(
+          storageKey,
+          JSON.stringify({ height: curHeight, weight: curWeight, updatedAt: fallbackDate })
+        );
+        if (!cancelled) {
+          setLastMeasurementDate(fallbackDate);
+        }
+      } catch {
+        if (!cancelled) {
+          setLastMeasurementDate(fallbackDate);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, user?.height, user?.weight, user?.updated_at, user?.created_at]);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showToast = useCallback((message: string) => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    setToastMessage(message);
+    toastTimerRef.current = setTimeout(() => {
+      setToastMessage(null);
+      toastTimerRef.current = null;
+    }, 2800);
+  }, []);
 
   // Kullanıcı bilgileri
   const gender = normalizeGender(user?.gender);
@@ -466,6 +597,177 @@ export default function PersonalInfoScreen() {
     };
   }, [height, weight, age, gender]);
 
+  // Gerçek backend ölçüm verileri + Aylık (6 Ay) / Yıllık (1 Yıl) grafik geometrisi
+  const {
+    displayLastMeasurement,
+    metricDeltaText,
+    bmiDeltaText,
+    trendChartGeometry,
+  } = useMemo(() => {
+    const resolvedLastDate = measurementsData?.last_recorded_at ?? lastMeasurementDate;
+
+    const now = new Date();
+    const curMonthIdx = now.getMonth();
+    const monthCount = chartPeriod === 'monthly' ? 6 : 12;
+    const allMonths: string[] = [];
+    for (let i = monthCount - 1; i >= 0; i--) {
+      const idx = (curMonthIdx - i + 12) % 12;
+      allMonths.push(MONTHS_SHORT_TR[idx]);
+    }
+    const axisLabels =
+      chartPeriod === 'monthly'
+        ? allMonths
+        : [allMonths[0], allMonths[2], allMonths[4], allMonths[7], allMonths[9], allMonths[11]];
+
+    const windowDays = chartPeriod === 'monthly' ? 180 : 365;
+    const windowEndMs = now.getTime();
+    const windowStartMs = windowEndMs - windowDays * 24 * 60 * 60 * 1000;
+    const cutoffIso = new Date(windowStartMs).toISOString().slice(0, 10);
+
+    const rawLogs = Array.isArray(measurementsData?.logs) ? measurementsData.logs : [];
+    const filteredLogs = rawLogs.filter((item) => item.recorded_date >= cutoffIso);
+
+    const fallbackWeight = weight && weight > 0 ? weight : 80;
+    const fallbackHeight = height && height > 0 ? height : 180;
+    const fallbackBmi = Number(
+      (fallbackWeight / ((fallbackHeight / 100) * (fallbackHeight / 100))).toFixed(1)
+    );
+
+    const weightSeries = filteredLogs
+      .map((l) => ({
+        date: l.recorded_date,
+        value: l.weight_kg,
+      }))
+      .filter((p) => Number.isFinite(p.value) && p.value > 0);
+
+    const bmiSeries = filteredLogs
+      .map((l) => {
+        const hVal = l.height_cm && l.height_cm > 0 ? l.height_cm : fallbackHeight;
+        const computed =
+          l.bmi != null && Number.isFinite(l.bmi)
+            ? l.bmi
+            : Number((l.weight_kg / ((hVal / 100) * (hVal / 100))).toFixed(1));
+        return {
+          date: l.recorded_date,
+          value: computed,
+        };
+      })
+      .filter((p) => Number.isFinite(p.value) && p.value > 0);
+
+    const formatDelta = (pts: { value: number }[], unit: string) => {
+      if (pts.length < 2) return 'Tek ölçüm';
+      const diff = pts[pts.length - 1].value - pts[0].value;
+      if (Math.abs(diff) < 0.05) return 'Stabil';
+      const sign = diff > 0 ? '+' : '';
+      return `${sign}${diff.toFixed(1).replace('.', ',')}${unit}`;
+    };
+
+    const activeRawPoints =
+      selectedChartMetric === 'weight'
+        ? weightSeries.length > 0
+          ? weightSeries
+          : [{ date: now.toISOString().slice(0, 10), value: fallbackWeight }]
+        : bmiSeries.length > 0
+          ? bmiSeries
+          : [{ date: now.toISOString().slice(0, 10), value: fallbackBmi }];
+
+    const values = activeRawPoints.map((p) => p.value);
+    const minVal = Math.min(...values);
+    const maxVal = Math.max(...values);
+    const span = maxVal - minVal;
+    const padding = span < 0.8 ? 1.5 : span * 0.25;
+    const domainMin = Math.max(0, minVal - padding);
+    const domainMax = maxVal + padding;
+    const domainSpan = Math.max(0.5, domainMax - domainMin);
+
+    const fmtTick = (v: number) => v.toFixed(1).replace('.', ',');
+    const yLabels = [
+      fmtTick(domainMax),
+      fmtTick((domainMax + domainMin) / 2),
+      fmtTick(domainMin),
+    ];
+
+    const w = Math.max(180, chartPlotWidth);
+    const h = 116;
+    const padX = 10;
+    const padTop = 14;
+    const padBottom = 14;
+    const usableW = Math.max(100, w - padX * 2);
+    const usableH = h - padTop - padBottom;
+
+    const toY = (val: number) => {
+      const ratio = (domainMax - val) / domainSpan;
+      return padTop + usableH * Math.max(0.05, Math.min(0.95, ratio));
+    };
+
+    let plotPoints: { x: number; y: number; value: number; date: string }[] = [];
+    if (activeRawPoints.length === 1) {
+      const yConst = toY(activeRawPoints[0].value);
+      plotPoints = [
+        { x: padX, y: yConst, value: activeRawPoints[0].value, date: activeRawPoints[0].date },
+        {
+          x: padX + usableW,
+          y: yConst,
+          value: activeRawPoints[0].value,
+          date: activeRawPoints[0].date,
+        },
+      ];
+    } else {
+      const parsedTimes = activeRawPoints.map((p) => {
+        const ms = new Date(`${p.date}T12:00:00`).getTime();
+        return Number.isNaN(ms) ? windowEndMs : ms;
+      });
+      const firstTs = parsedTimes[0];
+      const lastTs = parsedTimes[parsedTimes.length - 1];
+      const tsRange = lastTs - firstTs;
+
+      plotPoints = activeRawPoints.map((p, idx) => {
+        const xFrac =
+          tsRange > 0
+            ? (parsedTimes[idx] - firstTs) / tsRange
+            : idx / Math.max(1, activeRawPoints.length - 1);
+        return {
+          x: padX + usableW * Math.max(0, Math.min(1, xFrac)),
+          y: toY(p.value),
+          value: p.value,
+          date: p.date,
+        };
+      });
+    }
+
+    const linePath = plotPoints
+      .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+      .join(' ');
+    const firstPt = plotPoints[0];
+    const lastPt = plotPoints[plotPoints.length - 1];
+    const areaPath = `${linePath} L ${lastPt.x.toFixed(1)} ${h} L ${firstPt.x.toFixed(1)} ${h} Z`;
+
+    return {
+      displayLastMeasurement: resolvedLastDate,
+      metricDeltaText: formatDelta(weightSeries, ' kg'),
+      bmiDeltaText: formatDelta(bmiSeries, ''),
+      trendChartGeometry: {
+        axisLabels,
+        yLabels,
+        width: w,
+        height: h,
+        linePath,
+        areaPath,
+        dots: activeRawPoints.length === 1 ? [lastPt] : plotPoints,
+        realCount: filteredLogs.length,
+        hasMultiplePoints: activeRawPoints.length >= 2,
+      },
+    };
+  }, [
+    chartPeriod,
+    chartPlotWidth,
+    height,
+    lastMeasurementDate,
+    measurementsData,
+    selectedChartMetric,
+    weight,
+  ]);
+
   // BMI Kategoriye Göre Dinamik Rozet Teması
   const bmiBadgeStyle = useMemo(() => {
     if (bmiCategory === 'Normal aralık') {
@@ -496,341 +798,59 @@ export default function PersonalInfoScreen() {
     };
   }, [bmiCategory]);
 
-  // ─── Sürüklenebilir Alt Panel (Bottom Sheet) Animasyon & PanResponder ───
-  const estimatedSheetHeight = 650;
-  const [sheetHeight, setSheetHeight] = useState(estimatedSheetHeight);
-
-  const [translateY] = useState(() => new Animated.Value(estimatedSheetHeight));
-  const [backdropAnim] = useState(() => new Animated.Value(0));
-  const [keyboardShift] = useState(() => new Animated.Value(0));
-
   // Cinsiyet yumuşak renk/çerçeve geçiş animasyonu (0: Erkek, 1: Kadın)
   const [genderAnim] = useState(() => new Animated.Value(0));
 
-  // Açılır Listeler İçin Yumuşak Animasyon Değerleri (0: Kapalı, 1: Açık)
-  const [dropdownAnim] = useState(() => new Animated.Value(0));
-  const [durationAnim] = useState(() => new Animated.Value(0));
-  // Menü açıkken alttaki butonların kazara tıklanmasını (touch bleed-through) önleyen kilit
-  const [isMenuTouchGuard, setIsMenuTouchGuard] = useState(false);
-
-  // Açılır Menüleri Yumuşak Animasyonla Aç/Kapat
+  // Açılır Listeleri Pano Boyutunu Değiştirmeden İçeriğin Üzerine Aç/Kapat
   const toggleDropdown = useCallback(
     (type: 'goal' | 'level') => {
       Keyboard.dismiss();
       setIsDurationOpen(false);
-      durationAnim.setValue(0);
-
-      if (activeDropdown === type) {
-        Animated.timing(dropdownAnim, {
-          toValue: 0,
-          duration: 160,
-          easing: Easing.in(Easing.quad),
-          useNativeDriver: true,
-        }).start(() => {
-          setActiveDropdown(null);
-          setTimeout(() => setIsMenuTouchGuard(false), 180);
-        });
-      } else {
-        setIsMenuTouchGuard(true);
-        setActiveDropdown(type);
-        dropdownAnim.setValue(0);
-        Animated.spring(dropdownAnim, {
-          toValue: 1,
-          damping: 20,
-          mass: 0.8,
-          stiffness: 240,
-          useNativeDriver: true,
-        }).start();
-      }
+      setActiveDropdown((curr) => {
+        if (curr === type) return null;
+        const cardH = cardHeightRef.current || 540;
+        const rawTop =
+          scrollWrapTopRef.current +
+          prefRowLayoutRef.current.y +
+          prefRowLayoutRef.current.height -
+          scrollOffsetRef.current +
+          6;
+        const maxTop = Math.max(12, cardH - 235);
+        setDropdownTop(Math.max(12, Math.min(rawTop, maxTop)));
+        return type;
+      });
     },
-    [activeDropdown, dropdownAnim, durationAnim]
+    []
   );
-
-  const closeDropdown = useCallback(() => {
-    Animated.timing(dropdownAnim, {
-      toValue: 0,
-      duration: 160,
-      easing: Easing.in(Easing.quad),
-      useNativeDriver: true,
-    }).start(() => {
-      setActiveDropdown(null);
-      setTimeout(() => setIsMenuTouchGuard(false), 180);
-    });
-  }, [dropdownAnim]);
 
   const toggleDuration = useCallback(() => {
     Keyboard.dismiss();
     setActiveDropdown(null);
-    dropdownAnim.setValue(0);
-
-    if (isDurationOpen) {
-      Animated.timing(durationAnim, {
-        toValue: 0,
-        duration: 160,
-        easing: Easing.in(Easing.quad),
-        useNativeDriver: true,
-      }).start(() => {
-        setIsDurationOpen(false);
-        setTimeout(() => setIsMenuTouchGuard(false), 180);
-      });
-    } else {
-      setIsMenuTouchGuard(true);
-      setIsDurationOpen(true);
-      durationAnim.setValue(0);
-      Animated.spring(durationAnim, {
-        toValue: 1,
-        damping: 20,
-        mass: 0.8,
-        stiffness: 240,
-        useNativeDriver: true,
-      }).start();
-    }
-  }, [durationAnim, dropdownAnim, isDurationOpen]);
-
-  const closeDuration = useCallback(() => {
-    Animated.timing(durationAnim, {
-      toValue: 0,
-      duration: 160,
-      easing: Easing.in(Easing.quad),
-      useNativeDriver: true,
-    }).start(() => {
-      setIsDurationOpen(false);
-      setTimeout(() => setIsMenuTouchGuard(false), 180);
-    });
-  }, [durationAnim]);
-
-  const dropdownAnimatedStyle = useMemo(
-    () => ({
-      opacity: dropdownAnim,
-      transform: [
-        {
-          translateY: dropdownAnim.interpolate({
-            inputRange: [0, 1],
-            outputRange: [14, 0],
-          }),
-        },
-        {
-          scale: dropdownAnim.interpolate({
-            inputRange: [0, 1],
-            outputRange: [0.96, 1],
-          }),
-        },
-      ],
-    }),
-    [dropdownAnim]
-  );
-
-  const durationAnimatedStyle = useMemo(
-    () => ({
-      opacity: durationAnim,
-      transform: [
-        {
-          translateY: durationAnim.interpolate({
-            inputRange: [0, 1],
-            outputRange: [14, 0],
-          }),
-        },
-        {
-          scale: durationAnim.interpolate({
-            inputRange: [0, 1],
-            outputRange: [0.96, 1],
-          }),
-        },
-      ],
-    }),
-    [durationAnim]
-  );
-
-  // Kapsayıcı render yüksekliği ve Y konumu (State olarak saklanır)
-  const [containerHeight, setContainerHeight] = useState(() => Dimensions.get('window').height);
-  const [containerY, setContainerY] = useState(0);
-
-  // Klavye ve Sürükleme birleşik translateY değeri
-  const combinedTranslateY = useMemo(
-    () => Animated.subtract(translateY, keyboardShift),
-    [translateY, keyboardShift]
-  );
-
-  // Klavye açıldığında panoyu her cihazın ekran geometrisine göre otomatik hizala
-  useEffect(() => {
-    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-
-    const showSub = Keyboard.addListener(showEvent, (e) => {
-      const rawHeight = e.endCoordinates ? e.endCoordinates.height : 0;
-      if (rawHeight <= 0) return;
-
-      const targetShift = calculateAutoKeyboardShift({
-        keyboardScreenY: e.endCoordinates ? e.endCoordinates.screenY : 0,
-        keyboardHeight: rawHeight,
-        containerLayoutY: containerY,
-        containerHeight: containerHeight || Dimensions.get('window').height,
-        sheetHeight: sheetHeight || estimatedSheetHeight,
-        statusBarInset: 44,
-      });
-
-      Animated.timing(keyboardShift, {
-        toValue: targetShift,
-        duration: Platform.OS === 'ios' ? (e.duration || 250) : 180,
-        easing: Easing.bezier(0.25, 0.1, 0.25, 1),
-        useNativeDriver: false,
-      }).start();
-    });
-
-    const hideSub = Keyboard.addListener(hideEvent, (e) => {
-      Animated.timing(keyboardShift, {
-        toValue: 0,
-        duration: Platform.OS === 'ios' ? (e.duration || 220) : 180,
-        easing: Easing.bezier(0.25, 0.1, 0.25, 1),
-        useNativeDriver: false,
-      }).start();
-    });
-
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, [containerHeight, containerY, estimatedSheetHeight, keyboardShift, sheetHeight]);
-
-  // Yüksek akışlı (high-flow) yaylanma animasyonuyla açılış
-  const openSheet = useCallback(() => {
-    keyboardShift.setValue(0);
-    translateY.setValue(sheetHeight || estimatedSheetHeight);
-    backdropAnim.setValue(0);
-
-    Animated.parallel([
-      Animated.timing(backdropAnim, {
-        toValue: 1,
-        duration: 250,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: false,
-      }),
-      Animated.spring(translateY, {
-        toValue: 0,
-        damping: 24,
-        mass: 0.8,
-        stiffness: 220,
-        restDisplacementThreshold: 0.1,
-        restSpeedThreshold: 0.1,
-        useNativeDriver: false,
-      }),
-    ]).start();
-  }, [backdropAnim, estimatedSheetHeight, keyboardShift, sheetHeight, translateY]);
-
-  // Yüksek akışlı pürüzsüz kapanış animasyonu
-  const closeSheet = useCallback((onAfterClose?: () => void) => {
-    Keyboard.dismiss();
-
-    // Klavyenin açık olması durumunda dahi panonun ekranın tamamen altına inmesini sağlar
-    const targetY = (sheetHeight || estimatedSheetHeight) + 400;
-
-    Animated.parallel([
-      Animated.timing(translateY, {
-        toValue: targetY,
-        duration: 220,
-        easing: Easing.bezier(0.25, 0.1, 0.25, 1),
-        useNativeDriver: false,
-      }),
-      Animated.timing(keyboardShift, {
-        toValue: 0,
-        duration: 180,
-        easing: Easing.out(Easing.quad),
-        useNativeDriver: false,
-      }),
-      Animated.timing(backdropAnim, {
-        toValue: 0,
-        duration: 180,
-        easing: Easing.out(Easing.quad),
-        useNativeDriver: false,
-      }),
-    ]).start(() => {
-      setIsEditModalVisible(false);
-      setActiveDropdown(null);
-      setIsDurationOpen(false);
-      setIsMenuTouchGuard(false);
-      dropdownAnim.setValue(0);
-      durationAnim.setValue(0);
-      keyboardShift.setValue(0);
-      translateY.setValue(sheetHeight || estimatedSheetHeight);
-      if (typeof onAfterClose === 'function') {
-        onAfterClose();
+    setIsDurationOpen((curr) => {
+      if (curr) return false;
+      const cardH = cardHeightRef.current || 540;
+      const listH = 225;
+      const triggerTop =
+        scrollWrapTopRef.current + durationLayoutRef.current.y - scrollOffsetRef.current;
+      const triggerBottom = triggerTop + durationLayoutRef.current.height + 6;
+      if (triggerBottom + listH > cardH - 12 && triggerTop - listH - 6 >= 12) {
+        setDropdownTop(triggerTop - listH - 6);
+      } else {
+        setDropdownTop(Math.max(12, Math.min(triggerBottom, Math.max(12, cardH - listH - 12))));
       }
+      return true;
     });
-  }, [backdropAnim, dropdownAnim, durationAnim, estimatedSheetHeight, keyboardShift, sheetHeight, translateY]);
+  }, []);
 
-  useEffect(() => {
-    if (isEditModalVisible) {
-      openSheet();
+  const closeEditModal = useCallback((onAfterClose?: () => void) => {
+    Keyboard.dismiss();
+    setIsEditModalVisible(false);
+    setActiveDropdown(null);
+    setIsDurationOpen(false);
+    if (typeof onAfterClose === 'function') {
+      onAfterClose();
     }
-  }, [isEditModalVisible, openSheet]);
-
-  // PanResponder: Tutamaç veya başlık çekildiğinde paneli parmakla 1:1 aşağı indirir
-  const panResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onStartShouldSetPanResponderCapture: () => false,
-        onMoveShouldSetPanResponder: (_, gestureState) => {
-          return gestureState.dy > 1 || Math.abs(gestureState.dy) > 2;
-        },
-        onMoveShouldSetPanResponderCapture: (_, gestureState) => {
-          return gestureState.dy > 1 || Math.abs(gestureState.dy) > 2;
-        },
-        onPanResponderGrant: () => {
-          Keyboard.dismiss();
-          translateY.stopAnimation();
-        },
-        onPanResponderMove: (_, gestureState) => {
-          if (gestureState.dy > 0) {
-            translateY.setValue(gestureState.dy);
-            const fade = Math.max(0.2, 1 - gestureState.dy / (sheetHeight * 1.1));
-            backdropAnim.setValue(fade);
-          } else {
-            translateY.setValue(gestureState.dy * 0.18);
-          }
-        },
-        onPanResponderRelease: (_, gestureState) => {
-          const shouldDismiss = gestureState.dy > 70 || gestureState.vy > 0.4;
-          if (shouldDismiss) {
-            closeSheet();
-          } else {
-            Animated.parallel([
-              Animated.spring(translateY, {
-                toValue: 0,
-                damping: 22,
-                mass: 0.8,
-                stiffness: 240,
-                useNativeDriver: false,
-              }),
-              Animated.timing(backdropAnim, {
-                toValue: 1,
-                duration: 160,
-                easing: Easing.out(Easing.quad),
-                useNativeDriver: false,
-              }),
-            ]).start();
-          }
-        },
-        onPanResponderTerminate: () => {
-          Animated.parallel([
-            Animated.spring(translateY, {
-              toValue: 0,
-              damping: 22,
-              mass: 0.8,
-              stiffness: 240,
-              useNativeDriver: false,
-            }),
-            Animated.timing(backdropAnim, {
-              toValue: 1,
-              duration: 160,
-              easing: Easing.out(Easing.quad),
-              useNativeDriver: false,
-            }),
-          ]).start();
-        },
-      }),
-    [backdropAnim, closeSheet, sheetHeight, translateY]
-  );
+  }, []);
 
   // Modalı Aç ve Değerleri Yükle
   const openEditModal = () => {
@@ -849,9 +869,6 @@ export default function PersonalInfoScreen() {
     setFormSessionTimeMins(user?.session_time_mins || 60);
     setActiveDropdown(null);
     setIsDurationOpen(false);
-    setIsMenuTouchGuard(false);
-    dropdownAnim.setValue(0);
-    durationAnim.setValue(0);
     setIsEditModalVisible(true);
   };
 
@@ -919,29 +936,6 @@ export default function PersonalInfoScreen() {
     [genderAnim]
   );
 
-  // Formu Temizle (Kutucukları 0 yap, listeleri varsayılan durumuna döndür)
-  const handleClearForm = () => {
-    Keyboard.dismiss();
-    setFormAge('0');
-    setFormHeight('0');
-    setFormWeight('0');
-    setFormTargetWeight('');
-    setFormGoal('hypertrophy');
-    setFormFitnessLevel('Advanced');
-    setFormDaysPerWeek(4);
-    setFormSessionTimeMins(60);
-    setFormGender('male');
-    Animated.timing(genderAnim, {
-      toValue: 0,
-      duration: 180,
-      useNativeDriver: false,
-    }).start();
-    setActiveDropdown(null);
-    setIsDurationOpen(false);
-    dropdownAnim.setValue(0);
-    durationAnim.setValue(0);
-  };
-
   // Bilgileri Kaydet
   const handleSave = async () => {
     Keyboard.dismiss();
@@ -968,33 +962,40 @@ export default function PersonalInfoScreen() {
     const parsedAge = formAge ? parseInt(formAge, 10) : null;
     const parsedHeight = rawHeight ? parseFloat(rawHeight) : null;
     const parsedWeight = rawWeight ? parseFloat(rawWeight) : null;
-
-    const savedSummary = {
-      gender: formGender,
-      age: parsedAge !== null && Number.isFinite(parsedAge) ? parsedAge : null,
-      height: parsedHeight !== null && Number.isFinite(parsedHeight) ? parsedHeight : null,
-      weight: parsedWeight !== null && Number.isFinite(parsedWeight) ? parsedWeight : null,
-      targetWeight: parsedTargetWeight > 0 ? parsedTargetWeight : null,
-      goalLabel: formatGoal(formGoal),
-      fitnessLevelLabel: formatFitnessLevel(formFitnessLevel),
-      daysPerWeek: formDaysPerWeek,
-      sessionTimeMins: formSessionTimeMins,
-    };
+    const nextAge = parsedAge !== null && Number.isFinite(parsedAge) ? parsedAge : null;
+    const nextHeight = parsedHeight !== null && Number.isFinite(parsedHeight) ? parsedHeight : null;
+    const nextWeight = parsedWeight !== null && Number.isFinite(parsedWeight) ? parsedWeight : null;
+    const didBodyMeasureChange =
+      nextHeight !== (user.height ?? null) || nextWeight !== (user.weight ?? null);
 
     try {
       await updateProfile({
         gender: formGender,
-        age: savedSummary.age,
-        height: savedSummary.height,
-        weight: savedSummary.weight,
+        age: nextAge,
+        height: nextHeight,
+        weight: nextWeight,
         target_weight: parsedTargetWeight,
         fitness_level: formFitnessLevel,
         goal: formGoal,
         days_per_week: formDaysPerWeek,
         session_time_mins: formSessionTimeMins,
       });
-      closeSheet(() => {
-        setSaveSuccessSummary(savedSummary);
+
+      if (didBodyMeasureChange) {
+        const nowIso = new Date().toISOString();
+        setLastMeasurementDate(nowIso);
+        try {
+          await SecureStore.setItemAsync(
+            getBodyMeasurementKey(user.id),
+            JSON.stringify({ height: nextHeight, weight: nextWeight, updatedAt: nowIso })
+          );
+        } catch {
+          // SecureStore yazım hatası akışı bozmaz
+        }
+      }
+
+      closeEditModal(() => {
+        showToast('Kişisel bilgiler güncellendi');
       });
     } catch (err: any) {
       Alert.alert('Hata', err?.message || 'Bilgiler kaydedilemedi.');
@@ -1003,7 +1004,7 @@ export default function PersonalInfoScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-      {/* ─── Üst Başlık & Aksiyon Çubuğu (Düzenle Butonu Korunuyor) ─── */}
+      {/* ─── Üst Başlık & Geri Dön Butonu ─── */}
       <View style={styles.headerRow}>
         <TouchableOpacity
           style={styles.headerCircleBtn}
@@ -1016,14 +1017,7 @@ export default function PersonalInfoScreen() {
 
         <Text style={styles.headerTitle}>Kişisel Bilgiler</Text>
 
-        <TouchableOpacity
-          style={styles.editActionBtn}
-          onPress={openEditModal}
-          activeOpacity={0.7}
-        >
-          <EditPencilIcon size={16} color={colors.purpleLight} />
-          <Text style={styles.editActionText}>Düzenle</Text>
-        </TouchableOpacity>
+        <View style={styles.headerRightSpacer} />
       </View>
 
       <ScrollView
@@ -1031,7 +1025,7 @@ export default function PersonalInfoScreen() {
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        {/* ─── En Üst Kullanıcı Kartı (Avatar, İsim, E-posta, Düzenle) ─── */}
+        {/* ─── En Üst Kullanıcı Kartı (Kompakt Tasarım) ─── */}
         <Card style={styles.topUserCard}>
           <View style={styles.topAvatarCircle}>
             {user?.avatar_url?.trim() ? (
@@ -1042,14 +1036,14 @@ export default function PersonalInfoScreen() {
               />
             ) : (
               <>
-                <Svg width={52} height={52} viewBox="0 0 52 52" style={StyleSheet.absoluteFill}>
+                <Svg width={42} height={42} viewBox="0 0 42 42" style={StyleSheet.absoluteFill}>
                   <Defs>
                     <LinearGradient id="avatarGrad" x1="0%" y1="0%" x2="100%" y2="100%">
                       <Stop offset="0%" stopColor="#8B5CF6" />
                       <Stop offset="100%" stopColor="#06B6D4" />
                     </LinearGradient>
                   </Defs>
-                  <Circle cx="26" cy="26" r="26" fill="url(#avatarGrad)" />
+                  <Circle cx="21" cy="21" r="21" fill="url(#avatarGrad)" />
                 </Svg>
                 <Text style={styles.topAvatarText}>
                   {(user?.nickname?.trim() || user?.username || 'T').charAt(0).toUpperCase()}
@@ -1078,10 +1072,11 @@ export default function PersonalInfoScreen() {
           </TouchableOpacity>
         </Card>
 
-        {/* 1. BÖLÜM: TEMEL BİLGİLER */}
-        <Text style={styles.sectionHeaderTitle}>TEMEL BİLGİLER</Text>
-        <Card style={styles.cardBox}>
-          {/* Ad Soyad */}
+        {/* 1. BÖLÜM: TEMEL BİLGİLER & VÜCUT ÖLÇÜMLERİ (TEK KONTEYNER) */}
+        <Card style={styles.combinedInfoCard}>
+          <Text style={styles.innerSectionTitle}>TEMEL BİLGİLER</Text>
+
+          {/* Kullanıcı Adı */}
           <View style={styles.infoRow}>
             <View style={styles.leftInfoWrap}>
               <View style={[styles.roundIconBox, styles.purpleRoundIcon]}>
@@ -1121,48 +1116,66 @@ export default function PersonalInfoScreen() {
             </View>
             <Text style={styles.rowValue}>{gender === 'female' ? 'Kadın' : 'Erkek'}</Text>
           </View>
-        </Card>
 
-        {/* 2. BÖLÜM: VÜCUT ÖLÇÜMLERİ */}
-        <Text style={styles.sectionHeaderTitle}>VÜCUT ÖLÇÜMLERİ</Text>
-        <View style={styles.threeColsRow}>
-          {/* Boy Kartı */}
-          <Card style={styles.measureCard}>
-            <View style={[styles.measureIconCircle, styles.cyanRoundIcon]}>
-              <RulerIcon size={20} color={colors.cyan} />
-            </View>
-            <Text style={styles.measureLabel}>Boy</Text>
-            <Text style={styles.measureValue}>{height || 180} cm</Text>
-          </Card>
+          {/* Aradaki Bölüm Ayırıcı ve Vücut Ölçümleri Başlığı + Son Ölçüm Tarihi */}
+          <View style={styles.innerSectionDivider} />
 
-          {/* Kilo Kartı */}
-          <Card style={styles.measureCard}>
-            <View style={[styles.measureIconCircle, styles.emeraldRoundIcon]}>
-              <WeightBoxIcon size={20} color={colors.emeraldLight} />
+          <View style={styles.innerSectionHeaderRow}>
+            <Text style={styles.innerSectionTitleNoMargin}>VÜCUT ÖLÇÜMLERİ</Text>
+            <View style={styles.inlineMeasurementDate}>
+              <ClockIcon size={12} color={colors.textDim} />
+              <Text style={styles.inlineMeasurementDateText}>
+                Son ölçüm:{' '}
+                {displayLastMeasurement
+                  ? formatLocalTimestampTrDate(displayLastMeasurement)
+                  : '--'}
+              </Text>
             </View>
-            <Text style={styles.measureLabel}>Kilo</Text>
-            <Text style={styles.measureValue}>{weight || 80} kg</Text>
-          </Card>
+          </View>
 
-          {/* Hedef Kilo Kartı */}
-          <Card style={styles.measureCard}>
-            <View style={[styles.measureIconCircle, styles.amberRoundIcon]}>
-              <TargetIcon size={20} color={colors.amberLight} />
+          {/* Boy */}
+          <View style={styles.infoRow}>
+            <View style={styles.leftInfoWrap}>
+              <View style={[styles.roundIconBox, styles.cyanRoundIcon]}>
+                <RulerIcon size={18} color={colors.cyan} />
+              </View>
+              <Text style={styles.rowLabel}>Boy</Text>
             </View>
-            <Text style={styles.measureLabel}>Hedef Kilo</Text>
-            <Text style={styles.measureValue}>
+            <Text style={styles.rowValue}>{height ? `${height} cm` : '--'}</Text>
+          </View>
+
+          <View style={styles.rowDivider} />
+
+          {/* Kilo */}
+          <View style={styles.infoRow}>
+            <View style={styles.leftInfoWrap}>
+              <View style={[styles.roundIconBox, styles.emeraldRoundIcon]}>
+                <WeightBoxIcon size={18} color={colors.emeraldLight} />
+              </View>
+              <Text style={styles.rowLabel}>Kilo</Text>
+            </View>
+            <Text style={styles.rowValue}>
+              {weight ? `${String(weight).replace('.', ',')} kg` : '--'}
+            </Text>
+          </View>
+
+          <View style={styles.rowDivider} />
+
+          {/* Hedef Kilo */}
+          <View style={styles.infoRow}>
+            <View style={styles.leftInfoWrap}>
+              <View style={[styles.roundIconBox, styles.amberRoundIcon]}>
+                <TargetIcon size={18} color={colors.amberLight} />
+              </View>
+              <Text style={styles.rowLabel}>Hedef Kilo</Text>
+            </View>
+            <Text style={styles.rowValue}>
               {user?.target_weight != null && user.target_weight > 0
                 ? `${String(user.target_weight).replace('.', ',')} kg`
                 : '--'}
             </Text>
-          </Card>
-        </View>
-
-        {/* Son Ölçüm Tarihi Alt Yazısı */}
-        <View style={styles.lastMeasurementRow}>
-          <ClockIcon size={13} color={colors.textDim} />
-          <Text style={styles.lastMeasurementText}>Son ölçüm: {formatTrDate(new Date())}</Text>
-        </View>
+          </View>
+        </Card>
 
         {/* 3. BÖLÜM: ANTRENMAN PROFİLİ */}
         <Text style={styles.sectionHeaderTitle}>ANTRENMAN PROFİLİ</Text>
@@ -1223,19 +1236,17 @@ export default function PersonalInfoScreen() {
         {/* 4. BÖLÜM: ANALİZ */}
         <Text style={styles.sectionHeaderTitle}>ANALİZ</Text>
         <View style={styles.twoColsRow}>
-          {/* BMI Kartı */}
+          {/* BMI Kartı (Üstte etiket + rakam, altta durum rozeti) */}
           <Card style={styles.analysisCardCol} padding="none">
-            <View style={styles.analysisCardTopRow}>
-              <View style={[styles.analysisIconCircle, styles.emeraldRoundIcon]}>
-                <HeartPulseIcon size={16} color={colors.emeraldLight} />
+            <View style={styles.analysisCompactTopRow}>
+              <View style={styles.analysisCompactLeft}>
+                <View style={[styles.analysisIconCircle, styles.emeraldRoundIcon]}>
+                  <HeartPulseIcon size={13} color={colors.emeraldLight} />
+                </View>
+                <Text style={styles.analysisCardLabel}>BMI</Text>
               </View>
-              <Text style={styles.analysisCardLabel}>BMI</Text>
-            </View>
-
-            <View style={styles.analysisCardBody}>
               <Text style={styles.analysisCardValue}>{bmi || '24,7'}</Text>
             </View>
-
             <View
               style={[
                 styles.bmiBadge,
@@ -1253,27 +1264,377 @@ export default function PersonalInfoScreen() {
             </View>
           </Card>
 
-          {/* BMR Kartı */}
+          {/* BMR Kartı (Üstte etiket + rakam, altta birim rozeti) */}
           <Card style={styles.analysisCardCol} padding="none">
-            <View style={styles.analysisCardTopRow}>
-              <View style={[styles.analysisIconCircle, styles.purpleRoundIcon]}>
-                <FlameIcon size={16} color={colors.purpleLight} />
+            <View style={styles.analysisCompactTopRow}>
+              <View style={styles.analysisCompactLeft}>
+                <View style={[styles.analysisIconCircle, styles.purpleRoundIcon]}>
+                  <FlameIcon size={13} color={colors.purpleLight} />
+                </View>
+                <Text style={styles.analysisCardLabel}>BMR</Text>
               </View>
-              <Text style={styles.analysisCardLabel}>BMR</Text>
+              <Text style={styles.analysisCardValue}>
+                {bmr ? bmr.toLocaleString('tr-TR') : '1.820'}
+              </Text>
             </View>
-
-            <View style={styles.analysisCardBody}>
-              <Text style={styles.analysisCardValue}>{bmr ? bmr.toLocaleString('tr-TR') : '1.820'}</Text>
-            </View>
-
             <View style={styles.bmrBadge}>
               <View style={[styles.badgeDot, { backgroundColor: colors.purpleLight }]} />
               <Text style={styles.bmrBadgeText} numberOfLines={1} ellipsizeMode="tail">
-                kcal / gün
+                kcal/gün
               </Text>
             </View>
           </Card>
         </View>
+
+        {/* Kilo / BMI Ayrı Değişim Grafiği Kartı (Aylık / Yıllık Dropdown + Tıklanabilir Geçiş Kartları) */}
+        <Card style={styles.trendChartCard}>
+          <View style={[styles.trendChartHeaderRow, { zIndex: 40 }]}>
+            <View style={styles.trendChartTitleCol}>
+              <Text style={styles.trendChartTitle}>
+                {selectedChartMetric === 'weight' ? 'Kilo Değişim Grafiği' : 'BMI Değişim Grafiği'}
+              </Text>
+              <Text style={styles.trendChartSubtitle}>
+                {chartPeriod === 'monthly' ? 'Son 6 aylık trend' : 'Son 1 yıllık trend'} ·{' '}
+                {trendChartGeometry.realCount} ölçüm
+              </Text>
+            </View>
+
+            {/* İlerleme Grafiğindeki Gibi Aylık / Yıllık Açılır Dönem Seçici */}
+            <View style={styles.periodPickerWrap}>
+              <Pressable
+                style={[styles.periodSelectBtn, periodMenuMounted && styles.periodSelectBtnActive]}
+                onPress={togglePeriodMenu}
+                hitSlop={8}
+                accessibilityLabel="Grafik dönem seçimi"
+              >
+                <Text style={styles.periodSelectBtnText}>
+                  {chartPeriod === 'monthly' ? 'Aylık' : 'Yıllık'}
+                </Text>
+                <Animated.Text
+                  style={[
+                    styles.periodSelectChevron,
+                    {
+                      transform: [
+                        {
+                          rotate: periodMenuAnim.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: ['0deg', '180deg'],
+                          }),
+                        },
+                      ],
+                    },
+                  ]}
+                >
+                  ▾
+                </Animated.Text>
+              </Pressable>
+
+              {periodMenuMounted ? (
+                <Animated.View
+                  style={[
+                    styles.periodDropdownMenu,
+                    {
+                      opacity: periodMenuAnim,
+                      transform: [
+                        {
+                          scale: periodMenuAnim.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [0.9, 1],
+                          }),
+                        },
+                        {
+                          translateY: periodMenuAnim.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [-6, 0],
+                          }),
+                        },
+                      ],
+                    },
+                  ]}
+                >
+                  {(['monthly', 'yearly'] as const).map((opt) => {
+                    const isSelected = chartPeriod === opt;
+                    const label = opt === 'monthly' ? 'Aylık' : 'Yıllık';
+                    return (
+                      <Pressable
+                        key={opt}
+                        style={[
+                          styles.periodDropdownItem,
+                          isSelected && styles.periodDropdownItemActive,
+                        ]}
+                        onPress={() => handleSelectChartPeriod(opt)}
+                      >
+                        <Text
+                          style={[
+                            styles.periodDropdownItemText,
+                            isSelected && styles.periodDropdownItemTextActive,
+                          ]}
+                        >
+                          {label}
+                        </Text>
+                        {isSelected ? <View style={styles.periodDropdownDot} /> : null}
+                      </Pressable>
+                    );
+                  })}
+                </Animated.View>
+              ) : null}
+            </View>
+          </View>
+
+          {/* Beslenme Sayfasındaki Gibi Üzerine Basarak Geçiş Yapılan Kilo & BMI Kartları */}
+          <View style={styles.metricSwitchRow}>
+            <TouchableOpacity
+              style={[
+                styles.metricSwitchCard,
+                selectedChartMetric === 'weight' && {
+                  borderColor: colors.emeraldLight,
+                  backgroundColor: 'rgba(16, 185, 129, 0.12)',
+                },
+              ]}
+              onPress={() => handleSelectChartMetric('weight')}
+              activeOpacity={0.75}
+            >
+              <View style={styles.metricSwitchHeader}>
+                <Text
+                  style={[
+                    styles.metricSwitchLabel,
+                    selectedChartMetric === 'weight' && { color: '#FFFFFF', fontWeight: '800' },
+                  ]}
+                >
+                  Kilo Değişimi
+                </Text>
+                {selectedChartMetric === 'weight' ? (
+                  <View style={[styles.activeMetricDot, { backgroundColor: colors.emeraldLight }]} />
+                ) : null}
+              </View>
+              <View style={styles.metricSwitchValRow}>
+                <Text style={[styles.metricSwitchVal, { color: colors.emeraldLight }]}>
+                  {weight ? `${String(weight).replace('.', ',')} kg` : '--'}
+                </Text>
+                <Text style={styles.metricSwitchSub}>{metricDeltaText}</Text>
+              </View>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.metricSwitchCard,
+                selectedChartMetric === 'bmi' && {
+                  borderColor: colors.cyan,
+                  backgroundColor: 'rgba(56, 189, 248, 0.12)',
+                },
+              ]}
+              onPress={() => handleSelectChartMetric('bmi')}
+              activeOpacity={0.75}
+            >
+              <View style={styles.metricSwitchHeader}>
+                <Text
+                  style={[
+                    styles.metricSwitchLabel,
+                    selectedChartMetric === 'bmi' && { color: '#FFFFFF', fontWeight: '800' },
+                  ]}
+                >
+                  BMI Değişimi
+                </Text>
+                {selectedChartMetric === 'bmi' ? (
+                  <View style={[styles.activeMetricDot, { backgroundColor: colors.cyan }]} />
+                ) : null}
+              </View>
+              <View style={styles.metricSwitchValRow}>
+                <Text style={[styles.metricSwitchVal, { color: colors.cyan }]}>
+                  {bmi || '24,7'}
+                </Text>
+                <Text style={styles.metricSwitchSub}>{bmiDeltaText}</Text>
+              </View>
+            </TouchableOpacity>
+          </View>
+
+          {/* Aktif Seçime Göre Tek Seri Grafik */}
+          <View style={styles.trendChartCanvasWrap}>
+            <View style={styles.trendYAxisCol}>
+              {trendChartGeometry.yLabels.map((lbl, idx) => (
+                <Text key={idx} style={styles.trendAxisTickText}>
+                  {lbl}
+                </Text>
+              ))}
+            </View>
+
+            <View
+              style={styles.trendSvgArea}
+              onLayout={(e) => {
+                const w = Math.round(e.nativeEvent.layout.width);
+                if (w > 40 && Math.abs(w - chartPlotWidth) > 2) {
+                  setChartPlotWidth(w);
+                }
+              }}
+            >
+              {/* 1. Katman: Aktif Metrik Eğrisi & Alan Dolgusu */}
+              <Svg
+                width={trendChartGeometry.width}
+                height={trendChartGeometry.height}
+                viewBox={`0 0 ${trendChartGeometry.width} ${trendChartGeometry.height}`}
+              >
+                <Defs>
+                  <LinearGradient id="metricTrendFill" x1="0%" y1="0%" x2="0%" y2="100%">
+                    <Stop
+                      offset="0%"
+                      stopColor={selectedChartMetric === 'weight' ? '#10B981' : '#38BDF8'}
+                      stopOpacity="0.28"
+                    />
+                    <Stop
+                      offset="100%"
+                      stopColor={selectedChartMetric === 'weight' ? '#10B981' : '#38BDF8'}
+                      stopOpacity="0.02"
+                    />
+                  </LinearGradient>
+                </Defs>
+
+                <Path d={trendChartGeometry.areaPath} fill="url(#metricTrendFill)" />
+                <Path
+                  d={trendChartGeometry.linePath}
+                  fill="none"
+                  stroke={selectedChartMetric === 'weight' ? '#34D399' : '#38BDF8'}
+                  strokeWidth={2.3}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+
+                {trendChartGeometry.dots.map((pt, idx) => (
+                  <Circle
+                    key={`${pt.date}-${idx}`}
+                    cx={pt.x}
+                    cy={pt.y}
+                    r={idx === trendChartGeometry.dots.length - 1 ? 4.5 : 3.2}
+                    fill="#0D1222"
+                    stroke={selectedChartMetric === 'weight' ? '#34D399' : '#38BDF8'}
+                    strokeWidth={2}
+                  />
+                ))}
+              </Svg>
+
+              {/* 2. Katman: İlerleme Sayfası Gibi Yukarı Süzülen Hüzme Açılma Perdesi */}
+              <Animated.View
+                pointerEvents="none"
+                style={{
+                  position: 'absolute',
+                  left: 0,
+                  top: 0,
+                  width: trendChartGeometry.width,
+                  height: trendChartGeometry.height + 2,
+                  backgroundColor: '#0D1222',
+                  transform: [
+                    {
+                      translateY: chartBeamProgress.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [0, -(trendChartGeometry.height + 2)],
+                      }),
+                    },
+                  ],
+                  opacity: chartBeamProgress.interpolate({
+                    inputRange: [0, 0.98, 1],
+                    outputRange: [1, 1, 0],
+                  }),
+                  zIndex: 6,
+                }}
+              />
+
+              {/* 3. Katman: Yatay Kılavuz Çizgileri (Perde Üstünde Sabit & Net) */}
+              <Svg
+                width={trendChartGeometry.width}
+                height={trendChartGeometry.height}
+                pointerEvents="none"
+                style={[StyleSheet.absoluteFill, { zIndex: 7 }]}
+              >
+                {[18, 52, 86].map((yPos) => (
+                  <Path
+                    key={yPos}
+                    d={`M 0 ${yPos} L ${trendChartGeometry.width} ${yPos}`}
+                    stroke="rgba(255, 255, 255, 0.06)"
+                    strokeWidth={1}
+                    strokeDasharray="3 4"
+                  />
+                ))}
+              </Svg>
+
+              {/* 4. Katman: Işıltılı Lazer Hüzme Tarama Işığı */}
+              <Animated.View
+                pointerEvents="none"
+                style={{
+                  position: 'absolute',
+                  left: 0,
+                  top: 0,
+                  width: trendChartGeometry.width,
+                  height: 56,
+                  transform: [
+                    {
+                      translateY: chartBeamProgress.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [trendChartGeometry.height - 28, -28],
+                      }),
+                    },
+                  ],
+                  opacity: chartBeamOpacity,
+                  zIndex: 15,
+                }}
+              >
+                <Svg width={trendChartGeometry.width} height={56}>
+                  <Defs>
+                    <LinearGradient id="hxPersonalBeamGrad" x1="0" y1="0" x2="0" y2="1">
+                      <Stop
+                        offset="0%"
+                        stopColor={selectedChartMetric === 'weight' ? '#34D399' : '#38BDF8'}
+                        stopOpacity="0"
+                      />
+                      <Stop
+                        offset="42%"
+                        stopColor={selectedChartMetric === 'weight' ? '#34D399' : '#38BDF8'}
+                        stopOpacity="0.16"
+                      />
+                      <Stop
+                        offset="50%"
+                        stopColor={selectedChartMetric === 'weight' ? '#6EE7B7' : '#7DD3FC'}
+                        stopOpacity="0.48"
+                      />
+                      <Stop
+                        offset="58%"
+                        stopColor={selectedChartMetric === 'weight' ? '#34D399' : '#38BDF8'}
+                        stopOpacity="0.14"
+                      />
+                      <Stop
+                        offset="100%"
+                        stopColor={selectedChartMetric === 'weight' ? '#34D399' : '#38BDF8'}
+                        stopOpacity="0"
+                      />
+                    </LinearGradient>
+                  </Defs>
+                  <Path
+                    d={`M 0 0 H ${trendChartGeometry.width} V 56 H 0 Z`}
+                    fill="url(#hxPersonalBeamGrad)"
+                  />
+                  <Path
+                    d={`M 0 28 H ${trendChartGeometry.width}`}
+                    stroke={selectedChartMetric === 'weight' ? '#6EE7B7' : '#7DD3FC'}
+                    strokeWidth={1.6}
+                    strokeOpacity={0.75}
+                  />
+                </Svg>
+              </Animated.View>
+            </View>
+          </View>
+
+          <View style={styles.trendXAxisRow}>
+            {trendChartGeometry.axisLabels.map((month, idx) => (
+              <Text key={`${month}-${idx}`} style={styles.trendXAxisText}>
+                {month}
+              </Text>
+            ))}
+          </View>
+
+          {!trendChartGeometry.hasMultiplePoints ? (
+            <Text style={styles.trendChartFootNote}>
+              Yeni boy/kilo ölçümleri kaydedildikçe değişim eğrisi oluşacaktır.
+            </Text>
+          ) : null}
+        </Card>
 
         {/* Alt Bilgilendirme */}
         <Text style={styles.autoNoteText}>
@@ -1281,491 +1642,471 @@ export default function PersonalInfoScreen() {
         </Text>
       </ScrollView>
 
-      {/* ─── DÜZENLEME BOTTOM SHEET MODALI (SÜRÜKLENEBİLİR & NEON) ─── */}
-      <Modal
-        visible={isEditModalVisible}
-        transparent
-        animationType="none"
-        onRequestClose={() => closeSheet()}
-        statusBarTranslucent
-      >
-        <View
-          style={styles.modalRootContainer}
-          onLayout={(e) => {
-            const h = e.nativeEvent.layout.height;
-            const y = e.nativeEvent.layout.y;
-            if (h > 0 && Math.abs(h - containerHeight) > 2) {
-              setContainerHeight(h);
-              setContainerY(y);
-            }
-          }}
+      {/* ─── DÜZENLEME ORTALANMIŞ PANO MODALI (CENTERED NEON PANEL) ─── */}
+      {isEditModalVisible ? (
+        <Modal
+          visible
+          transparent
+          animationType="fade"
+          onRequestClose={() => closeEditModal()}
+          statusBarTranslucent
         >
-          {/* Dokunulduğunda Kapanan Karartılmış Arka Plan */}
-          <Animated.View style={[styles.modalBackdrop, { opacity: backdropAnim }]}>
+          <View style={styles.centerModalBackdrop}>
             <Pressable
-              style={styles.modalBackdropTap}
-              onPress={() => {
-                Keyboard.dismiss();
-                closeSheet();
-              }}
+              style={StyleSheet.absoluteFill}
+              onPress={() => closeEditModal()}
             />
-          </Animated.View>
 
-          {/* Sürükle Bırak Yapılabilir Yüzen Alt Panel */}
-          <Animated.View
-            style={[
-              styles.modalSheet,
-              {
-                transform: [{ translateY: combinedTranslateY }],
-              },
-            ]}
-            onLayout={(e) => {
-              const h = e.nativeEvent.layout.height;
-              if (h > 0 && Math.abs(h - sheetHeight) > 2) {
-                setSheetHeight(h);
-              }
-            }}
-          >
-            {/* Sürükle Bırak Tutamaç Alanı (PanResponder) */}
-            <View {...panResponder.panHandlers} style={styles.modalDragHandleZone}>
-              <View style={styles.modalHandle} />
-            </View>
-
-            {/* Header (Aynı zamanda sürüklenebilir) */}
-            <View style={styles.modalHeaderRow}>
-              <View {...panResponder.panHandlers} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 }}>
-                <View style={styles.modalHeaderIconWrap}>
-                  <EditPencilIcon size={18} color={colors.purpleLight} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.modalTitle}>Kişisel Bilgileri Düzenle</Text>
-                  <Text style={styles.modalDesc}>
-                    Aşağı sürükleyerek kapatabilirsiniz
-                  </Text>
-                </View>
-              </View>
-            </View>
-
-            {/* Form Alanı (Küçük ekranlı veya yüksek klavyeli cihazlarda kaydırılabilir) */}
-            <ScrollView
-              bounces={false}
-              showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-              nestedScrollEnabled={true}
-              contentContainerStyle={{ paddingBottom: 6 }}
+            <KeyboardAvoidingView
+              behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+              style={styles.centerModalWrap}
             >
-              {/* Cinsiyet Seçimi (Yumuşak Geçişli Animasyon) */}
-              <Text style={styles.modalSubheading}>CİNSİYET</Text>
-              <View style={styles.genderRow} pointerEvents={isMenuTouchGuard ? 'none' : 'auto'}>
-                <Animated.View style={[styles.genderCard, { borderColor: maleBorderColor, backgroundColor: maleBgColor }]}>
-                  <TouchableOpacity
-                    style={styles.genderCardInner}
-                    onPress={() => selectGender('male')}
-                    activeOpacity={0.8}
-                  >
-                    <MaleIcon size={20} color={formGender === 'male' ? colors.cyan : colors.textMuted} />
-                    <Animated.Text style={[styles.genderText, { color: maleTextColor, fontWeight: formGender === 'male' ? '800' : '700' }]}>
-                      Erkek
-                    </Animated.Text>
-                    {formGender === 'male' && <CheckCircleFill size={16} color={colors.cyan} />}
-                  </TouchableOpacity>
-                </Animated.View>
-
-                <Animated.View style={[styles.genderCard, { borderColor: femaleBorderColor, backgroundColor: femaleBgColor }]}>
-                  <TouchableOpacity
-                    style={styles.genderCardInner}
-                    onPress={() => selectGender('female')}
-                    activeOpacity={0.8}
-                  >
-                    <FemaleIcon size={20} color={formGender === 'female' ? colors.pinkLight : colors.textMuted} />
-                    <Animated.Text style={[styles.genderText, { color: femaleTextColor, fontWeight: formGender === 'female' ? '800' : '700' }]}>
-                      Kadın
-                    </Animated.Text>
-                    {formGender === 'female' && <CheckCircleFill size={16} color={colors.pinkLight} />}
-                  </TouchableOpacity>
-                </Animated.View>
-              </View>
-
-              {/* Biyometrik Ölçümler 4'lü Kart Sırası (Yaş, Boy, Kilo, Hedef Kilo) */}
-              <Text style={styles.modalSubheading}>BİYOMETRİK ÖLÇÜMLER</Text>
-              <View style={styles.metricInputRow} pointerEvents={isMenuTouchGuard ? 'none' : 'auto'}>
-                {/* 1. Yaş Input */}
-                <View style={styles.metricInputCol}>
-                  <View style={styles.inputLabelRow}>
-                    <View style={[styles.inputNeonDot, { backgroundColor: colors.purpleLight }]} />
-                    <Text style={[styles.label, { color: colors.purpleLight }]}>Yaş</Text>
-                    <Text style={styles.labelUnit}>(yıl)</Text>
+              <View
+                style={styles.centerModalCard}
+                onLayout={(e) => {
+                  cardHeightRef.current = e.nativeEvent.layout.height;
+                }}
+              >
+                {/* Üst Başlık Satırı */}
+                <View style={styles.modalHeaderRow}>
+                  <View style={styles.modalHeaderLeft}>
+                    <View style={styles.modalHeaderIconWrap}>
+                      <EditPencilIcon size={18} color={colors.purpleLight} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.modalTitle}>Kişisel Bilgileri Düzenle</Text>
+                      <Text style={styles.modalDesc}>
+                        Ölçüm ve antrenman hedeflerinizi güncelleyin
+                      </Text>
+                    </View>
                   </View>
-                  <TextInput
-                    style={[styles.metricTextInput, styles.inputPurple]}
-                    value={formAge}
-                    onChangeText={setFormAge}
-                    keyboardType="number-pad"
-                    placeholder="24"
-                    placeholderTextColor={colors.textDim}
-                    maxLength={3}
-                    returnKeyType="done"
-                    onSubmitEditing={Keyboard.dismiss}
-                  />
                 </View>
 
-                {/* 2. Boy Input */}
-                <View style={styles.metricInputCol}>
-                  <View style={styles.inputLabelRow}>
-                    <View style={[styles.inputNeonDot, { backgroundColor: colors.cyan }]} />
-                    <Text style={[styles.label, { color: colors.cyan }]}>Boy</Text>
-                    <Text style={styles.labelUnit}>(cm)</Text>
-                  </View>
-                  <TextInput
-                    style={[styles.metricTextInput, styles.inputCyan]}
-                    value={formHeight}
-                    onChangeText={setFormHeight}
-                    keyboardType="decimal-pad"
-                    placeholder="180"
-                    placeholderTextColor={colors.textDim}
-                    maxLength={5}
-                    returnKeyType="done"
-                    onSubmitEditing={Keyboard.dismiss}
-                  />
-                </View>
-
-                {/* 3. Kilo Input */}
-                <View style={styles.metricInputCol}>
-                  <View style={styles.inputLabelRow}>
-                    <View style={[styles.inputNeonDot, { backgroundColor: colors.emeraldLight }]} />
-                    <Text style={[styles.label, { color: colors.emeraldLight }]}>Kilo</Text>
-                    <Text style={styles.labelUnit}>(kg)</Text>
-                  </View>
-                  <TextInput
-                    style={[styles.metricTextInput, styles.inputEmerald]}
-                    value={formWeight}
-                    onChangeText={setFormWeight}
-                    keyboardType="decimal-pad"
-                    placeholder="80"
-                    placeholderTextColor={colors.textDim}
-                    maxLength={5}
-                    returnKeyType="done"
-                    onSubmitEditing={Keyboard.dismiss}
-                  />
-                </View>
-
-                {/* 4. Hedef Kilo Input */}
-                <View style={styles.metricInputCol}>
-                  <View style={styles.inputLabelRow}>
-                    <View style={[styles.inputNeonDot, { backgroundColor: colors.amberLight }]} />
-                    <Text style={[styles.label, { color: colors.amberLight }]}>Hedef</Text>
-                    <Text style={styles.labelUnit}>(kg)</Text>
-                  </View>
-                  <TextInput
-                    style={[styles.metricTextInput, styles.inputAmber]}
-                    value={formTargetWeight}
-                    onChangeText={setFormTargetWeight}
-                    keyboardType="decimal-pad"
-                    placeholder="75"
-                    placeholderTextColor={colors.textDim}
-                    maxLength={5}
-                    returnKeyType="done"
-                    onSubmitEditing={Keyboard.dismiss}
-                  />
-                </View>
-              </View>
-
-              {/* 3. BÖLÜM: ANTRENMAN TERCİHLERİ */}
-              <Text style={styles.modalSubheading}>ANTRENMAN TERCİHLERİ</Text>
-
-              <View style={styles.prefTwoColsRow}>
-                {/* Ana Hedef Kutusu */}
-                <TouchableOpacity
-                  style={[styles.prefBoxCol, activeDropdown === 'goal' && styles.prefBoxColActive]}
-                  onPress={() => toggleDropdown('goal')}
-                  activeOpacity={0.7}
+                {/* Form Alanı */}
+                <View
+                  style={styles.modalScrollWrap}
+                  onLayout={(e) => {
+                    scrollWrapTopRef.current = e.nativeEvent.layout.y;
+                  }}
                 >
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.prefBoxLabel}>Ana Hedef</Text>
-                    <Text style={styles.prefBoxValue} numberOfLines={1}>
-                      {formatGoal(formGoal)}
-                    </Text>
-                  </View>
-                  {activeDropdown === 'goal' ? (
-                    <ChevronUpIcon size={16} color={colors.cyan} />
-                  ) : (
-                    <ChevronDownIcon size={16} color={colors.textMuted} />
-                  )}
-                </TouchableOpacity>
+                  <ScrollView
+                    bounces={false}
+                    showsVerticalScrollIndicator={false}
+                    keyboardShouldPersistTaps="handled"
+                    scrollEnabled={activeDropdown === null && !isDurationOpen}
+                    onScroll={(e) => {
+                      scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
+                    }}
+                    scrollEventThrottle={16}
+                    contentContainerStyle={{ paddingBottom: 4 }}
+                  >
+                  {/* Cinsiyet Seçimi */}
+                  <Text style={styles.modalSubheading}>CİNSİYET</Text>
+                  <View style={styles.genderRow}>
+                    <Animated.View style={[styles.genderCard, { borderColor: maleBorderColor, backgroundColor: maleBgColor }]}>
+                      <TouchableOpacity
+                        style={styles.genderCardInner}
+                        onPress={() => selectGender('male')}
+                        activeOpacity={0.8}
+                      >
+                        <MaleIcon size={20} color={formGender === 'male' ? colors.cyan : colors.textMuted} />
+                        <Animated.Text style={[styles.genderText, { color: maleTextColor, fontWeight: formGender === 'male' ? '800' : '700' }]}>
+                          Erkek
+                        </Animated.Text>
+                        {formGender === 'male' && <CheckCircleFill size={16} color={colors.cyan} />}
+                      </TouchableOpacity>
+                    </Animated.View>
 
-                {/* Antrenman Seviyesi Kutusu */}
-                <TouchableOpacity
-                  style={[styles.prefBoxCol, activeDropdown === 'level' && styles.prefBoxColActive]}
-                  onPress={() => toggleDropdown('level')}
-                  activeOpacity={0.7}
-                >
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.prefBoxLabel}>Antrenman Seviyesi</Text>
-                    <Text style={styles.prefBoxValue} numberOfLines={1}>
-                      {formatFitnessLevel(formFitnessLevel)}
-                    </Text>
+                    <Animated.View style={[styles.genderCard, { borderColor: femaleBorderColor, backgroundColor: femaleBgColor }]}>
+                      <TouchableOpacity
+                        style={styles.genderCardInner}
+                        onPress={() => selectGender('female')}
+                        activeOpacity={0.8}
+                      >
+                        <FemaleIcon size={20} color={formGender === 'female' ? colors.pinkLight : colors.textMuted} />
+                        <Animated.Text style={[styles.genderText, { color: femaleTextColor, fontWeight: formGender === 'female' ? '800' : '700' }]}>
+                          Kadın
+                        </Animated.Text>
+                        {formGender === 'female' && <CheckCircleFill size={16} color={colors.pinkLight} />}
+                      </TouchableOpacity>
+                    </Animated.View>
                   </View>
-                  {activeDropdown === 'level' ? (
-                    <ChevronUpIcon size={16} color={colors.cyan} />
-                  ) : (
-                    <ChevronDownIcon size={16} color={colors.textMuted} />
-                  )}
-                </TouchableOpacity>
-              </View>
 
-              {/* Haftalık Hedef (Haftalık Hedef Kartlarını Neon Mor Rengi İle Değiştir: 2, 3, 4, 5, 6) */}
-              <Text style={styles.weeklyGoalLabel}>Haftalık hedef</Text>
-              <View style={styles.weeklyDaysRow} pointerEvents={isMenuTouchGuard ? 'none' : 'auto'}>
-                {[2, 3, 4, 5, 6].map((day) => {
-                  const isSelected = formDaysPerWeek === day;
-                  return (
+                  {/* Biyometrik Ölçümler 4'lü Kart Sırası */}
+                  <Text style={styles.modalSubheading}>BİYOMETRİK ÖLÇÜMLER</Text>
+                  <View style={styles.metricInputRow}>
+                    <View style={styles.metricInputCol}>
+                      <View style={styles.inputLabelRow}>
+                        <View style={[styles.inputNeonDot, { backgroundColor: colors.purpleLight }]} />
+                        <Text style={[styles.label, { color: colors.purpleLight }]}>Yaş</Text>
+                        <Text style={styles.labelUnit}>(yıl)</Text>
+                      </View>
+                      <TextInput
+                        style={[styles.metricTextInput, styles.inputPurple]}
+                        value={formAge}
+                        onChangeText={setFormAge}
+                        keyboardType="number-pad"
+                        placeholder="24"
+                        placeholderTextColor={colors.textDim}
+                        maxLength={3}
+                        returnKeyType="done"
+                        onSubmitEditing={Keyboard.dismiss}
+                      />
+                    </View>
+
+                    <View style={styles.metricInputCol}>
+                      <View style={styles.inputLabelRow}>
+                        <View style={[styles.inputNeonDot, { backgroundColor: colors.cyan }]} />
+                        <Text style={[styles.label, { color: colors.cyan }]}>Boy</Text>
+                        <Text style={styles.labelUnit}>(cm)</Text>
+                      </View>
+                      <TextInput
+                        style={[styles.metricTextInput, styles.inputCyan]}
+                        value={formHeight}
+                        onChangeText={setFormHeight}
+                        keyboardType="decimal-pad"
+                        placeholder="180"
+                        placeholderTextColor={colors.textDim}
+                        maxLength={5}
+                        returnKeyType="done"
+                        onSubmitEditing={Keyboard.dismiss}
+                      />
+                    </View>
+
+                    <View style={styles.metricInputCol}>
+                      <View style={styles.inputLabelRow}>
+                        <View style={[styles.inputNeonDot, { backgroundColor: colors.emeraldLight }]} />
+                        <Text style={[styles.label, { color: colors.emeraldLight }]}>Kilo</Text>
+                        <Text style={styles.labelUnit}>(kg)</Text>
+                      </View>
+                      <TextInput
+                        style={[styles.metricTextInput, styles.inputEmerald]}
+                        value={formWeight}
+                        onChangeText={setFormWeight}
+                        keyboardType="decimal-pad"
+                        placeholder="80"
+                        placeholderTextColor={colors.textDim}
+                        maxLength={5}
+                        returnKeyType="done"
+                        onSubmitEditing={Keyboard.dismiss}
+                      />
+                    </View>
+
+                    <View style={styles.metricInputCol}>
+                      <View style={styles.inputLabelRow}>
+                        <View style={[styles.inputNeonDot, { backgroundColor: colors.amberLight }]} />
+                        <Text style={[styles.label, { color: colors.amberLight }]}>Hedef</Text>
+                        <Text style={styles.labelUnit}>(kg)</Text>
+                      </View>
+                      <TextInput
+                        style={[styles.metricTextInput, styles.inputAmber]}
+                        value={formTargetWeight}
+                        onChangeText={setFormTargetWeight}
+                        keyboardType="decimal-pad"
+                        placeholder="75"
+                        placeholderTextColor={colors.textDim}
+                        maxLength={5}
+                        returnKeyType="done"
+                        onSubmitEditing={Keyboard.dismiss}
+                      />
+                    </View>
+                  </View>
+
+                  {/* 3. BÖLÜM: ANTRENMAN TERCİHLERİ */}
+                  <Text style={styles.modalSubheading}>ANTRENMAN TERCİHLERİ</Text>
+
+                  <View
+                    style={styles.prefTwoColsRow}
+                    onLayout={(e) => {
+                      prefRowLayoutRef.current = {
+                        y: e.nativeEvent.layout.y,
+                        height: e.nativeEvent.layout.height,
+                      };
+                    }}
+                  >
                     <TouchableOpacity
-                      key={day}
-                      style={[styles.dayPillBtn, isSelected && styles.dayPillBtnPurpleActive]}
-                      onPress={() => {
-                        Keyboard.dismiss();
-                        setFormDaysPerWeek(day);
-                      }}
-                      activeOpacity={0.7}
+                      style={[styles.prefBoxCol, activeDropdown === 'goal' && styles.prefBoxColActive]}
+                      onPress={() => toggleDropdown('goal')}
+                      activeOpacity={0.75}
                     >
-                      <Text style={[styles.dayPillText, isSelected && styles.dayPillTextPurpleActive]}>
-                        {day}
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.prefBoxLabel}>Ana Hedef</Text>
+                        <Text style={styles.prefBoxValue} numberOfLines={1}>
+                          {formatGoal(formGoal)}
+                        </Text>
+                      </View>
+                      {activeDropdown === 'goal' ? (
+                        <ChevronUpIcon size={16} color={colors.cyan} />
+                      ) : (
+                        <ChevronDownIcon size={16} color={colors.textMuted} />
+                      )}
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[styles.prefBoxCol, activeDropdown === 'level' && styles.prefBoxColActive]}
+                      onPress={() => toggleDropdown('level')}
+                      activeOpacity={0.75}
+                    >
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.prefBoxLabel}>Antrenman Seviyesi</Text>
+                        <Text style={styles.prefBoxValue} numberOfLines={1}>
+                          {formatFitnessLevel(formFitnessLevel)}
+                        </Text>
+                      </View>
+                      {activeDropdown === 'level' ? (
+                        <ChevronUpIcon size={16} color={colors.cyan} />
+                      ) : (
+                        <ChevronDownIcon size={16} color={colors.textMuted} />
+                      )}
+                    </TouchableOpacity>
+                  </View>
+
+                  {/* Haftalık Hedef */}
+                  <Text style={styles.weeklyGoalLabel}>Haftalık hedef</Text>
+                  <View style={styles.weeklyDaysRow}>
+                    {[2, 3, 4, 5, 6].map((day) => {
+                      const isSelected = formDaysPerWeek === day;
+                      return (
+                        <TouchableOpacity
+                          key={day}
+                          style={[styles.dayPillBtn, isSelected && styles.dayPillBtnPurpleActive]}
+                          onPress={() => {
+                            Keyboard.dismiss();
+                            setFormDaysPerWeek(day);
+                          }}
+                          activeOpacity={0.75}
+                        >
+                          <Text style={[styles.dayPillText, isSelected && styles.dayPillTextPurpleActive]}>
+                            {day}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+
+                  {/* 4. BÖLÜM: İSTEĞE BAĞLI BİLGİLER */}
+                  <Text style={styles.modalSubheading}>İSTEĞE BAĞLI BİLGİLER</Text>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.durationTriggerCard,
+                      isDurationOpen && styles.durationTriggerCardActive,
+                    ]}
+                    onPress={toggleDuration}
+                    onLayout={(e) => {
+                      durationLayoutRef.current = {
+                        y: e.nativeEvent.layout.y,
+                        height: e.nativeEvent.layout.height,
+                      };
+                    }}
+                    activeOpacity={0.75}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.durationTriggerLabel}>Ortalama antrenman süresi</Text>
+                      <View style={styles.durationTriggerValueRow}>
+                        <Text style={styles.durationTriggerMainVal}>{formSessionTimeMins} dk</Text>
+                        <Text style={styles.durationTriggerHint}>
+                          Önerileri kişiselleştirmek için kullanılır
+                        </Text>
+                      </View>
+                    </View>
+                    {isDurationOpen ? (
+                      <ChevronUpIcon size={18} color={colors.cyan} />
+                    ) : (
+                      <ChevronDownIcon size={18} color={colors.textMuted} />
+                    )}
+                  </TouchableOpacity>
+
+                  {/* Aksiyon Butonları: KAPAT ve KAYDET (Yeşil Neon) */}
+                  <View style={styles.modalActionButtons}>
+                    <TouchableOpacity
+                      style={[styles.neonCloseBtn, isUpdatingProfile && { opacity: 0.65 }]}
+                      onPress={() => closeEditModal()}
+                      activeOpacity={0.75}
+                      disabled={isUpdatingProfile}
+                    >
+                      <Text style={styles.neonCloseBtnText}>Kapat</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[styles.neonSaveBtn, isUpdatingProfile && { opacity: 0.65 }]}
+                      onPress={handleSave}
+                      activeOpacity={0.75}
+                      disabled={isUpdatingProfile}
+                    >
+                      <Text style={styles.neonSaveBtnText}>
+                        {isUpdatingProfile ? 'Kaydediliyor...' : 'Kaydet'}
                       </Text>
                     </TouchableOpacity>
-                  );
-                })}
-              </View>
-
-              {/* 4. BÖLÜM: İSTEĞE BAĞLI BİLGİLER */}
-              <Text style={styles.modalSubheading}>İSTEĞE BAĞLI BİLGİLER</Text>
-
-              {/* Ortalama Süre Tetikleyici Kartı */}
-              <TouchableOpacity
-                style={[
-                  styles.durationTriggerCard,
-                  isDurationOpen && styles.durationTriggerCardActive,
-                ]}
-                onPress={toggleDuration}
-                activeOpacity={0.7}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.durationTriggerLabel}>Ortalama antrenman süresi</Text>
-                  <View style={styles.durationTriggerValueRow}>
-                    <Text style={styles.durationTriggerMainVal}>{formSessionTimeMins} dk</Text>
-                    <Text style={styles.durationTriggerHint}>
-                      Önerileri kişiselleştirmek için kullanılır
-                    </Text>
                   </View>
+                  </ScrollView>
                 </View>
-                {isDurationOpen ? (
-                  <ChevronUpIcon size={18} color={colors.cyan} />
-                ) : (
-                  <ChevronDownIcon size={18} color={colors.textMuted} />
-                )}
-              </TouchableOpacity>
 
-              {/* Aksiyon Butonları: TEMİZLE (Kırmızı Neon) ve KAYDET (Yeşil Neon) */}
-              <View style={styles.modalActionButtons} pointerEvents={isMenuTouchGuard ? 'none' : 'auto'}>
-                <TouchableOpacity
-                  style={[styles.neonClearBtn, isUpdatingProfile && { opacity: 0.65 }]}
-                  onPress={handleClearForm}
-                  activeOpacity={0.7}
-                  disabled={isUpdatingProfile}
-                >
-                  <Text style={styles.neonClearBtnText}>Temizle</Text>
-                </TouchableOpacity>
+                {/* Liste Açıldığında Pano Boyutunu Değiştirmeden Üst Katmana Açılan & Arka Planı Kilitleyen Katman */}
+                {activeDropdown !== null || isDurationOpen ? (
+                  <>
+                    <Pressable
+                      style={styles.dropdownOverlayBackdrop}
+                      onPress={() => {
+                        setActiveDropdown(null);
+                        setIsDurationOpen(false);
+                      }}
+                    />
 
-                <TouchableOpacity
-                  style={[styles.neonSaveBtn, isUpdatingProfile && { opacity: 0.65 }]}
-                  onPress={handleSave}
-                  activeOpacity={0.7}
-                  disabled={isUpdatingProfile}
-                >
-                  <Text style={styles.neonSaveBtnText}>
-                    {isUpdatingProfile ? 'Kaydediliyor...' : 'Kaydet'}
-                  </Text>
-                </TouchableOpacity>
+                    <View style={[styles.overlayDropdownCard, { top: dropdownTop }]}>
+                      <View style={styles.dropdownFloatingHeader}>
+                        <Text style={styles.dropdownHeaderTitle}>
+                          {activeDropdown === 'goal'
+                            ? 'Ana Hedefinizi Seçin'
+                            : activeDropdown === 'level'
+                              ? 'Antrenman Seviyenizi Seçin'
+                              : 'Ortalama Seans Süresi Seçin'}
+                        </Text>
+                        <TouchableOpacity
+                          onPress={() => {
+                            setActiveDropdown(null);
+                            setIsDurationOpen(false);
+                          }}
+                          hitSlop={10}
+                        >
+                          <CloseIcon size={14} color={colors.cyan} />
+                        </TouchableOpacity>
+                      </View>
+
+                      <ScrollView
+                        nestedScrollEnabled
+                        bounces={false}
+                        showsVerticalScrollIndicator={false}
+                        keyboardShouldPersistTaps="handled"
+                        style={styles.overlayDropdownScroll}
+                      >
+                        {activeDropdown === 'goal'
+                          ? GOAL_CHOICES.map((item, idx) => {
+                              const isSelected = formGoal.toLowerCase() === item.key.toLowerCase();
+                              return (
+                                <React.Fragment key={item.key}>
+                                  <TouchableOpacity
+                                    style={[
+                                      styles.dropdownMenuItem,
+                                      isSelected && styles.dropdownMenuItemActive,
+                                    ]}
+                                    onPress={() => {
+                                      setFormGoal(item.key);
+                                      setActiveDropdown(null);
+                                    }}
+                                    activeOpacity={0.75}
+                                  >
+                                    <View style={{ flex: 1, paddingRight: 6 }}>
+                                      <Text
+                                        style={[
+                                          styles.dropdownMenuTitle,
+                                          isSelected && { color: colors.cyan },
+                                        ]}
+                                      >
+                                        {item.label}
+                                      </Text>
+                                      <Text style={styles.dropdownMenuDesc}>{item.desc}</Text>
+                                    </View>
+                                    {isSelected && <CheckCircleFill size={16} color={colors.cyan} />}
+                                  </TouchableOpacity>
+                                  {idx < GOAL_CHOICES.length - 1 && (
+                                    <View style={styles.dropdownDivider} />
+                                  )}
+                                </React.Fragment>
+                              );
+                            })
+                          : null}
+
+                        {activeDropdown === 'level'
+                          ? LEVEL_CHOICES.map((item, idx) => {
+                              const isSelected =
+                                formFitnessLevel.toLowerCase() === item.key.toLowerCase();
+                              return (
+                                <React.Fragment key={item.key}>
+                                  <TouchableOpacity
+                                    style={[
+                                      styles.dropdownMenuItem,
+                                      isSelected && styles.dropdownMenuItemActive,
+                                    ]}
+                                    onPress={() => {
+                                      setFormFitnessLevel(item.key);
+                                      setActiveDropdown(null);
+                                    }}
+                                    activeOpacity={0.75}
+                                  >
+                                    <View style={{ flex: 1, paddingRight: 6 }}>
+                                      <Text
+                                        style={[
+                                          styles.dropdownMenuTitle,
+                                          isSelected && { color: colors.cyan },
+                                        ]}
+                                      >
+                                        {item.label}
+                                      </Text>
+                                      <Text style={styles.dropdownMenuDesc}>{item.desc}</Text>
+                                    </View>
+                                    {isSelected && <CheckCircleFill size={16} color={colors.cyan} />}
+                                  </TouchableOpacity>
+                                  {idx < LEVEL_CHOICES.length - 1 && (
+                                    <View style={styles.dropdownDivider} />
+                                  )}
+                                </React.Fragment>
+                              );
+                            })
+                          : null}
+
+                        {isDurationOpen
+                          ? [30, 45, 60, 75, 90, 120].map((mins, idx) => {
+                              const isSelected = formSessionTimeMins === mins;
+                              return (
+                                <React.Fragment key={mins}>
+                                  <TouchableOpacity
+                                    style={[
+                                      styles.durationOptionRow,
+                                      isSelected && styles.durationOptionRowActive,
+                                    ]}
+                                    onPress={() => {
+                                      setFormSessionTimeMins(mins);
+                                      setIsDurationOpen(false);
+                                    }}
+                                    activeOpacity={0.75}
+                                  >
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                                      <Text
+                                        style={[
+                                          styles.durationOptionText,
+                                          isSelected && styles.durationOptionTextActive,
+                                        ]}
+                                      >
+                                        {mins} dakika
+                                      </Text>
+                                      {mins === 60 && (
+                                        <View style={styles.recBadge}>
+                                          <Text style={styles.recBadgeText}>Önerilen</Text>
+                                        </View>
+                                      )}
+                                    </View>
+                                    {isSelected && <CheckCircleFill size={16} color={colors.cyan} />}
+                                  </TouchableOpacity>
+                                  {idx < 5 && <View style={styles.dropdownDivider} />}
+                                </React.Fragment>
+                              );
+                            })
+                          : null}
+                      </ScrollView>
+                    </View>
+                  </>
+                ) : null}
               </View>
-            </ScrollView>
+            </KeyboardAvoidingView>
+          </View>
+        </Modal>
+      ) : null}
 
-            {/* ─── YÜZEN AÇILIR MENÜ KATMANI (Sheet Seviyesinde, Başlığın ve Formun Üzerine Sabit ve Kaydırılabilir) ─── */}
-            {(activeDropdown !== null || isDurationOpen) && (
-              <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
-                {/* Şeffaf Karartmalı Arka Plan Kapatıcı Katman */}
-                <Pressable
-                  style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0, 0, 0, 0.55)' }]}
-                  onPress={() => {
-                    if (activeDropdown !== null) closeDropdown();
-                    if (isDurationOpen) closeDuration();
-                  }}
-                />
-
-                {/* Ana Hedef Seçim Kartı */}
-                {activeDropdown === 'goal' && (
-                  <Animated.View style={[styles.floatingSheetCard, dropdownAnimatedStyle]}>
-                    <View style={styles.dropdownFloatingHeader}>
-                      <Text style={styles.dropdownHeaderTitle}>Hedefinizi Seçin</Text>
-                      <TouchableOpacity onPress={closeDropdown} hitSlop={10}>
-                        <CloseIcon size={14} color={colors.textMuted} />
-                      </TouchableOpacity>
-                    </View>
-                    <ScrollView
-                      showsVerticalScrollIndicator={true}
-                      bounces={false}
-                      keyboardShouldPersistTaps="handled"
-                      style={styles.floatingSheetCardScrollView}
-                      contentContainerStyle={{ paddingVertical: 2 }}
-                    >
-                      {GOAL_CHOICES.map((item, idx) => {
-                        const isSelected = formGoal.toLowerCase() === item.key.toLowerCase();
-                        return (
-                          <React.Fragment key={item.key}>
-                            <TouchableOpacity
-                              style={[styles.dropdownMenuItem, isSelected && styles.dropdownMenuItemActive]}
-                              onPress={() => {
-                                setFormGoal(item.key);
-                                closeDropdown();
-                              }}
-                              activeOpacity={0.7}
-                            >
-                              <View style={{ flex: 1, paddingRight: 6 }}>
-                                <Text style={[styles.dropdownMenuTitle, isSelected && { color: colors.cyan }]}>
-                                  {item.label}
-                                </Text>
-                                <Text style={styles.dropdownMenuDesc}>{item.desc}</Text>
-                              </View>
-                              {isSelected && <CheckCircleFill size={16} color={colors.cyan} />}
-                            </TouchableOpacity>
-                            {idx < GOAL_CHOICES.length - 1 && <View style={styles.dropdownDivider} />}
-                          </React.Fragment>
-                        );
-                      })}
-                    </ScrollView>
-                  </Animated.View>
-                )}
-
-                {/* Antrenman Seviyesi Seçim Kartı */}
-                {activeDropdown === 'level' && (
-                  <Animated.View style={[styles.floatingSheetCard, dropdownAnimatedStyle]}>
-                    <View style={styles.dropdownFloatingHeader}>
-                      <Text style={styles.dropdownHeaderTitle}>Antrenman Seviyenizi Seçin</Text>
-                      <TouchableOpacity onPress={closeDropdown} hitSlop={10}>
-                        <CloseIcon size={14} color={colors.textMuted} />
-                      </TouchableOpacity>
-                    </View>
-                    <ScrollView
-                      showsVerticalScrollIndicator={true}
-                      bounces={false}
-                      keyboardShouldPersistTaps="handled"
-                      style={styles.floatingSheetCardScrollView}
-                      contentContainerStyle={{ paddingVertical: 2 }}
-                    >
-                      {LEVEL_CHOICES.map((item, idx) => {
-                        const isSelected = formFitnessLevel.toLowerCase() === item.key.toLowerCase();
-                        return (
-                          <React.Fragment key={item.key}>
-                            <TouchableOpacity
-                              style={[styles.dropdownMenuItem, isSelected && styles.dropdownMenuItemActive]}
-                              onPress={() => {
-                                setFormFitnessLevel(item.key);
-                                closeDropdown();
-                              }}
-                              activeOpacity={0.7}
-                            >
-                              <View style={{ flex: 1, paddingRight: 6 }}>
-                                <Text style={[styles.dropdownMenuTitle, isSelected && { color: colors.cyan }]}>
-                                  {item.label}
-                                </Text>
-                                <Text style={styles.dropdownMenuDesc}>{item.desc}</Text>
-                              </View>
-                              {isSelected && <CheckCircleFill size={16} color={colors.cyan} />}
-                            </TouchableOpacity>
-                            {idx < LEVEL_CHOICES.length - 1 && <View style={styles.dropdownDivider} />}
-                          </React.Fragment>
-                        );
-                      })}
-                    </ScrollView>
-                  </Animated.View>
-                )}
-
-                {/* Ortalama Süre Seçim Kartı */}
-                {isDurationOpen && (
-                  <Animated.View style={[styles.floatingSheetCard, durationAnimatedStyle]}>
-                    <View style={styles.dropdownFloatingHeader}>
-                      <Text style={styles.dropdownHeaderTitle}>Ortalama Seans Süresi Seçin</Text>
-                      <TouchableOpacity onPress={closeDuration} hitSlop={10}>
-                        <CloseIcon size={14} color={colors.cyan} />
-                      </TouchableOpacity>
-                    </View>
-                    <ScrollView
-                      showsVerticalScrollIndicator={true}
-                      bounces={false}
-                      keyboardShouldPersistTaps="handled"
-                      style={styles.floatingSheetCardScrollView}
-                      contentContainerStyle={{ paddingVertical: 2 }}
-                    >
-                      {[30, 45, 60, 75, 90, 120].map((mins, idx) => {
-                        const isSelected = formSessionTimeMins === mins;
-                        return (
-                          <React.Fragment key={mins}>
-                            <TouchableOpacity
-                              style={[
-                                styles.durationOptionRow,
-                                isSelected && styles.durationOptionRowActive,
-                              ]}
-                              onPress={() => {
-                                setFormSessionTimeMins(mins);
-                                closeDuration();
-                              }}
-                              activeOpacity={0.7}
-                            >
-                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                                <Text
-                                  style={[
-                                    styles.durationOptionText,
-                                    isSelected && styles.durationOptionTextActive,
-                                  ]}
-                                >
-                                  {mins} dakika
-                                </Text>
-                                {mins === 60 && (
-                                  <View style={styles.recBadge}>
-                                    <Text style={styles.recBadgeText}>Önerilen</Text>
-                                  </View>
-                                )}
-                              </View>
-                              {isSelected && <CheckCircleFill size={16} color={colors.cyan} />}
-                            </TouchableOpacity>
-                            {idx < 5 && <View style={styles.dropdownDivider} />}
-                          </React.Fragment>
-                        );
-                      })}
-                    </ScrollView>
-                  </Animated.View>
-                )}
-              </View>
-            )}
-
-            {/* Sonsuz Alt Uzantı Eteği (Pano yukarı kaydığında veya çekildiğinde alt sınırın görünmemesini sağlar) */}
-            <View style={styles.sheetBottomExtension} pointerEvents="none" />
-          </Animated.View>
-        </View>
-      </Modal>
-
-      <PersonalInfoSaveSuccessModal
-        visible={saveSuccessSummary !== null}
-        gender={saveSuccessSummary?.gender ?? gender}
-        age={saveSuccessSummary?.age ?? null}
-        height={saveSuccessSummary?.height ?? null}
-        weight={saveSuccessSummary?.weight ?? null}
-        targetWeight={saveSuccessSummary?.targetWeight ?? null}
-        goalLabel={saveSuccessSummary?.goalLabel ?? formatGoal(user?.goal)}
-        fitnessLevelLabel={
-          saveSuccessSummary?.fitnessLevelLabel ?? formatFitnessLevel(user?.fitness_level)
-        }
-        daysPerWeek={saveSuccessSummary?.daysPerWeek ?? formDaysPerWeek}
-        sessionTimeMins={saveSuccessSummary?.sessionTimeMins ?? formSessionTimeMins}
-        onClose={() => setSaveSuccessSummary(null)}
+      <TopNeonToast
+        visible={toastMessage !== null}
+        message={toastMessage ?? ''}
+        onDismiss={() => setToastMessage(null)}
       />
     </SafeAreaView>
   );
@@ -1801,28 +2142,16 @@ const styles = StyleSheet.create({
     color: '#F8FAFC',
     letterSpacing: 0.3,
   },
-  editActionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: colors.purpleBg,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.purpleBorder,
-  },
-  editActionText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: colors.purpleLight,
+  headerRightSpacer: {
+    width: 40,
   },
   container: {
     flex: 1,
   },
   content: {
-    padding: 16,
-    paddingBottom: 40,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 36,
   },
   topUserCard: {
     flexDirection: 'row',
@@ -1830,21 +2159,21 @@ const styles = StyleSheet.create({
     backgroundColor: '#0D1222',
     borderColor: 'rgba(255, 255, 255, 0.08)',
     borderWidth: 1,
-    borderRadius: 18,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    marginBottom: 4,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginBottom: 2,
   },
   topAvatarCircle: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
   },
   topAvatarText: {
-    fontSize: 24,
+    fontSize: 19,
     fontWeight: '800',
     color: '#FFFFFF',
   },
@@ -1854,7 +2183,7 @@ const styles = StyleSheet.create({
   },
   topUserInfo: {
     flex: 1,
-    marginLeft: 14,
+    marginLeft: 12,
     justifyContent: 'center',
   },
   topNameRow: {
@@ -1863,14 +2192,14 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   topUsername: {
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: '700',
     color: '#FFFFFF',
   },
   topEmail: {
-    fontSize: 13,
+    fontSize: 12,
     color: colors.textMuted,
-    marginTop: 4,
+    marginTop: 2,
   },
   topCardEditBtn: {
     padding: 6,
@@ -1894,6 +2223,53 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     paddingHorizontal: 16,
     paddingVertical: 14,
+  },
+  combinedInfoCard: {
+    backgroundColor: '#0D1222',
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderWidth: 1,
+    borderRadius: 18,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    marginTop: 14,
+  },
+  innerSectionTitle: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: colors.textDim,
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
+    marginBottom: 12,
+  },
+  innerSectionTitleNoMargin: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: colors.textDim,
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
+  },
+  innerSectionDivider: {
+    height: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    marginTop: 14,
+    marginBottom: 14,
+  },
+  innerSectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginBottom: 12,
+  },
+  inlineMeasurementDate: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  inlineMeasurementDateText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: colors.textDim,
   },
   infoRow: {
     flexDirection: 'row',
@@ -1948,53 +2324,191 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.05)',
     marginVertical: 10,
   },
-  threeColsRow: {
-    flexDirection: 'row',
-    gap: 10,
-    marginBottom: 8,
-  },
-  measureCard: {
-    flex: 1,
+  trendChartCard: {
     backgroundColor: '#0D1222',
     borderColor: 'rgba(255, 255, 255, 0.08)',
     borderWidth: 1,
-    borderRadius: 16,
-    paddingVertical: 14,
-    paddingHorizontal: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
+    borderRadius: 18,
+    padding: 15,
+    marginBottom: 10,
   },
-  measureIconCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 8,
-  },
-  measureLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.textMuted,
-    marginBottom: 4,
-  },
-  measureValue: {
-    fontSize: 17,
-    fontWeight: '900',
-    color: colors.text,
-    letterSpacing: -0.2,
-  },
-  lastMeasurementRow: {
+  trendChartHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    marginTop: 4,
+    justifyContent: 'space-between',
+    gap: 10,
+    marginBottom: 12,
+  },
+  trendChartTitleCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  trendChartTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  trendChartSubtitle: {
+    fontSize: 11.5,
+    fontWeight: '500',
+    color: colors.textMuted,
+    marginTop: 2,
+  },
+  periodPickerWrap: {
+    position: 'relative',
+    zIndex: 50,
+  },
+  periodSelectBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 8,
+    backgroundColor: 'rgba(192, 132, 252, 0.12)',
+    borderWidth: 1.2,
+    borderColor: 'rgba(192, 132, 252, 0.35)',
+  },
+  periodSelectBtnActive: {
+    backgroundColor: 'rgba(192, 132, 252, 0.22)',
+    borderColor: '#C084FC',
+  },
+  periodSelectBtnText: {
+    color: '#C084FC',
+    fontSize: 11.5,
+    fontWeight: '700',
+    letterSpacing: 0.3,
+  },
+  periodSelectChevron: {
+    color: '#C084FC',
+    fontSize: 10,
+    fontWeight: '800',
+    marginLeft: 2,
+  },
+  periodDropdownMenu: {
+    position: 'absolute',
+    top: 34,
+    right: 0,
+    backgroundColor: '#0F1528',
+    borderRadius: 12,
+    borderWidth: 1.2,
+    borderColor: 'rgba(139, 92, 246, 0.45)',
+    padding: 5,
+    minWidth: 112,
+    zIndex: 60,
+  },
+  periodDropdownItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+  },
+  periodDropdownItemActive: {
+    backgroundColor: 'rgba(192, 132, 252, 0.14)',
+  },
+  periodDropdownItemText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: colors.textMuted,
+  },
+  periodDropdownItemTextActive: {
+    color: '#DDD6FE',
+    fontWeight: '800',
+  },
+  periodDropdownDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#C084FC',
+  },
+  metricSwitchRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 12,
+  },
+  metricSwitchCard: {
+    flex: 1,
+    backgroundColor: '#090D18',
+    borderRadius: 12,
+    borderWidth: 1.2,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+  },
+  metricSwitchHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     marginBottom: 4,
   },
-  lastMeasurementText: {
-    fontSize: 12,
+  metricSwitchLabel: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: colors.textMuted,
+  },
+  activeMetricDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
+  metricSwitchValRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  metricSwitchVal: {
+    fontSize: 15.5,
+    fontWeight: '900',
+  },
+  metricSwitchSub: {
+    fontSize: 10.5,
+    fontWeight: '600',
     color: colors.textDim,
+  },
+  trendChartCanvasWrap: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: 8,
+  },
+  trendYAxisCol: {
+    width: 28,
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+    alignItems: 'flex-end',
+  },
+  trendAxisTickText: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: colors.textDim,
+  },
+  trendSvgArea: {
+    flex: 1,
+    minWidth: 0,
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  trendXAxisRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingLeft: 36,
+    paddingRight: 4,
+    marginTop: 2,
+    marginBottom: 10,
+  },
+  trendXAxisText: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: colors.textDim,
+  },
+  trendChartFootNote: {
+    fontSize: 11,
+    color: colors.textDim,
+    lineHeight: 16,
+    textAlign: 'center',
   },
   twoColsRow: {
     flexDirection: 'row',
@@ -2006,34 +2520,38 @@ const styles = StyleSheet.create({
     backgroundColor: '#0D1222',
     borderColor: 'rgba(255, 255, 255, 0.08)',
     borderWidth: 1,
-    borderRadius: 16,
-    padding: 14,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     overflow: 'hidden',
   },
-  analysisCardTopRow: {
+  analysisCompactTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    marginBottom: 8,
+    justifyContent: 'space-between',
+    gap: 6,
+    marginBottom: 6,
+  },
+  analysisCompactLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   analysisIconCircle: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
   analysisCardLabel: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
     color: colors.textMuted,
-    letterSpacing: 0.4,
-  },
-  analysisCardBody: {
-    marginBottom: 8,
+    letterSpacing: 0.3,
   },
   analysisCardValue: {
-    fontSize: 22,
+    fontSize: 19,
     fontWeight: '900',
     color: colors.text,
     letterSpacing: -0.3,
@@ -2042,24 +2560,26 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
-    gap: 5,
-    borderRadius: 8,
+    gap: 4,
+    borderRadius: 7,
     borderWidth: 1,
-    paddingHorizontal: 8,
-    paddingVertical: 3.5,
+    paddingHorizontal: 7,
+    paddingVertical: 2.5,
+    marginTop: 2,
     maxWidth: '100%',
   },
   bmrBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
-    gap: 5,
+    gap: 4,
     backgroundColor: 'rgba(139, 92, 246, 0.12)',
     borderColor: 'rgba(139, 92, 246, 0.28)',
     borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 3.5,
+    borderRadius: 7,
+    paddingHorizontal: 7,
+    paddingVertical: 2.5,
+    marginTop: 2,
     maxWidth: '100%',
   },
   badgeDot: {
@@ -2085,70 +2605,47 @@ const styles = StyleSheet.create({
     marginTop: 4,
     marginBottom: 20,
   },
-  modalRootContainer: {
+  centerModalBackdrop: {
     flex: 1,
-    justifyContent: 'flex-end',
-  },
-  modalBackdrop: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0, 0, 0, 0.8)',
-  },
-  modalBackdropTap: {
-    ...StyleSheet.absoluteFill,
-  },
-  modalSheet: {
-    backgroundColor: '#0C101C',
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    paddingHorizontal: 20,
-    paddingBottom: 36,
-    maxHeight: Dimensions.get('window').height * 0.86,
-    borderTopWidth: 1.5,
-    borderLeftWidth: 1.5,
-    borderRightWidth: 1.5,
-    borderBottomWidth: 0,
-    borderColor: 'rgba(139, 92, 246, 0.35)',
-    borderTopColor: colors.purpleLight,
-    shadowColor: colors.purple,
-    shadowOffset: { width: 0, height: -6 },
-    shadowOpacity: 0.35,
-    shadowRadius: 16,
-    elevation: 20,
-  },
-  sheetBottomExtension: {
-    position: 'absolute',
-    bottom: -1000,
-    left: -1.5,
-    right: -1.5,
-    height: 1000,
-    backgroundColor: '#0C101C',
-    borderLeftWidth: 1.5,
-    borderRightWidth: 1.5,
-    borderColor: 'rgba(139, 92, 246, 0.35)',
-    borderTopWidth: 0,
-    borderBottomWidth: 0,
-  },
-  modalDragHandleZone: {
-    width: '100%',
-    paddingTop: 10,
-    paddingBottom: 10,
-    alignItems: 'center',
+    backgroundColor: 'rgba(3, 5, 12, 0.78)',
     justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 24,
   },
-  modalHandle: {
-    width: 44,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: colors.purpleLight,
-    shadowColor: colors.purpleLight,
-    shadowOpacity: 0.8,
-    shadowRadius: 6,
+  centerModalWrap: {
+    width: '100%',
+    maxWidth: 420,
+    alignItems: 'center',
+  },
+  centerModalCard: {
+    position: 'relative',
+    overflow: 'hidden',
+    width: '100%',
+    maxHeight: Dimensions.get('window').height * 0.84,
+    backgroundColor: '#0C101C',
+    borderRadius: 22,
+    borderWidth: 1.5,
+    borderColor: 'rgba(139, 92, 246, 0.4)',
+    paddingHorizontal: 18,
+    paddingTop: 18,
+    paddingBottom: 16,
+  },
+  modalScrollWrap: {
+    flexShrink: 1,
   },
   modalHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 10,
     marginBottom: 14,
+  },
+  modalHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    flex: 1,
   },
   modalHeaderIconWrap: {
     width: 40,
@@ -2159,17 +2656,6 @@ const styles = StyleSheet.create({
     borderColor: colors.purpleBorder,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  modalCloseButtonRed: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    borderWidth: 1,
-    backgroundColor: 'rgba(239, 68, 68, 0.12)',
-    borderColor: 'rgba(239, 68, 68, 0.35)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
   },
   modalTitle: {
     fontSize: 18,
@@ -2303,26 +2789,31 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#F8FAFC',
   },
-  floatingSheetCard: {
+  dropdownOverlayBackdrop: {
     position: 'absolute',
-    left: 16,
-    right: 16,
-    top: 55,
-    maxHeight: 310,
-    zIndex: 9999,
-    elevation: 40,
-    backgroundColor: '#0D1222',
-    borderWidth: 1.5,
-    borderColor: 'rgba(56, 189, 248, 0.45)',
-    borderRadius: 18,
-    padding: 10,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.85,
-    shadowRadius: 24,
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(4, 7, 15, 0.62)',
+    zIndex: 20,
   },
-  floatingSheetCardScrollView: {
-    maxHeight: 255,
+  overlayDropdownCard: {
+    position: 'absolute',
+    left: 14,
+    right: 14,
+    maxHeight: 225,
+    zIndex: 30,
+    backgroundColor: '#11182C',
+    borderWidth: 1.5,
+    borderColor: 'rgba(56, 189, 248, 0.5)',
+    borderRadius: 14,
+    paddingVertical: 8,
+    paddingHorizontal: 8,
+    overflow: 'hidden',
+  },
+  overlayDropdownScroll: {
+    maxHeight: 175,
   },
   dropdownFloatingHeader: {
     flexDirection: 'row',
@@ -2391,14 +2882,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   dayPillBtnPurpleActive: {
-    backgroundColor: 'rgba(139, 92, 246, 0.12)',
-    borderWidth: 1.2,
-    borderColor: 'rgba(139, 92, 246, 0.5)',
-    shadowColor: '#8B5CF6',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.45,
-    shadowRadius: 6,
-    elevation: 3,
+    backgroundColor: 'rgba(139, 92, 246, 0.16)',
+    borderWidth: 1.5,
+    borderColor: '#A855F7',
   },
   dayPillText: {
     fontSize: 15,
@@ -2488,41 +2974,31 @@ const styles = StyleSheet.create({
     marginTop: 22,
     marginBottom: 10,
   },
-  neonClearBtn: {
+  neonCloseBtn: {
     flex: 1,
-    height: 48,
+    height: 46,
     borderRadius: 13,
-    borderWidth: 1.2,
-    borderColor: 'rgba(239, 68, 68, 0.45)',
-    backgroundColor: 'rgba(239, 68, 68, 0.08)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(148, 163, 184, 0.35)',
+    backgroundColor: 'rgba(148, 163, 184, 0.08)',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#EF4444',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    elevation: 0,
   },
-  neonClearBtnText: {
+  neonCloseBtnText: {
     fontSize: 14,
-    fontWeight: '800',
-    color: '#EF4444',
+    fontWeight: '700',
+    color: '#94A3B8',
     letterSpacing: 0.3,
   },
   neonSaveBtn: {
     flex: 1,
-    height: 48,
+    height: 46,
     borderRadius: 13,
-    borderWidth: 1.2,
-    borderColor: 'rgba(16, 185, 129, 0.45)',
-    backgroundColor: 'rgba(16, 185, 129, 0.08)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(16, 185, 129, 0.6)',
+    backgroundColor: 'rgba(16, 185, 129, 0.1)',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#10B981',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    elevation: 0,
   },
   neonSaveBtnText: {
     fontSize: 14,

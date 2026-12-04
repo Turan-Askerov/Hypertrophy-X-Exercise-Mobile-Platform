@@ -1,9 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Keyboard,
   KeyboardAvoidingView,
+  Modal,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -151,26 +154,6 @@ function CheckBadgeIcon({ color = colors.emeraldLight, size = 16 }: { color?: st
   );
 }
 
-function MedalIcon({ color = '#FBBF24', size = 22 }: { color?: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="2"
-        d="M6 3h12l-3 8H9L6 3z"
-      />
-      <Circle cx="12" cy="15" r="4.5" strokeWidth="2" />
-      <Path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="2"
-        d="M8.5 18.5L7 22l5-2.5 5 2.5-1.5-3.5"
-      />
-    </Svg>
-  );
-}
-
 function PadlockIcon({ color = '#34D399', size = 22 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
@@ -200,6 +183,28 @@ function CalendarStatIcon({ color = '#94A3B8', size = 21 }: { color?: string; si
   );
 }
 
+const EMAIL_REGEX =
+  /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*\.[a-zA-Z]{2,}$/;
+
+function isValidEmailAddress(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.includes(' ') || trimmed.includes('..')) {
+    return false;
+  }
+  const atIndex = trimmed.indexOf('@');
+  if (atIndex <= 0) return false;
+  const localPart = trimmed.slice(0, atIndex);
+  const domainPart = trimmed.slice(atIndex + 1);
+  if (localPart.startsWith('.') || localPart.endsWith('.')) return false;
+  const domainSegments = domainPart.split('.');
+  if (domainSegments.length < 2) return false;
+  if (domainSegments[0].length < 2) return false;
+  if (domainSegments.some((seg) => !seg || seg.startsWith('-') || seg.endsWith('-'))) {
+    return false;
+  }
+  return EMAIL_REGEX.test(trimmed);
+}
+
 export default function SecurityScreen() {
   const router = useRouter();
   const {
@@ -222,6 +227,13 @@ export default function SecurityScreen() {
   const [emailStep, setEmailStep] = useState<'request' | 'confirm'>('request');
   const [maskedEmailNotice, setMaskedEmailNotice] = useState('');
 
+  const trimmedNewEmail = newEmail.trim();
+  const isNewEmailValid = isValidEmailAddress(trimmedNewEmail);
+  const isSameAsCurrentEmail = Boolean(
+    user?.email && trimmedNewEmail.toLowerCase() === user.email.toLowerCase()
+  );
+  const canRequestEmailCode = !isRequestingEmail && isNewEmailValid && !isSameAsCurrentEmail;
+
   // ─── Şifre State'leri ───
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -229,10 +241,11 @@ export default function SecurityScreen() {
   const [showNewPass, setShowNewPass] = useState(false);
   const [passwordOtpToken, setPasswordOtpToken] = useState('');
   const [passwordOtpCode, setPasswordOtpCode] = useState('');
-  const [passwordStep, setPasswordStep] = useState<'request' | 'confirm'>('request');
+  const [passwordOtpModalVisible, setPasswordOtpModalVisible] = useState(false);
   const [maskedPasswordNotice, setMaskedPasswordNotice] = useState('');
 
   const [localPasswordChangedDate, setLocalPasswordChangedDate] = useState<string | null>(null);
+  const [localEmailChangedDate, setLocalEmailChangedDate] = useState<string | null>(null);
 
   const resolvedPasswordTimestamp =
     localPasswordChangedDate ||
@@ -240,8 +253,18 @@ export default function SecurityScreen() {
     user?.created_at ||
     null;
 
+  const resolvedEmailTimestamp =
+    localEmailChangedDate ||
+    user?.email_changed_at ||
+    user?.created_at ||
+    null;
+
   const lastPasswordDate = resolvedPasswordTimestamp
     ? formatLocalTimestampTrDate(resolvedPasswordTimestamp)
+    : 'Bilinmiyor';
+
+  const lastEmailDate = resolvedEmailTimestamp
+    ? formatLocalTimestampTrDate(resolvedEmailTimestamp)
     : 'Bilinmiyor';
 
   // ─── Klavye ve Scroll Yönetimi ───
@@ -307,8 +330,11 @@ export default function SecurityScreen() {
   const handleRequestEmail = async () => {
     Keyboard.dismiss();
     const trimmed = newEmail.trim();
-    if (!trimmed || !trimmed.includes('@') || !trimmed.includes('.')) {
-      Alert.alert('Geçersiz E-posta', 'Lütfen geçerli bir e-posta adresi yazın.');
+    if (!isValidEmailAddress(trimmed)) {
+      Alert.alert(
+        'Geçersiz E-posta',
+        'Lütfen geçerli bir e-posta adresi yazın (örn: ad@gmail.com)'
+      );
       return;
     }
     if (user?.email && trimmed.toLowerCase() === user.email.toLowerCase()) {
@@ -340,6 +366,7 @@ export default function SecurityScreen() {
         token: emailOtpToken,
         code: trimmedCode,
       });
+      setLocalEmailChangedDate(res.email_changed_at || new Date().toISOString());
       showToast(res.message || 'E-posta adresiniz güncellendi');
       setEmailStep('request');
       setNewEmail('');
@@ -383,8 +410,9 @@ export default function SecurityScreen() {
       });
       setPasswordOtpToken(res.token);
       setMaskedPasswordNotice(res.masked_email || user?.email || 'kayıtlı e-posta adresinize');
-      setPasswordStep('confirm');
-      Alert.alert('Güvenlik Kodu Gönderildi', res.message || 'Kayıtlı e-posta adresinize 6 haneli onay kodu gönderildi.');
+      setPasswordOtpCode('');
+      setPasswordOtpModalVisible(true);
+      showToast('Doğrulama kodu gönderildi');
     } catch (err: any) {
       Alert.alert('Hata', err?.message || 'Şifre değiştirme talebi gerçekleştirilemedi.');
     }
@@ -403,9 +431,9 @@ export default function SecurityScreen() {
         token: passwordOtpToken,
         code: trimmedCode,
       });
-      showToast(res.message || 'Şifreniz güncellendi');
+      setPasswordOtpModalVisible(false);
+      showToast('Şifreniz Başarıyla Değiştirilmiştir');
       setLocalPasswordChangedDate(res.password_changed_at || new Date().toISOString());
-      setPasswordStep('request');
       setOldPassword('');
       setNewPassword('');
       setPasswordOtpCode('');
@@ -418,7 +446,7 @@ export default function SecurityScreen() {
 
   const handleCancelPassword = () => {
     Keyboard.dismiss();
-    setPasswordStep('request');
+    setPasswordOtpModalVisible(false);
     setPasswordOtpCode('');
     setPasswordOtpToken('');
     setMaskedPasswordNotice('');
@@ -478,27 +506,32 @@ export default function SecurityScreen() {
           <View style={styles.heroDivider} />
 
           <View style={styles.heroStatsRow}>
-            {/* 1. HESAP ROLÜ */}
+            {/* 1. GÜVENLİK KATMANI */}
             <View style={styles.heroStatItem}>
-              <Text style={styles.heroStatLabel}>HESAP ROLÜ</Text>
+              <Text style={styles.heroStatLabel}>GÜVENLİK</Text>
               <View style={styles.statContentRow}>
-                <MedalIcon size={22} color="#FBBF24" />
-                <Text style={styles.statValueText}>
-                  {user?.is_admin ? 'Yönetici' : 'Sporcu'}
-                </Text>
+                <PadlockIcon size={18} color="#34D399" />
+                <View style={styles.stat2FaCol}>
+                  <Text style={styles.stat2FaTitle}>2FA OTP</Text>
+                </View>
               </View>
             </View>
 
             <View style={styles.heroStatDivider} />
 
-            {/* 2. GÜVENLİK KATMANI */}
+            {/* 2. SON E-POSTA */}
             <View style={styles.heroStatItem}>
-              <Text style={styles.heroStatLabel}>GÜVENLİK</Text>
+              <Text style={styles.heroStatLabel}>SON E-POSTA</Text>
               <View style={styles.statContentRow}>
-                <PadlockIcon size={22} color="#34D399" />
-                <View style={styles.stat2FaCol}>
-                  <Text style={styles.stat2FaTitle}>2FA OTP</Text>
-                </View>
+                <MailIcon size={15} color="#FBBF24" />
+                <Text
+                  style={styles.statValueText}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.82}
+                >
+                  {lastEmailDate}
+                </Text>
               </View>
             </View>
 
@@ -508,8 +541,15 @@ export default function SecurityScreen() {
             <View style={styles.heroStatItem}>
               <Text style={styles.heroStatLabel}>SON ŞİFRE</Text>
               <View style={styles.statContentRow}>
-                <CalendarStatIcon size={19} color={colors.cyan} />
-                <Text style={styles.statValueText}>{lastPasswordDate}</Text>
+                <CalendarStatIcon size={15} color={colors.cyan} />
+                <Text
+                  style={styles.statValueText}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.82}
+                >
+                  {lastPasswordDate}
+                </Text>
               </View>
             </View>
           </View>
@@ -531,17 +571,13 @@ export default function SecurityScreen() {
               <View style={{ flex: 1 }}>
                 <View style={styles.panelTitleRow}>
                   <Text style={styles.panelTitle}>E-posta Adresi Değiştir</Text>
-                  {emailStep === 'request' ? (
-                    <View style={styles.statusPillGreen}>
-                      <Text style={styles.statusPillGreenText}>ONAYLANDI</Text>
-                    </View>
-                  ) : (
+                  {emailStep === 'confirm' ? (
                     <View style={[styles.statusPill, { backgroundColor: colors.cyanBg }]}>
                       <Text style={[styles.statusPillText, { color: colors.cyan }]}>
                         ONAY BEKLENİYOR
                       </Text>
                     </View>
-                  )}
+                  ) : null}
                 </View>
                 <Text style={styles.panelSubtitle}>
                   {emailStep === 'request'
@@ -564,8 +600,14 @@ export default function SecurityScreen() {
                 <View style={styles.inputGroup}>
                   <Text style={styles.inputLabel}>YENİ E-POSTA ADRESİ</Text>
                   <TextInput
-                    style={styles.textInput}
-                    placeholder="yeni.adres@domain.com"
+                    style={[
+                      styles.textInput,
+                      trimmedNewEmail.length > 0 &&
+                        (isNewEmailValid && !isSameAsCurrentEmail
+                          ? { borderColor: colors.cyanBorder }
+                          : { borderColor: colors.rose }),
+                    ]}
+                    placeholder="ornek@gmail.com"
                     placeholderTextColor={colors.textDim}
                     value={newEmail}
                     onChangeText={setNewEmail}
@@ -576,15 +618,22 @@ export default function SecurityScreen() {
                     returnKeyType="done"
                     onSubmitEditing={Keyboard.dismiss}
                   />
+                  {trimmedNewEmail.length > 0 && (!isNewEmailValid || isSameAsCurrentEmail) ? (
+                    <Text style={styles.emailValidationHint}>
+                      {isSameAsCurrentEmail
+                        ? 'Yeni e-posta adresi mevcut adresinizden farklı olmalıdır.'
+                        : 'Geçerli bir e-posta adresi girin (örn. ornek@gmail.com).'}
+                    </Text>
+                  ) : null}
                 </View>
 
                 <TouchableOpacity
                   onPress={handleRequestEmail}
-                  disabled={isRequestingEmail || !newEmail.trim()}
+                  disabled={!canRequestEmailCode}
                   activeOpacity={0.7}
                   style={[
                     styles.neonCyanBtn,
-                    (isRequestingEmail || !newEmail.trim()) && { opacity: 0.5 },
+                    !canRequestEmailCode && { opacity: 0.45 },
                   ]}
                 >
                   <Text style={styles.neonCyanBtnText}>
@@ -650,7 +699,7 @@ export default function SecurityScreen() {
         >
           <Text style={[styles.sectionHeading, { marginTop: 24 }]}>ŞİFRE VE ERİŞİM GÜVENLİĞİ</Text>
 
-        <Card style={[styles.panelCard, passwordStep === 'confirm' && styles.panelCardActiveAmber]}>
+        <Card style={[styles.panelCard, passwordOtpModalVisible && styles.panelCardActiveAmber]}>
           <View style={styles.panelHeaderRow}>
             <View style={[styles.panelIconWrap, { backgroundColor: colors.amberBg }]}>
               <KeyIcon size={20} color={colors.amber} />
@@ -658,145 +707,189 @@ export default function SecurityScreen() {
             <View style={{ flex: 1 }}>
               <View style={styles.panelTitleRow}>
                 <Text style={styles.panelTitle}>Hesap Şifresini Yenile</Text>
-                <View style={[styles.statusPill, { backgroundColor: colors.amberBg }]}>
-                  <Text style={[styles.statusPillText, { color: colors.amber }]}>
-                    {passwordStep === 'request' ? 'ŞİFRE' : 'OTP KORUMALI'}
-                  </Text>
-                </View>
+                {passwordOtpModalVisible ? (
+                  <View style={[styles.statusPill, { backgroundColor: colors.amberBg }]}>
+                    <Text style={[styles.statusPillText, { color: colors.amber }]}>
+                      OTP KORUMALI
+                    </Text>
+                  </View>
+                ) : null}
               </View>
               <Text style={styles.panelSubtitle}>
-                {passwordStep === 'request'
-                  ? 'Mevcut şifreniz ve e-posta OTP ile güvenli yenileme'
-                  : 'Kayıtlı e-postanıza gönderilen onay kodunu girin'}
+                Mevcut şifreniz ve e-posta OTP ile güvenli yenileme
               </Text>
             </View>
           </View>
 
-          {passwordStep === 'request' ? (
-            <View style={styles.formContainer}>
-              {/* Mevcut Şifre */}
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>MEVCUT ŞİFRE</Text>
-                <View style={styles.passwordInputWrap}>
-                  <TextInput
-                    style={styles.passwordField}
-                    placeholder="Mevcut şifrenizi girin"
-                    placeholderTextColor={colors.textDim}
-                    value={oldPassword}
-                    onChangeText={setOldPassword}
-                    secureTextEntry={!showOldPass}
-                    autoCapitalize="none"
-                    onFocus={scrollToPassword}
-                    returnKeyType="done"
-                    onSubmitEditing={Keyboard.dismiss}
-                  />
-                  <TouchableOpacity
-                    style={styles.eyeBtn}
-                    onPress={() => setShowOldPass(!showOldPass)}
-                    hitSlop={10}
-                  >
-                    {showOldPass ? <EyeOffIcon size={18} /> : <EyeIcon size={18} />}
-                  </TouchableOpacity>
-                </View>
-              </View>
-
-              {/* Yeni Şifre */}
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>YENİ ŞİFRE (EN AZ 6 KARAKTER)</Text>
-                <View style={styles.passwordInputWrap}>
-                  <TextInput
-                    style={styles.passwordField}
-                    placeholder="Yeni güçlü şifre belirleyin"
-                    placeholderTextColor={colors.textDim}
-                    value={newPassword}
-                    onChangeText={setNewPassword}
-                    secureTextEntry={!showNewPass}
-                    autoCapitalize="none"
-                    onFocus={scrollToPassword}
-                    returnKeyType="done"
-                    onSubmitEditing={Keyboard.dismiss}
-                  />
-                  <TouchableOpacity
-                    style={styles.eyeBtn}
-                    onPress={() => setShowNewPass(!showNewPass)}
-                    hitSlop={10}
-                  >
-                    {showNewPass ? <EyeOffIcon size={18} /> : <EyeIcon size={18} />}
-                  </TouchableOpacity>
-                </View>
-              </View>
-
-              <TouchableOpacity
-                onPress={handleRequestPassword}
-                disabled={isRequestingPassword || !oldPassword || !newPassword}
-                activeOpacity={0.7}
-                style={[
-                  styles.neonAmberBtn,
-                  (isRequestingPassword || !oldPassword || !newPassword) && { opacity: 0.5 },
-                ]}
-              >
-                <Text style={styles.neonAmberBtnText}>
-                  {isRequestingPassword ? 'Kod Gönderiliyor...' : 'Şifre Güncelleme Kodu Gönder'}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          ) : (
-            <View style={styles.formContainer}>
-              <View style={styles.otpNoticeBox}>
-                <Text style={styles.otpNoticeTitle}>🔐 Şifre Değiştirme Kodu</Text>
-                <Text style={styles.otpNoticeDesc}>
-                  İşlem güvenliği için{' '}
-                  <Text style={{ color: colors.amberLight, fontWeight: '700' }}>
-                    {maskedPasswordNotice}
-                  </Text>{' '}
-                  adresine 6 haneli onay kodu gönderildi.
-                </Text>
-              </View>
-
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>6 HANELİ ONAY KODU</Text>
+          <View style={styles.formContainer}>
+            {/* Mevcut Şifre */}
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>MEVCUT ŞİFRE</Text>
+              <View style={styles.passwordInputWrap}>
                 <TextInput
-                  style={[styles.otpInput, { borderColor: colors.amberBorder }]}
-                  placeholder="• • • • • •"
+                  style={styles.passwordField}
+                  placeholder="Mevcut şifrenizi girin"
                   placeholderTextColor={colors.textDim}
-                  value={passwordOtpCode}
-                  onChangeText={setPasswordOtpCode}
-                  keyboardType="number-pad"
-                  maxLength={6}
-                  autoFocus
+                  value={oldPassword}
+                  onChangeText={setOldPassword}
+                  secureTextEntry={!showOldPass}
+                  autoCapitalize="none"
                   onFocus={scrollToPassword}
                   returnKeyType="done"
                   onSubmitEditing={Keyboard.dismiss}
                 />
-              </View>
-
-              <View style={styles.dualActionRow}>
-                <Button
-                  variant="secondary"
-                  onPress={handleCancelPassword}
-                  style={{ flex: 1 }}
-                  disabled={isConfirmingPassword}
+                <TouchableOpacity
+                  style={styles.eyeBtn}
+                  onPress={() => setShowOldPass(!showOldPass)}
+                  hitSlop={10}
                 >
-                  Vazgeç
-                </Button>
-                <Button
-                  onPress={handleConfirmPassword}
-                  loading={isConfirmingPassword}
-                  disabled={isConfirmingPassword || passwordOtpCode.trim().length !== 6}
-                  style={{ flex: 1.5 }}
-                >
-                  Şifreyi Güncelle
-                </Button>
+                  {showOldPass ? <EyeOffIcon size={18} /> : <EyeIcon size={18} />}
+                </TouchableOpacity>
               </View>
             </View>
-          )}
+
+            {/* Yeni Şifre */}
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>YENİ ŞİFRE (EN AZ 6 KARAKTER)</Text>
+              <View style={styles.passwordInputWrap}>
+                <TextInput
+                  style={styles.passwordField}
+                  placeholder="Yeni güçlü şifre belirleyin"
+                  placeholderTextColor={colors.textDim}
+                  value={newPassword}
+                  onChangeText={setNewPassword}
+                  secureTextEntry={!showNewPass}
+                  autoCapitalize="none"
+                  onFocus={scrollToPassword}
+                  returnKeyType="done"
+                  onSubmitEditing={Keyboard.dismiss}
+                />
+                <TouchableOpacity
+                  style={styles.eyeBtn}
+                  onPress={() => setShowNewPass(!showNewPass)}
+                  hitSlop={10}
+                >
+                  {showNewPass ? <EyeOffIcon size={18} /> : <EyeIcon size={18} />}
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            <TouchableOpacity
+              onPress={handleRequestPassword}
+              disabled={isRequestingPassword || !oldPassword || !newPassword}
+              activeOpacity={0.7}
+              style={[
+                styles.neonAmberBtn,
+                (isRequestingPassword || !oldPassword || !newPassword) && { opacity: 0.5 },
+              ]}
+            >
+              <Text style={styles.neonAmberBtnText}>
+                {isRequestingPassword ? 'Kod Gönderiliyor...' : 'Şifre Güncelleme Kodu Gönder'}
+              </Text>
+            </TouchableOpacity>
+          </View>
           </Card>
         </View>
         </ScrollView>
       </KeyboardAvoidingView>
 
+      {/* ─── ORTALANMIŞ ŞİFRE DOĞRULAMA KODU PANOSU (KAPATMA X BUTONU YOK, VAZGEÇ + KAYDET) ─── */}
+      {passwordOtpModalVisible ? (
+        <Modal
+          visible
+          transparent
+          statusBarTranslucent
+          animationType="fade"
+          onRequestClose={handleCancelPassword}
+        >
+          <View style={styles.otpModalBackdrop}>
+            <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={() => {
+                if (!isConfirmingPassword) {
+                  handleCancelPassword();
+                }
+              }}
+            />
+
+            <KeyboardAvoidingView
+              behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+              style={styles.otpModalWrap}
+            >
+              <View style={styles.otpModalCard}>
+                <View style={styles.otpModalIconCircle}>
+                  <KeyIcon size={22} color={colors.amberLight} />
+                </View>
+
+                <Text style={styles.otpModalTitle}>Doğrulama Kodu</Text>
+                <Text style={styles.otpModalDesc}>
+                  İşlem güvenliği için{' '}
+                  <Text style={styles.otpModalEmailHighlight}>{maskedPasswordNotice}</Text>{' '}
+                  adresine gönderilen 6 haneli doğrulama kodunu girin.
+                </Text>
+
+                <View style={styles.otpModalInputGroup}>
+                  <Text style={styles.otpModalInputLabel}>6 HANELİ DOĞRULAMA KODU</Text>
+                  <TextInput
+                    style={styles.otpModalInput}
+                    placeholder="• • • • • •"
+                    placeholderTextColor={colors.textDim}
+                    value={passwordOtpCode}
+                    onChangeText={(text) =>
+                      setPasswordOtpCode(text.replace(/[^0-9]/g, '').slice(0, 6))
+                    }
+                    keyboardType="number-pad"
+                    maxLength={6}
+                    autoFocus
+                    returnKeyType="done"
+                    onSubmitEditing={Keyboard.dismiss}
+                    selectionColor={colors.emeraldLight}
+                  />
+                </View>
+
+                <View style={styles.otpModalBtnRow}>
+                  <TouchableOpacity
+                    style={styles.otpModalCancelBtn}
+                    onPress={handleCancelPassword}
+                    activeOpacity={0.75}
+                    disabled={isConfirmingPassword}
+                  >
+                    <Text style={styles.otpModalCancelText}>Vazgeç</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.otpModalSaveBtn,
+                      (isConfirmingPassword || passwordOtpCode.trim().length !== 6) && {
+                        opacity: 0.55,
+                      },
+                    ]}
+                    onPress={handleConfirmPassword}
+                    activeOpacity={0.8}
+                    disabled={isConfirmingPassword || passwordOtpCode.trim().length !== 6}
+                  >
+                    {isConfirmingPassword ? (
+                      <ActivityIndicator size="small" color={colors.emeraldLight} />
+                    ) : (
+                      <Text style={styles.otpModalSaveText}>Kaydet</Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </KeyboardAvoidingView>
+
+            {/* Pano açıkken bile üst bildirim arka planda sönük kalmaz, en önde net görünür */}
+            <TopNeonToast
+              visible={toastMessage !== null}
+              message={toastMessage ?? ''}
+              onDismiss={() => setToastMessage(null)}
+            />
+          </View>
+        </Modal>
+      ) : null}
+
       <TopNeonToast
-        visible={toastMessage !== null}
+        visible={toastMessage !== null && !passwordOtpModalVisible}
         message={toastMessage ?? ''}
         onDismiss={() => setToastMessage(null)}
       />
@@ -906,12 +999,13 @@ const styles = StyleSheet.create({
   },
   heroStatItem: {
     flex: 1,
+    minWidth: 0,
   },
   heroStatDivider: {
     width: 1,
     height: 32,
     backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    marginHorizontal: 8,
+    marginHorizontal: 6,
     alignSelf: 'center',
   },
   heroStatLabel: {
@@ -924,12 +1018,14 @@ const styles = StyleSheet.create({
   statContentRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
+    gap: 5,
   },
   statValueText: {
-    fontSize: 13.5,
+    fontSize: 11.5,
     fontWeight: '800',
     color: colors.text,
+    flexShrink: 1,
+    fontVariant: ['tabular-nums'],
   },
   stat2FaCol: {
     gap: 1,
@@ -1006,23 +1102,6 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0.5,
   },
-  statusPillGreen: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(16, 185, 129, 0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(16, 185, 129, 0.35)',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
-  },
-  statusPillGreenText: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: '#34D399',
-    letterSpacing: 0.5,
-  },
   neonCyanBtn: {
     height: 46,
     borderRadius: 13,
@@ -1093,6 +1172,13 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     borderWidth: 1,
     borderColor: colors.cardBorder,
+  },
+  emailValidationHint: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: colors.rose,
+    marginTop: 2,
+    paddingHorizontal: 2,
   },
   passwordInputWrap: {
     flexDirection: 'row',
@@ -1183,5 +1269,118 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     lineHeight: 17,
     marginTop: 3,
+  },
+  otpModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(3, 5, 12, 0.78)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 18,
+  },
+  otpModalWrap: {
+    width: '100%',
+    maxWidth: 380,
+    alignItems: 'center',
+  },
+  otpModalCard: {
+    width: '100%',
+    backgroundColor: '#0C101C',
+    borderRadius: 22,
+    borderWidth: 1.5,
+    borderColor: 'rgba(139, 92, 246, 0.42)',
+    paddingHorizontal: 20,
+    paddingTop: 22,
+    paddingBottom: 18,
+    alignItems: 'center',
+  },
+  otpModalIconCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 16,
+    backgroundColor: 'rgba(245, 158, 11, 0.14)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(245, 158, 11, 0.4)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
+  },
+  otpModalTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: colors.text,
+    marginBottom: 6,
+    textAlign: 'center',
+  },
+  otpModalDesc: {
+    fontSize: 12.5,
+    color: colors.textMuted,
+    textAlign: 'center',
+    lineHeight: 18,
+    marginBottom: 18,
+  },
+  otpModalEmailHighlight: {
+    color: colors.amberLight,
+    fontWeight: '700',
+  },
+  otpModalInputGroup: {
+    width: '100%',
+    gap: 8,
+    marginBottom: 18,
+  },
+  otpModalInputLabel: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: colors.textMuted,
+    letterSpacing: 0.7,
+    textAlign: 'center',
+  },
+  otpModalInput: {
+    width: '100%',
+    backgroundColor: colors.itemBg,
+    borderRadius: 14,
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+    color: colors.text,
+    fontSize: 24,
+    fontWeight: '900',
+    letterSpacing: 6,
+    textAlign: 'center',
+    borderWidth: 1.5,
+    borderColor: 'rgba(245, 158, 11, 0.4)',
+  },
+  otpModalBtnRow: {
+    flexDirection: 'row',
+    gap: 10,
+    width: '100%',
+  },
+  otpModalCancelBtn: {
+    flex: 1,
+    height: 46,
+    borderRadius: 13,
+    backgroundColor: 'rgba(148, 163, 184, 0.08)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(148, 163, 184, 0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  otpModalCancelText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#94A3B8',
+  },
+  otpModalSaveBtn: {
+    flex: 1.15,
+    height: 46,
+    borderRadius: 13,
+    backgroundColor: 'rgba(16, 185, 129, 0.14)',
+    borderWidth: 1.5,
+    borderColor: '#10B981',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  otpModalSaveText: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: colors.emeraldLight,
   },
 });

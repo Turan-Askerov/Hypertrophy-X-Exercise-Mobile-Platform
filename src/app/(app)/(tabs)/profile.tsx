@@ -2379,200 +2379,210 @@ export default function ProfileScreen() {
          ═══════════════════════════════════════════════ */}
 
       {/* 1. DENEYİM SEVİYESİ MODALI */}
-      <Modal visible={activeModal === 'fitnessLevel'} animationType="slide" transparent onRequestClose={() => setActiveModal(null)} statusBarTranslucent>
-        <View style={styles.modalRootContainer}>
-          <Pressable style={styles.modalBackdropTap} onPress={() => setActiveModal(null)} />
-          <View style={styles.modalSheet}>
-            <View style={styles.modalHandle} />
-            <View style={styles.modalHeaderRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.modalTitle}>Deneyim Seviyesi</Text>
-                <Text style={styles.modalDesc}>
-                  Ağırlık antrenmanı tecrübenize uygun periyotlama ve set hacmini belirleyin.
-                </Text>
+      {activeModal === 'fitnessLevel' ? (
+        <Modal visible animationType="slide" transparent onRequestClose={() => setActiveModal(null)} statusBarTranslucent>
+          <View style={styles.modalRootContainer}>
+            <Pressable style={styles.modalBackdropTap} onPress={() => setActiveModal(null)} />
+            <View style={styles.modalSheet}>
+              <View style={styles.modalHandle} />
+              <View style={styles.modalHeaderRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.modalTitle}>Deneyim Seviyesi</Text>
+                  <Text style={styles.modalDesc}>
+                    Ağırlık antrenmanı tecrübenize uygun periyotlama ve set hacmini belirleyin.
+                  </Text>
+                </View>
               </View>
-            </View>
 
-            <View style={{ gap: 10, marginTop: Spacing.one }}>
-              {FITNESS_LEVELS.map((item) => {
-                const isSelected = userFitness === item.key;
-                const IconComp = item.icon;
-                return (
-                  <TouchableOpacity
-                    key={item.key}
-                    style={[
-                      styles.pickerCard,
-                      isSelected && styles.pickerCardActive,
-                      isSelected && { borderColor: item.accent },
-                    ]}
-                    activeOpacity={0.7}
-                    onPress={() => handleSelectFitnessLevel(item.key)}
-                  >
-                    <View style={[styles.pickerIconWrap, { backgroundColor: `${item.accent}20` }]}>
-                      <IconComp size={20} color={item.accent} />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                        <Text style={[styles.pickerCardTitle, isSelected && { color: colors.text }]}>
-                          {item.title}
-                        </Text>
-                        <View style={[styles.badge, { borderColor: `${item.accent}40`, backgroundColor: `${item.accent}20` }]}>
-                          <Text style={[styles.badgeText, { color: item.accent }]}>{item.badge}</Text>
-                        </View>
+              <View style={{ gap: 10, marginTop: Spacing.one }}>
+                {FITNESS_LEVELS.map((item) => {
+                  const isSelected = userFitness === item.key;
+                  const IconComp = item.icon;
+                  return (
+                    <TouchableOpacity
+                      key={item.key}
+                      style={[
+                        styles.pickerCard,
+                        isSelected && styles.pickerCardActive,
+                        isSelected && { borderColor: item.accent },
+                      ]}
+                      activeOpacity={0.7}
+                      onPress={() => handleSelectFitnessLevel(item.key)}
+                    >
+                      <View style={[styles.pickerIconWrap, { backgroundColor: `${item.accent}20` }]}>
+                        <IconComp size={20} color={item.accent} />
                       </View>
-                      <Text style={styles.pickerCardDesc}>{item.desc}</Text>
-                    </View>
-                    {isSelected ? (
-                      <CheckCircleFill size={22} color={item.accent} />
-                    ) : (
-                      <RadioUnchecked size={22} color="rgba(255, 255, 255, 0.2)" />
-                    )}
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
+                      <View style={{ flex: 1 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          <Text style={[styles.pickerCardTitle, isSelected && { color: colors.text }]}>
+                            {item.title}
+                          </Text>
+                          <View style={[styles.badge, { borderColor: `${item.accent}40`, backgroundColor: `${item.accent}20` }]}>
+                            <Text style={[styles.badgeText, { color: item.accent }]}>{item.badge}</Text>
+                          </View>
+                        </View>
+                        <Text style={styles.pickerCardDesc}>{item.desc}</Text>
+                      </View>
+                      {isSelected ? (
+                        <CheckCircleFill size={22} color={item.accent} />
+                      ) : (
+                        <RadioUnchecked size={22} color="rgba(255, 255, 255, 0.2)" />
+                      )}
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
 
-            <View style={styles.sheetBottomExtension} pointerEvents="none" />
+              <View style={styles.sheetBottomExtension} pointerEvents="none" />
+            </View>
           </View>
-        </View>
-      </Modal>
+        </Modal>
+      ) : null}
 
       {/* 2. FİTNESS HEDEFİ MODALI */}
-      <Modal visible={activeModal === 'goal'} animationType="slide" transparent onRequestClose={() => setActiveModal(null)} statusBarTranslucent>
-        <View style={styles.modalRootContainer}>
-          <Pressable style={styles.modalBackdropTap} onPress={() => setActiveModal(null)} />
-          <View style={styles.modalSheet}>
-            <View style={styles.modalHandle} />
-            <View style={styles.modalHeaderRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.modalTitle}>Fitness Hedefi</Text>
-                <Text style={styles.modalDesc}>
-                  Antrenman hacmi, hedef tekrar aralıkları ve toparlanma hedefinize göre ayarlanır.
-                </Text>
+      {activeModal === 'goal' ? (
+        <Modal visible animationType="slide" transparent onRequestClose={() => setActiveModal(null)} statusBarTranslucent>
+          <View style={styles.modalRootContainer}>
+            <Pressable style={styles.modalBackdropTap} onPress={() => setActiveModal(null)} />
+            <View style={styles.modalSheet}>
+              <View style={styles.modalHandle} />
+              <View style={styles.modalHeaderRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.modalTitle}>Fitness Hedefi</Text>
+                  <Text style={styles.modalDesc}>
+                    Antrenman hacmi, hedef tekrar aralıkları ve toparlanma hedefinize göre ayarlanır.
+                  </Text>
+                </View>
               </View>
-            </View>
 
-            <View style={{ gap: 10, marginTop: Spacing.one }}>
-              {GOAL_OPTIONS.map((item) => {
-                const isSelected = userGoal === item.key;
-                const IconComp = item.icon;
-                return (
-                  <TouchableOpacity
-                    key={item.key}
-                    style={[
-                      styles.pickerCard,
-                      isSelected && styles.pickerCardActive,
-                      isSelected && { borderColor: item.accent },
-                    ]}
-                    activeOpacity={0.7}
-                    onPress={() => handleSelectGoal(item.key)}
-                  >
-                    <View style={[styles.pickerIconWrap, { backgroundColor: `${item.accent}20` }]}>
-                      <IconComp size={20} color={item.accent} />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                        <Text style={[styles.pickerCardTitle, isSelected && { color: colors.text }]}>
-                          {item.title}
-                        </Text>
-                        <View style={[styles.badge, { borderColor: `${item.accent}40`, backgroundColor: `${item.accent}20` }]}>
-                          <Text style={[styles.badgeText, { color: item.accent }]}>{item.badge}</Text>
-                        </View>
+              <View style={{ gap: 10, marginTop: Spacing.one }}>
+                {GOAL_OPTIONS.map((item) => {
+                  const isSelected = userGoal === item.key;
+                  const IconComp = item.icon;
+                  return (
+                    <TouchableOpacity
+                      key={item.key}
+                      style={[
+                        styles.pickerCard,
+                        isSelected && styles.pickerCardActive,
+                        isSelected && { borderColor: item.accent },
+                      ]}
+                      activeOpacity={0.7}
+                      onPress={() => handleSelectGoal(item.key)}
+                    >
+                      <View style={[styles.pickerIconWrap, { backgroundColor: `${item.accent}20` }]}>
+                        <IconComp size={20} color={item.accent} />
                       </View>
-                      <Text style={styles.pickerCardDesc}>{item.desc}</Text>
-                    </View>
-                    {isSelected ? (
-                      <CheckCircleFill size={22} color={item.accent} />
-                    ) : (
-                      <RadioUnchecked size={22} color="rgba(255, 255, 255, 0.2)" />
-                    )}
-                  </TouchableOpacity>
-                );
-              })}
+                      <View style={{ flex: 1 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          <Text style={[styles.pickerCardTitle, isSelected && { color: colors.text }]}>
+                            {item.title}
+                          </Text>
+                          <View style={[styles.badge, { borderColor: `${item.accent}40`, backgroundColor: `${item.accent}20` }]}>
+                            <Text style={[styles.badgeText, { color: item.accent }]}>{item.badge}</Text>
+                          </View>
+                        </View>
+                        <Text style={styles.pickerCardDesc}>{item.desc}</Text>
+                      </View>
+                      {isSelected ? (
+                        <CheckCircleFill size={22} color={item.accent} />
+                      ) : (
+                        <RadioUnchecked size={22} color="rgba(255, 255, 255, 0.2)" />
+                      )}
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              <View style={styles.sheetBottomExtension} pointerEvents="none" />
             </View>
-
-            <View style={styles.sheetBottomExtension} pointerEvents="none" />
           </View>
-        </View>
-      </Modal>
-
-
+        </Modal>
+      ) : null}
 
       {/* 5. BİRİMLER MODALI (MODERN & SÜRÜKLE BIRAK & DİNAMİK KLAVYE) */}
-      <UnitsBottomSheetModal
-        key={activeModal === 'units' ? 'units-open' : 'units-closed'}
-        visible={activeModal === 'units'}
-        onClose={() => setActiveModal(null)}
-        weightUnit={weightUnit}
-        bodyMeasurementUnit={bodyMeasurementUnit}
-        onSave={(newUnits) => {
-          setWeightUnit(newUnits.weight);
-          setBodyMeasurementUnit(newUnits.body);
-        }}
-      />
+      {activeModal === 'units' ? (
+        <UnitsBottomSheetModal
+          visible
+          onClose={() => setActiveModal(null)}
+          weightUnit={weightUnit}
+          bodyMeasurementUnit={bodyMeasurementUnit}
+          onSave={(newUnits) => {
+            setWeightUnit(newUnits.weight);
+            setBodyMeasurementUnit(newUnits.body);
+          }}
+        />
+      ) : null}
 
       {/* 6. DİL MODALI */}
-      <Modal visible={activeModal === 'language'} animationType="slide" transparent onRequestClose={() => setActiveModal(null)} statusBarTranslucent>
-        <View style={styles.modalRootContainer}>
-          <Pressable style={styles.modalBackdropTap} onPress={() => setActiveModal(null)} />
-          <View style={styles.modalSheet}>
-            <View style={styles.modalHandle} />
-            <View style={styles.modalHeaderRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.modalTitle}>Dil Seçimi</Text>
-                <Text style={styles.modalDesc}>Hypertrophy-X arayüzünde kullanmak istediğiniz dili belirleyin.</Text>
+      {activeModal === 'language' ? (
+        <Modal visible animationType="slide" transparent onRequestClose={() => setActiveModal(null)} statusBarTranslucent>
+          <View style={styles.modalRootContainer}>
+            <Pressable style={styles.modalBackdropTap} onPress={() => setActiveModal(null)} />
+            <View style={styles.modalSheet}>
+              <View style={styles.modalHandle} />
+              <View style={styles.modalHeaderRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.modalTitle}>Dil Seçimi</Text>
+                  <Text style={styles.modalDesc}>Hypertrophy-X arayüzünde kullanmak istediğiniz dili belirleyin.</Text>
+                </View>
               </View>
-            </View>
 
-            <View style={{ gap: 8, marginTop: 4 }}>
-              {(['Türkçe', 'English'] as const).map((lang) => (
-                <TouchableOpacity
-                  key={lang}
-                  style={[styles.modalRadioItem, language === lang && styles.modalRadioItemActive]}
-                  onPress={() => {
-                    setLanguage(lang);
-                    setActiveModal(null);
-                  }}
-                >
-                  <Text style={[styles.modalRadioText, language === lang && styles.modalRadioTextActive]}>
-                    {lang}
-                  </Text>
-                  {language === lang ? <Text style={styles.checkmarkText}>✓</Text> : null}
-                </TouchableOpacity>
-              ))}
-            </View>
+              <View style={{ gap: 8, marginTop: 4 }}>
+                {(['Türkçe', 'English'] as const).map((lang) => (
+                  <TouchableOpacity
+                    key={lang}
+                    style={[styles.modalRadioItem, language === lang && styles.modalRadioItemActive]}
+                    onPress={() => {
+                      setLanguage(lang);
+                      setActiveModal(null);
+                    }}
+                  >
+                    <Text style={[styles.modalRadioText, language === lang && styles.modalRadioTextActive]}>
+                      {lang}
+                    </Text>
+                    {language === lang ? <Text style={styles.checkmarkText}>✓</Text> : null}
+                  </TouchableOpacity>
+                ))}
+              </View>
 
-            <View style={styles.sheetBottomExtension} pointerEvents="none" />
+              <View style={styles.sheetBottomExtension} pointerEvents="none" />
+            </View>
           </View>
-        </View>
-      </Modal>
+        </Modal>
+      ) : null}
 
       {/* 7. TEMA MODALI (MODERN & SÜRÜKLE BIRAK & DİNAMİK KLAVYE) */}
-      <ThemeBottomSheetModal
-        visible={activeModal === 'theme'}
-        onClose={() => setActiveModal(null)}
-        currentTheme={themeMode}
-        onSelectTheme={(theme) => setThemeMode(theme)}
-      />
+      {activeModal === 'theme' ? (
+        <ThemeBottomSheetModal
+          visible
+          onClose={() => setActiveModal(null)}
+          currentTheme={themeMode}
+          onSelectTheme={(theme) => setThemeMode(theme)}
+        />
+      ) : null}
 
       {/* 8. HAKKINDA MODALI (SÜRÜKLE BIRAK DESTEKLİ) */}
-      <AboutBottomSheetModal
-        visible={activeModal === 'about'}
-        onClose={() => setActiveModal(null)}
-      />
+      {activeModal === 'about' ? (
+        <AboutBottomSheetModal
+          visible
+          onClose={() => setActiveModal(null)}
+        />
+      ) : null}
 
       {/* 9. HESAP SİLME KÜÇÜK PENCERESİ (MERKEZİ DİYALOG) */}
-      <Modal
-        visible={activeModal === 'deleteAccount'}
-        transparent
-        animationType="fade"
-        onRequestClose={() => {
-          Keyboard.dismiss();
-          resetDeleteModalState();
-          setActiveModal(null);
-        }}
-        statusBarTranslucent
-      >
+      {activeModal === 'deleteAccount' ? (
+        <Modal
+          visible
+          transparent
+          animationType="fade"
+          onRequestClose={() => {
+            Keyboard.dismiss();
+            resetDeleteModalState();
+            setActiveModal(null);
+          }}
+          statusBarTranslucent
+        >
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={styles.dialogOverlay}
@@ -2801,29 +2811,34 @@ export default function ProfileScreen() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+      ) : null}
 
       {/* 10. ÇIKIŞ ONAYI DİYALOĞU */}
-      <ConfirmDialog
-        visible={logoutConfirmVisible}
-        title="Oturumu Kapat"
-        message="Bu cihazdaki sporcu oturumunuzu sonlandırmak istediğinizden emin misiniz?"
-        confirmText="Çıkış Yap"
-        cancelText="Vazgeç"
-        destructive
-        busy={isLoggingOut}
-        onConfirm={handleLogout}
-        onCancel={() => setLogoutConfirmVisible(false)}
-      />
+      {logoutConfirmVisible ? (
+        <ConfirmDialog
+          visible
+          title="Oturumu Kapat"
+          message="Bu cihazdaki sporcu oturumunuzu sonlandırmak istediğinizden emin misiniz?"
+          confirmText="Çıkış Yap"
+          cancelText="Vazgeç"
+          destructive
+          busy={isLoggingOut}
+          onConfirm={handleLogout}
+          onCancel={() => setLogoutConfirmVisible(false)}
+        />
+      ) : null}
 
       {/* 11. INSTAGRAM TARZI PROFİL FOTOĞRAFI BÜYÜTME PANOSU */}
-      <ProfileAvatarViewerModal
-        visible={avatarViewerVisible}
-        avatarUri={user.avatar_url}
-        displayName={user.nickname?.trim() || user.username}
-        username={user.username}
-        onClose={() => setAvatarViewerVisible(false)}
-        onEditPress={() => router.push('/profile-edit')}
-      />
+      {avatarViewerVisible ? (
+        <ProfileAvatarViewerModal
+          visible
+          avatarUri={user.avatar_url}
+          displayName={user.nickname?.trim() || user.username}
+          username={user.username}
+          onClose={() => setAvatarViewerVisible(false)}
+          onEditPress={() => router.push('/profile-edit')}
+        />
+      ) : null}
     </SafeAreaView>
   );
 }

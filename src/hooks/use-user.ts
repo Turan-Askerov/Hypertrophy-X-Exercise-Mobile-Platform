@@ -7,6 +7,7 @@ import {
   serializeWithCustomSessionTypes,
 } from '@/lib/custom-session-types';
 import type {
+  BodyMeasurementsResponse,
   ChangePasswordConfirmRequest,
   ChangePasswordRequest,
   DeleteAccountRequest,
@@ -18,6 +19,17 @@ import type {
 } from '@/types/user';
 
 export const USER_QUERY_KEY = ['user', 'me'];
+export const BODY_MEASUREMENTS_QUERY_KEY = ['user', 'body-measurements'];
+
+export function useBodyMeasurements(days = 365) {
+  return useQuery<BodyMeasurementsResponse>({
+    queryKey: [...BODY_MEASUREMENTS_QUERY_KEY, days],
+    queryFn: () => usersApi.getBodyMeasurements(days),
+    staleTime: 1000 * 60 * 5,
+    gcTime: 1000 * 60 * 30,
+    refetchOnWindowFocus: false,
+  });
+}
 
 export function useUser() {
   const queryClient = useQueryClient();
@@ -25,6 +37,9 @@ export function useUser() {
   const { data: user, isLoading, isError, error, refetch } = useQuery<User>({
     queryKey: USER_QUERY_KEY,
     queryFn: () => usersApi.getMe(),
+    staleTime: 1000 * 60 * 5,
+    gcTime: 1000 * 60 * 30,
+    refetchOnWindowFocus: false,
   });
 
   const customSessionTypes = useMemo(
@@ -36,6 +51,7 @@ export function useUser() {
     mutationFn: (data: UserProfile) => usersApi.updateProfile(data),
     onSuccess: (updatedUser) => {
       queryClient.setQueryData(USER_QUERY_KEY, updatedUser);
+      queryClient.invalidateQueries({ queryKey: BODY_MEASUREMENTS_QUERY_KEY });
     },
   });
 
@@ -72,7 +88,18 @@ export function useUser() {
 
   const emailUpdateConfirmMutation = useMutation({
     mutationFn: (data: EmailConfirmRequest) => usersApi.confirmEmailUpdate(data),
-    onSuccess: () => {
+    onSuccess: (res) => {
+      if (res?.email || res?.email_changed_at) {
+        queryClient.setQueryData<User>(USER_QUERY_KEY, (prev) =>
+          prev
+            ? {
+                ...prev,
+                email: res.email ?? prev.email,
+                email_changed_at: res.email_changed_at ?? prev.email_changed_at,
+              }
+            : prev,
+        );
+      }
       queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
     },
   });

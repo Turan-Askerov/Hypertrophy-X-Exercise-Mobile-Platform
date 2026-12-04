@@ -1,4 +1,5 @@
 import type {
+  BodyMeasurementsResponse,
   ChangePasswordConfirmRequest,
   ChangePasswordRequest,
   ChangePasswordResponse,
@@ -39,8 +40,8 @@ export function createUsersApi(client: ApiCaller) {
 
   function confirmEmailUpdate(
     data: EmailConfirmRequest
-  ): Promise<{ success: boolean; email: string; message: string }> {
-    return client.call<{ success: boolean; email: string; message: string }>(
+  ): Promise<{ success: boolean; email: string; email_changed_at?: string; message: string }> {
+    return client.call<{ success: boolean; email: string; email_changed_at?: string; message: string }>(
       "/api/user/email/confirm-update",
       {
         method: "POST",
@@ -113,8 +114,16 @@ export function createUsersApi(client: ApiCaller) {
     });
   }
 
+  function getBodyMeasurements(days = 365): Promise<BodyMeasurementsResponse> {
+    return client.call<BodyMeasurementsResponse>(
+      `/api/user/body-measurements?days=${days}`,
+      { method: "GET", auth: true }
+    );
+  }
+
   return {
     getMe,
+    getBodyMeasurements,
     updateProfile,
     updateCustomSessionTypes,
     requestEmailUpdate,
