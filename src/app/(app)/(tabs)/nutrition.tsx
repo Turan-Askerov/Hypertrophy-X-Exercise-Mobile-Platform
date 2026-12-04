@@ -1,8 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
-  Animated,
-  Easing,
   Keyboard,
   KeyboardAvoidingView,
   LayoutChangeEvent,
@@ -23,6 +21,18 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from 'expo-router';
 import Svg, { Circle, Line, Path } from 'react-native-svg';
+import Reanimated, {
+  Easing as ReanimatedEasing,
+  interpolate,
+  useAnimatedProps,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { NutritionChartBar } from '@/components/nutrition/nutrition-chart-bar';
 import { NutritionSaveSuccessModal } from '@/components/ui/alert-panels';
@@ -131,14 +141,6 @@ function CalendarIcon({ size = 18, color = colors.violet }: { size?: number; col
   );
 }
 
-function CloseIcon({ size = 16, color = colors.muted }: { size?: number; color?: string }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M18 6L6 18M6 6l12 12" />
-    </Svg>
-  );
-}
-
 function FlameIcon({ size = 20, color = colors.violet }: { size?: number; color?: string }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill={color}>
@@ -213,6 +215,8 @@ type PressableScaleProps = {
   disabled?: boolean;
 };
 
+const PRESSABLE_DISABLED_EASING = ReanimatedEasing.inOut(ReanimatedEasing.quad);
+
 function PressableScale({
   children,
   onPress,
@@ -222,55 +226,34 @@ function PressableScale({
   hitSlop,
   disabled,
 }: PressableScaleProps) {
-  const [scale] = useState(() => new Animated.Value(1));
-  const [opacity] = useState(() => new Animated.Value(1));
-  const [disabledOpacity] = useState(() => new Animated.Value(disabled ? 0.34 : 1));
+  const scale = useSharedValue(1);
+  const opacity = useSharedValue(1);
+  const disabledOpacity = useSharedValue(disabled ? 0.34 : 1);
 
   useEffect(() => {
-    disabledOpacity.stopAnimation();
-    Animated.timing(disabledOpacity, {
-      toValue: disabled ? 0.34 : 1,
-      duration: 360,
-      easing: Easing.inOut(Easing.quad),
-      useNativeDriver: Platform.OS !== 'web',
-    }).start();
+    disabledOpacity.set(
+      withTiming(disabled ? 0.34 : 1, {
+        duration: 360,
+        easing: PRESSABLE_DISABLED_EASING,
+      })
+    );
   }, [disabled, disabledOpacity]);
 
-  const combinedOpacity = useMemo(
-    () => Animated.multiply(opacity, disabledOpacity),
-    [opacity, disabledOpacity]
-  );
+  const pressableAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.get() }],
+    opacity: opacity.get() * disabledOpacity.get(),
+  }));
 
   const handlePressIn = () => {
     if (disabled) return;
-    Animated.parallel([
-      Animated.timing(scale, {
-        toValue: activeScale,
-        duration: 80,
-        useNativeDriver: Platform.OS !== 'web',
-      }),
-      Animated.timing(opacity, {
-        toValue: 0.82,
-        duration: 80,
-        useNativeDriver: Platform.OS !== 'web',
-      }),
-    ]).start();
+    scale.set(withTiming(activeScale, { duration: 80 }));
+    opacity.set(withTiming(0.82, { duration: 80 }));
   };
 
   const handlePressOut = () => {
     if (disabled) return;
-    Animated.parallel([
-      Animated.timing(scale, {
-        toValue: 1,
-        duration: 90,
-        useNativeDriver: Platform.OS !== 'web',
-      }),
-      Animated.timing(opacity, {
-        toValue: 1,
-        duration: 90,
-        useNativeDriver: Platform.OS !== 'web',
-      }),
-    ]).start();
+    scale.set(withTiming(1, { duration: 90 }));
+    opacity.set(withTiming(1, { duration: 90 }));
   };
 
   const flattenedStyle = StyleSheet.flatten(style) || {};
@@ -289,138 +272,80 @@ function PressableScale({
       hitSlop={hitSlop}
       disabled={disabled}
     >
-      <Animated.View
+      <Reanimated.View
         style={[
           flattenedStyle.flex !== undefined ? { width: '100%' } : null,
           style,
-          { transform: [{ scale }], opacity: combinedOpacity },
+          pressableAnimatedStyle,
         ]}
       >
         {children}
-      </Animated.View>
+      </Reanimated.View>
     </Pressable>
   );
 }
 
-// ─── Rakam Haneleri Kayan Animasyon Bileşeni (Alternatif Yukarı / Aşağı Süzülme) ───
+// ─── UI-Thread Reanimated 0–9 Odometre Rakam Bileşeni ───
+
+const ODOMETER_DIGITS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
+const DIGIT_ROLL_TIMING = {
+  duration: 240,
+  easing: ReanimatedEasing.out(ReanimatedEasing.cubic),
+};
 
 type SingleSlidingDigitProps = {
   char: string;
-  isEven: boolean;
   lineHeight: number;
   textStyle: TextStyle;
 };
 
 const SingleSlidingDigit = React.memo(function SingleSlidingDigit({
   char,
-  isEven,
   lineHeight,
   textStyle,
 }: SingleSlidingDigitProps) {
-  const [anim] = useState(() => new Animated.Value(1));
-  const [prevChar, setPrevChar] = useState<string | null>(null);
-  const [lastChar, setLastChar] = useState(char);
-  const activeAnimationRef = useRef<Animated.CompositeAnimation | null>(null);
-
-  if (char !== lastChar) {
-    setLastChar(char);
-    setPrevChar(lastChar);
-    anim.setValue(0);
-  }
+  const digit = Number(char);
+  const safeDigit = Number.isFinite(digit) && digit >= 0 && digit <= 9 ? digit : 0;
+  const reducedMotion = useReducedMotion();
+  const offset = useSharedValue(safeDigit);
 
   useEffect(() => {
-    if (prevChar !== null) {
-      if (activeAnimationRef.current) {
-        activeAnimationRef.current.stop();
-      }
+    offset.set(reducedMotion ? safeDigit : withTiming(safeDigit, DIGIT_ROLL_TIMING));
+  }, [safeDigit, reducedMotion, offset]);
 
-      anim.setValue(0);
-
-      const animation = Animated.timing(anim, {
-        toValue: 1,
-        duration: 280,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: Platform.OS !== 'web',
-      });
-
-      activeAnimationRef.current = animation;
-
-      animation.start(() => {
-        // Kesilse bile her zaman önceki karakteri sıfırla ve yeni karakteri %100 görünür yap
-        setPrevChar(null);
-        anim.setValue(1);
-        activeAnimationRef.current = null;
-      });
-
-      return () => {
-        animation.stop();
-        setPrevChar(null);
-        anim.setValue(1);
-        activeAnimationRef.current = null;
-      };
-    }
-  }, [prevChar, lastChar, anim]);
-
-  const direction = isEven ? -1 : 1;
-  const slideDistance = lineHeight * 0.85;
+  const stripStyle = useAnimatedStyle(
+    () => ({
+      transform: [{ translateY: -offset.get() * lineHeight }],
+    }),
+    [lineHeight]
+  );
 
   return (
     <View
       style={{
         height: lineHeight,
         overflow: 'hidden',
-        justifyContent: 'center',
-        alignItems: 'center',
       }}
     >
-      {/* Çıkan Eski Rakam (Sadece değişim anında yukarı/aşağı kayarak süzülür) */}
-      {prevChar !== null && (
-        <Animated.View
-          style={{
-            position: 'absolute',
-            opacity: anim.interpolate({
-              inputRange: [0, 0.6, 1],
-              outputRange: [1, 0.2, 0],
-            }),
-            transform: [
-              {
-                translateY: anim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [0, -direction * slideDistance],
-                }),
-              },
-            ],
-          }}
-        >
-          <Text style={textStyle}>{prevChar}</Text>
-        </Animated.View>
-      )}
-
-      {/* Giren / Mevcut Rakam (Animasyon yokken DAİMA %100 görünür ve tam yerindedir) */}
-      <Animated.View
-        style={{
-          opacity:
-            prevChar !== null
-              ? anim.interpolate({
-                  inputRange: [0, 0.4, 1],
-                  outputRange: [0.35, 0.8, 1],
-                })
-              : 1,
-          transform: [
-            {
-              translateY:
-                prevChar !== null
-                  ? anim.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [direction * slideDistance, 0],
-                    })
-                  : 0,
-            },
-          ],
-        }}
-      >
-        <Text style={textStyle}>{char}</Text>
-      </Animated.View>
+      <Reanimated.View style={stripStyle}>
+        {ODOMETER_DIGITS.map((d) => (
+          <View
+            key={d}
+            style={{
+              height: lineHeight,
+              justifyContent: 'center',
+              alignItems: 'center',
+            }}
+          >
+            <Text
+              numberOfLines={1}
+              style={[textStyle, { fontVariant: ['tabular-nums'] }]}
+            >
+              {d}
+            </Text>
+          </View>
+        ))}
+      </Reanimated.View>
     </View>
   );
 });
@@ -462,7 +387,7 @@ function SlidingDigitsText({
 
   const tokens = useMemo(() => {
     type TokenItem =
-      | { type: 'digit'; char: string; digitIndex: number; key: string }
+      | { type: 'digit'; char: string; key: string }
       | { type: 'text'; text: string; key: string };
 
     const totalDigits = (str.match(/\d/g) || []).length;
@@ -482,7 +407,6 @@ function SlidingDigitsText({
         list.push({
           type: 'digit',
           char: c,
-          digitIndex: digitCount,
           key: `d_p_${placeFromRight}`,
         });
         digitCount++;
@@ -500,12 +424,10 @@ function SlidingDigitsText({
     <View style={containerStyle}>
       {tokens.map((token) => {
         if (token.type === 'digit') {
-          const isEven = token.digitIndex % 2 === 0;
           return (
             <SingleSlidingDigit
               key={token.key}
               char={token.char}
-              isEven={isEven}
               lineHeight={lineHeight}
               textStyle={textStyle}
             />
@@ -529,8 +451,16 @@ function SlidingDigitsText({
 
 // ─── Kalori Yarım Daire (240° At Nalı) Göstergesi ───
 
-const AnimatedPath = Animated.createAnimatedComponent(Path);
-const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+const ReanimatedPath = Reanimated.createAnimatedComponent(Path);
+const ReanimatedCircle = Reanimated.createAnimatedComponent(Circle);
+
+const HORSESHOE_RADIUS = 35;
+const HORSESHOE_ARC_LENGTH = (240 / 360) * 2 * Math.PI * HORSESHOE_RADIUS;
+const HORSESHOE_DASHARRAY = [HORSESHOE_ARC_LENGTH, HORSESHOE_ARC_LENGTH];
+const GAUGE_TIMING = {
+  duration: 360,
+  easing: ReanimatedEasing.out(ReanimatedEasing.cubic),
+};
 
 function CalorieSemiCircleGauge({
   percent,
@@ -542,50 +472,41 @@ function CalorieSemiCircleGauge({
   saveTrigger?: number;
 }) {
   // Makro hedeflerinin yarım dairesi ile aynı 240° at nalı mimarisi
-  const radius = 35;
   const strokeWidth = 7;
-  const sweepDeg = 240;
-  const arcLength = (sweepDeg / 360) * 2 * Math.PI * radius; // ~146.61
   const clampedPercent = Math.min(100, Math.max(0, percent));
 
-  const [animValue] = useState(() => new Animated.Value(0));
+  const reducedMotion = useReducedMotion();
+  const progress = useSharedValue(0);
   const lastFocusRef = useRef(focusTrigger);
   const lastSaveRef = useRef(saveTrigger);
 
   useEffect(() => {
-    // Sayfaya dışarıdan ilk girildiğinde veya KAYDET butonuna basıldığında sıfırdan dolma efekti ver
-    if (focusTrigger !== undefined && lastFocusRef.current !== focusTrigger) {
-      lastFocusRef.current = focusTrigger;
-      animValue.setValue(0);
+    const replayFromZero =
+      (focusTrigger !== undefined && lastFocusRef.current !== focusTrigger) ||
+      (saveTrigger !== undefined && lastSaveRef.current !== saveTrigger);
+    lastFocusRef.current = focusTrigger;
+    lastSaveRef.current = saveTrigger;
+
+    if (reducedMotion) {
+      progress.set(clampedPercent);
+      return;
     }
-    if (saveTrigger !== undefined && lastSaveRef.current !== saveTrigger) {
-      lastSaveRef.current = saveTrigger;
-      animValue.setValue(0);
+
+    if (replayFromZero) {
+      progress.set(
+        withSequence(
+          withTiming(0, { duration: 0 }),
+          withTiming(clampedPercent, GAUGE_TIMING)
+        )
+      );
+    } else {
+      progress.set(withTiming(clampedPercent, GAUGE_TIMING));
     }
+  }, [progress, clampedPercent, focusTrigger, saveTrigger, reducedMotion]);
 
-    // Gün değişiminde veya veri girişinde akıcı geçiş (JS thread re-render baskısı olmadan)
-    const anim = Animated.timing(animValue, {
-      toValue: clampedPercent,
-      duration: 380,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: false,
-    });
-
-    anim.start();
-
-    return () => {
-      anim.stop();
-    };
-  }, [animValue, clampedPercent, focusTrigger, saveTrigger]);
-
-  const strokeDashoffset = useMemo(
-    () =>
-      animValue.interpolate({
-        inputRange: [0, 100],
-        outputRange: [arcLength, 0],
-      }),
-    [animValue, arcLength]
-  );
+  const animatedArcProps = useAnimatedProps(() => ({
+    strokeDashoffset: HORSESHOE_ARC_LENGTH * (1 - progress.get() / 100),
+  }));
 
   return (
     <View style={styles.calGaugeContainer}>
@@ -599,12 +520,12 @@ function CalorieSemiCircleGauge({
           fill="none"
         />
         {/* Ön Plan İlerleme Yayı */}
-        <AnimatedPath
+        <ReanimatedPath
           d="M 17.69 57.50 A 35 35 0 1 1 78.31 57.50"
           stroke={colors.violet}
           strokeWidth={strokeWidth}
-          strokeDasharray={[arcLength, arcLength]}
-          strokeDashoffset={strokeDashoffset}
+          strokeDasharray={HORSESHOE_DASHARRAY}
+          animatedProps={animatedArcProps}
           strokeLinecap="round"
           fill="none"
         />
@@ -641,53 +562,41 @@ function SemiCircleGauge({
   saveTrigger,
 }: SemiCircleGaugeProps) {
   // 240 derecelik ferah at nalı yay (Referans tasarıma birebir uyumlu)
-  // cx = 46, cy = 40, r = 35, strokeWidth = 7
-  // Başlangıç açısı = 150° (sol alt), Bitiş açısı = 30° (sağ alt)
-  // x1 = 15.69, y1 = 57.50 | x2 = 76.31, y2 = 57.50
-  const radius = 35;
   const strokeWidth = 7;
-  const sweepDeg = 240;
-  const arcLength = (sweepDeg / 360) * 2 * Math.PI * radius; // ~146.61
   const clampedPercent = Math.min(100, Math.max(0, percent));
 
-  const [animValue] = useState(() => new Animated.Value(0));
+  const reducedMotion = useReducedMotion();
+  const progress = useSharedValue(0);
   const lastFocusRef = useRef(focusTrigger);
   const lastSaveRef = useRef(saveTrigger);
 
   useEffect(() => {
-    // Sayfaya dışarıdan ilk girildiğinde veya KAYDET butonuna basıldığında sıfırdan dolma efekti ver
-    if (focusTrigger !== undefined && lastFocusRef.current !== focusTrigger) {
-      lastFocusRef.current = focusTrigger;
-      animValue.setValue(0);
+    const replayFromZero =
+      (focusTrigger !== undefined && lastFocusRef.current !== focusTrigger) ||
+      (saveTrigger !== undefined && lastSaveRef.current !== saveTrigger);
+    lastFocusRef.current = focusTrigger;
+    lastSaveRef.current = saveTrigger;
+
+    if (reducedMotion) {
+      progress.set(clampedPercent);
+      return;
     }
-    if (saveTrigger !== undefined && lastSaveRef.current !== saveTrigger) {
-      lastSaveRef.current = saveTrigger;
-      animValue.setValue(0);
+
+    if (replayFromZero) {
+      progress.set(
+        withSequence(
+          withTiming(0, { duration: 0 }),
+          withTiming(clampedPercent, GAUGE_TIMING)
+        )
+      );
+    } else {
+      progress.set(withTiming(clampedPercent, GAUGE_TIMING));
     }
+  }, [progress, clampedPercent, focusTrigger, saveTrigger, reducedMotion]);
 
-    // Gün değişiminde veya veri girişinde yumuşak geçiş / kaydetme anında sıfırdan dolma
-    const anim = Animated.timing(animValue, {
-      toValue: clampedPercent,
-      duration: 380,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: false,
-    });
-
-    anim.start();
-
-    return () => {
-      anim.stop();
-    };
-  }, [animValue, clampedPercent, focusTrigger, saveTrigger]);
-
-  const strokeDashoffset = useMemo(
-    () =>
-      animValue.interpolate({
-        inputRange: [0, 100],
-        outputRange: [arcLength, 0],
-      }),
-    [animValue, arcLength]
-  );
+  const animatedArcProps = useAnimatedProps(() => ({
+    strokeDashoffset: HORSESHOE_ARC_LENGTH * (1 - progress.get() / 100),
+  }));
 
   return (
     <View style={styles.gaugeContainer}>
@@ -701,12 +610,12 @@ function SemiCircleGauge({
           fill="none"
         />
         {/* Ön Plan İlerleme Yayı */}
-        <AnimatedPath
+        <ReanimatedPath
           d="M 15.69 57.50 A 35 35 0 1 1 76.31 57.50"
           stroke={color}
           strokeWidth={strokeWidth}
-          strokeDasharray={[arcLength, arcLength]}
-          strokeDashoffset={strokeDashoffset}
+          strokeDasharray={HORSESHOE_DASHARRAY}
+          animatedProps={animatedArcProps}
           strokeLinecap="round"
           fill="none"
         />
@@ -887,8 +796,13 @@ function NutriCalendarModal({
     selectedDate ? selectedDate.slice(0, 7) : todayIso.slice(0, 7)
   );
 
-  const [slideAnim] = useState(() => new Animated.Value(0));
-  const [opacityAnim] = useState(() => new Animated.Value(1));
+  const slideAnim = useSharedValue(0);
+  const opacityAnim = useSharedValue(1);
+
+  const calGridAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: slideAnim.get() }],
+    opacity: opacityAnim.get(),
+  }));
 
   const [prevVisible, setPrevVisible] = useState(visible);
   if (visible !== prevVisible) {
@@ -902,27 +816,22 @@ function NutriCalendarModal({
         targetMonth = dates[dates.length - 1].slice(0, 7);
       }
       setViewMonth(targetMonth);
-      slideAnim.setValue(0);
-      opacityAnim.setValue(1);
     }
   }
 
-  const changeMonth = (direction: 1 | -1) => {
-    if (isCalendarMonthAnimating) return;
-    isCalendarMonthAnimating = true;
+  useEffect(() => {
+    if (visible) {
+      slideAnim.set(0);
+      opacityAnim.set(1);
+    }
+  }, [visible, slideAnim, opacityAnim]);
 
-    Animated.parallel([
-      Animated.timing(slideAnim, {
-        toValue: direction === 1 ? -65 : 65,
-        duration: 120,
-        useNativeDriver: Platform.OS !== 'web',
-      }),
-      Animated.timing(opacityAnim, {
-        toValue: 0.1,
-        duration: 120,
-        useNativeDriver: Platform.OS !== 'web',
-      }),
-    ]).start(() => {
+  const resetCalendarAnimatingFlag = useCallback(() => {
+    isCalendarMonthAnimating = false;
+  }, []);
+
+  const completeMonthTransition = useCallback(
+    (direction: 1 | -1, enterOffset: number) => {
       setViewMonth((cur) => {
         const [y, m] = cur.split('-').map(Number);
         const target = new Date(y, m - 1 + direction, 1);
@@ -931,136 +840,79 @@ function NutriCalendarModal({
         return `${tY}-${tM}`;
       });
 
-      slideAnim.setValue(direction === 1 ? 65 : -65);
+      opacityAnim.set(withTiming(1, { duration: 180 }));
+      slideAnim.set(
+        withSequence(
+          withTiming(enterOffset, { duration: 0 }),
+          withTiming(
+            0,
+            { duration: 180, easing: ReanimatedEasing.out(ReanimatedEasing.cubic) },
+            () => {
+              scheduleOnRN(resetCalendarAnimatingFlag);
+            }
+          )
+        )
+      );
+    },
+    [opacityAnim, slideAnim, resetCalendarAnimatingFlag]
+  );
 
-      Animated.parallel([
-        Animated.timing(slideAnim, {
-          toValue: 0,
-          duration: 180,
-          useNativeDriver: Platform.OS !== 'web',
-        }),
-        Animated.timing(opacityAnim, {
-          toValue: 1,
-          duration: 180,
-          useNativeDriver: Platform.OS !== 'web',
-        }),
-      ]).start(() => {
-        isCalendarMonthAnimating = false;
-      });
-    });
-  };
+  const changeMonth = useCallback(
+    (direction: 1 | -1, exitOffset = direction === 1 ? -65 : 65, enterOffset = direction === 1 ? 65 : -65, outDuration = 120) => {
+      if (isCalendarMonthAnimating) return;
+      isCalendarMonthAnimating = true;
+
+      opacityAnim.set(withTiming(0.1, { duration: outDuration }));
+      slideAnim.set(
+        withTiming(exitOffset, { duration: outDuration }, (finished) => {
+          if (finished) {
+            scheduleOnRN(completeMonthTransition, direction, enterOffset);
+          } else {
+            scheduleOnRN(resetCalendarAnimatingFlag);
+          }
+        })
+      );
+    },
+    [opacityAnim, slideAnim, completeMonthTransition, resetCalendarAnimatingFlag]
+  );
 
   const handlePrev = () => changeMonth(-1);
   const handleNext = () => changeMonth(1);
 
-  const [panResponder] = useState(() =>
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_, gestureState) => {
-        return (
-          Math.abs(gestureState.dx) > 12 &&
-          Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.5
-        );
-      },
-      onPanResponderMove: (_, gestureState) => {
-        if (isCalendarMonthAnimating) return;
-        slideAnim.setValue(gestureState.dx * 0.7);
-        const op = Math.max(0.3, 1 - Math.abs(gestureState.dx) / 250);
-        opacityAnim.setValue(op);
-      },
-      onPanResponderRelease: (_, gestureState) => {
-        if (isCalendarMonthAnimating) return;
-        const { dx, vx } = gestureState;
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_, gestureState) => {
+          return (
+            Math.abs(gestureState.dx) > 12 &&
+            Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.5
+          );
+        },
+        onPanResponderMove: (_, gestureState) => {
+          if (isCalendarMonthAnimating) return;
+          slideAnim.set(gestureState.dx * 0.7);
+          const op = Math.max(0.3, 1 - Math.abs(gestureState.dx) / 250);
+          opacityAnim.set(op);
+        },
+        onPanResponderRelease: (_, gestureState) => {
+          if (isCalendarMonthAnimating) return;
+          const { dx, vx } = gestureState;
 
-        if (dx < -35 || vx < -0.3) {
-          isCalendarMonthAnimating = true;
-          Animated.parallel([
-            Animated.timing(slideAnim, {
-              toValue: -80,
-              duration: 110,
-              useNativeDriver: Platform.OS !== 'web',
-            }),
-            Animated.timing(opacityAnim, {
-              toValue: 0.1,
-              duration: 110,
-              useNativeDriver: Platform.OS !== 'web',
-            }),
-          ]).start(() => {
-            setViewMonth((cur) => {
-              const [y, m] = cur.split('-').map(Number);
-              const target = new Date(y, m, 1);
-              const tY = target.getFullYear();
-              const tM = String(target.getMonth() + 1).padStart(2, '0');
-              return `${tY}-${tM}`;
-            });
-            slideAnim.setValue(80);
-            Animated.parallel([
-              Animated.timing(slideAnim, {
-                toValue: 0,
-                duration: 180,
-                useNativeDriver: Platform.OS !== 'web',
-              }),
-              Animated.timing(opacityAnim, {
-                toValue: 1,
-                duration: 180,
-                useNativeDriver: Platform.OS !== 'web',
-              }),
-            ]).start(() => {
-              isCalendarMonthAnimating = false;
-            });
-          });
-        } else if (dx > 35 || vx > 0.3) {
-          isCalendarMonthAnimating = true;
-          Animated.parallel([
-            Animated.timing(slideAnim, {
-              toValue: 80,
-              duration: 110,
-              useNativeDriver: Platform.OS !== 'web',
-            }),
-            Animated.timing(opacityAnim, {
-              toValue: 0.1,
-              duration: 110,
-              useNativeDriver: Platform.OS !== 'web',
-            }),
-          ]).start(() => {
-            setViewMonth((cur) => {
-              const [y, m] = cur.split('-').map(Number);
-              const target = new Date(y, m - 2, 1);
-              const tY = target.getFullYear();
-              const tM = String(target.getMonth() + 1).padStart(2, '0');
-              return `${tY}-${tM}`;
-            });
-            slideAnim.setValue(-80);
-            Animated.parallel([
-              Animated.timing(slideAnim, {
-                toValue: 0,
-                duration: 180,
-                useNativeDriver: Platform.OS !== 'web',
-              }),
-              Animated.timing(opacityAnim, {
-                toValue: 1,
-                duration: 180,
-                useNativeDriver: Platform.OS !== 'web',
-              }),
-            ]).start(() => {
-              isCalendarMonthAnimating = false;
-            });
-          });
-        } else {
-          Animated.parallel([
-            Animated.timing(slideAnim, {
-              toValue: 0,
-              duration: 140,
-              useNativeDriver: Platform.OS !== 'web',
-            }),
-            Animated.timing(opacityAnim, {
-              toValue: 1,
-              duration: 140,
-              useNativeDriver: Platform.OS !== 'web',
-            }),
-          ]).start();
-        }
-      },
-    })
+          if (dx < -35 || vx < -0.3) {
+            changeMonth(1, -80, 80, 110);
+          } else if (dx > 35 || vx > 0.3) {
+            changeMonth(-1, 80, -80, 110);
+          } else {
+            slideAnim.set(withTiming(0, { duration: 140 }));
+            opacityAnim.set(withTiming(1, { duration: 140 }));
+          }
+        },
+        onPanResponderTerminate: () => {
+          slideAnim.set(withTiming(0, { duration: 140 }));
+          opacityAnim.set(withTiming(1, { duration: 140 }));
+        },
+      }),
+    [changeMonth, slideAnim, opacityAnim]
   );
 
   const calendarCells = useMemo(() => {
@@ -1132,14 +984,6 @@ function NutriCalendarModal({
                 </Text>
               </View>
             </View>
-            <PressableScale
-              style={styles.calCloseBtn}
-              onPress={onClose}
-              activeScale={0.88}
-              hitSlop={8}
-            >
-              <CloseIcon size={14} color={colors.danger} />
-            </PressableScale>
           </View>
 
           {/* Ay Gezintisi (< > Butonları) */}
@@ -1164,15 +1008,9 @@ function NutriCalendarModal({
 
           {/* Günler Grid (Yumuşak Kayma Animasyonu ve Parmakla Kaydırma Alanı) */}
           <View style={styles.calGridContainer}>
-            <Animated.View
+            <Reanimated.View
               {...panResponder.panHandlers}
-              style={[
-                styles.calGrid,
-                {
-                  transform: [{ translateX: slideAnim }],
-                  opacity: opacityAnim,
-                },
-              ]}
+              style={[styles.calGrid, calGridAnimatedStyle]}
             >
               {calendarCells.map((cell, idx) => {
                 if (!cell) {
@@ -1219,7 +1057,7 @@ function NutriCalendarModal({
                   </PressableScale>
                 );
               })}
-            </Animated.View>
+            </Reanimated.View>
           </View>
         </Pressable>
       </Pressable>
@@ -1310,21 +1148,25 @@ function MiniMacroProgressRing({
   const circumference = 2 * Math.PI * radius;
   const clampedPercent = Math.min(100, Math.max(0, percent));
 
-  const [animValue] = useState(() => new Animated.Value(clampedPercent));
+  const reducedMotion = useReducedMotion();
+  const progress = useSharedValue(clampedPercent);
 
   useEffect(() => {
-    Animated.timing(animValue, {
-      toValue: clampedPercent,
-      duration: 320,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: false,
-    }).start();
-  }, [clampedPercent, animValue]);
+    progress.set(
+      reducedMotion
+        ? clampedPercent
+        : withTiming(clampedPercent, {
+            duration: 320,
+            easing: ReanimatedEasing.out(ReanimatedEasing.cubic),
+          })
+    );
+  }, [clampedPercent, progress, reducedMotion]);
 
-  const strokeDashoffset = animValue.interpolate({
-    inputRange: [0, 100],
-    outputRange: [circumference, 0],
-  });
+  const dashArray = useMemo(() => [circumference, circumference], [circumference]);
+
+  const animatedCircleProps = useAnimatedProps(() => ({
+    strokeDashoffset: circumference * (1 - progress.get() / 100),
+  }));
 
   return (
     <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
@@ -1339,14 +1181,14 @@ function MiniMacroProgressRing({
           fill="none"
         />
         {/* Dinamik Dönen İlerleme Çemberi */}
-        <AnimatedCircle
+        <ReanimatedCircle
           cx={size / 2}
           cy={size / 2}
           r={radius}
           stroke={color}
           strokeWidth={strokeWidth}
-          strokeDasharray={[circumference, circumference]}
-          strokeDashoffset={strokeDashoffset}
+          strokeDasharray={dashArray}
+          animatedProps={animatedCircleProps}
           strokeLinecap="round"
           rotation={-90}
           origin={`${size / 2}, ${size / 2}`}
@@ -1810,6 +1652,7 @@ export default function NutritionScreen() {
 
   // Sayfaya her odaklanıldığında animasyonu tetiklemek için focusKey
   const [focusKey, setFocusKey] = useState(0);
+  const reducedMotion = useReducedMotion();
 
   useFocusEffect(
     useCallback(() => {
@@ -1818,48 +1661,69 @@ export default function NutritionScreen() {
   );
 
   // En üstte seçili tarihi gösteren başlık metni için yumuşak süzülme animasyonu
-  const [headerFadeAnim] = useState(() => new Animated.Value(1));
+  const headerFadeAnim = useSharedValue(1);
 
   useEffect(() => {
-    headerFadeAnim.setValue(0.2);
-    Animated.timing(headerFadeAnim, {
-      toValue: 1,
-      duration: 220,
-      easing: Easing.out(Easing.quad),
-      useNativeDriver: Platform.OS !== 'web',
-    }).start();
-  }, [selectedDate, headerFadeAnim]);
+    if (reducedMotion) {
+      headerFadeAnim.set(1);
+      return;
+    }
+    headerFadeAnim.set(
+      withSequence(
+        withTiming(0.2, { duration: 0 }),
+        withTiming(1, {
+          duration: 220,
+          easing: ReanimatedEasing.out(ReanimatedEasing.quad),
+        })
+      )
+    );
+  }, [selectedDate, headerFadeAnim, reducedMotion]);
+
+  const headerAnimatedStyle = useAnimatedStyle(() => {
+    const p = headerFadeAnim.get();
+    return {
+      opacity: p,
+      transform: [{ translateY: interpolate(p, [0.2, 1], [-3, 0]) }],
+    };
+  });
 
   // İstatistik Sekmesi: 'weekly' | 'monthly' | 'yearly'
   const [statPeriod, setStatPeriod] = useState<'weekly' | 'monthly' | 'yearly'>('monthly');
 
   // Dönem Menüsü Açılış/Kapanış Yumuşak Yay & Süzülme Animasyonu
   const [menuMounted, setMenuMounted] = useState(false);
-  const [menuAnim] = useState(() => new Animated.Value(0));
+  const menuAnim = useSharedValue(0);
+
+  const finishCloseMenu = useCallback(() => {
+    setMenuMounted(false);
+  }, []);
 
   const openPeriodMenu = useCallback(() => {
     setMenuMounted(true);
-    Animated.spring(menuAnim, {
-      toValue: 1,
-      friction: 8,
-      tension: 90,
-      useNativeDriver: Platform.OS !== 'web',
-    }).start();
-  }, [menuAnim]);
+    menuAnim.set(reducedMotion ? 1 : withSpring(1, { duration: 280, dampingRatio: 0.85 }));
+  }, [menuAnim, reducedMotion]);
 
-  const closePeriodMenu = useCallback((onFinished?: () => void) => {
-    Animated.timing(menuAnim, {
-      toValue: 0,
-      duration: 160,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: Platform.OS !== 'web',
-    }).start(({ finished }) => {
-      if (finished) {
-        setMenuMounted(false);
-        onFinished?.();
-      }
-    });
-  }, [menuAnim]);
+  const closePeriodMenu = useCallback(() => {
+    if (reducedMotion) {
+      menuAnim.set(0);
+      setMenuMounted(false);
+      return;
+    }
+    menuAnim.set(
+      withTiming(
+        0,
+        {
+          duration: 160,
+          easing: ReanimatedEasing.out(ReanimatedEasing.cubic),
+        },
+        (finished) => {
+          if (finished) {
+            scheduleOnRN(finishCloseMenu);
+          }
+        }
+      )
+    );
+  }, [menuAnim, finishCloseMenu, reducedMotion]);
 
   const togglePeriodMenu = useCallback(() => {
     if (menuMounted) {
@@ -1868,6 +1732,21 @@ export default function NutritionScreen() {
       openPeriodMenu();
     }
   }, [menuMounted, openPeriodMenu, closePeriodMenu]);
+
+  const menuChevronStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${interpolate(menuAnim.get(), [0, 1], [0, 180])}deg` }],
+  }));
+
+  const menuDropdownStyle = useAnimatedStyle(() => {
+    const m = menuAnim.get();
+    return {
+      opacity: m,
+      transform: [
+        { scale: interpolate(m, [0, 1], [0.88, 1]) },
+        { translateY: interpolate(m, [0, 1], [-6, 0]) },
+      ],
+    };
+  });
 
   // Aktif İncelenen Metrik: 'calories' | 'protein' | 'carbs' | 'fat'
   const [selectedMetric, setSelectedMetric] = useState<MetricKey>('calories');
@@ -1893,13 +1772,30 @@ export default function NutritionScreen() {
     }
   }, [chartCanvasWidth]);
 
-  // ─── Animasyon Değerleri (useState ile kararlı referanslar) ───
-  const [barAnim] = useState(() => new Animated.Value(0));
-  const [tooltipAnim] = useState(() => new Animated.Value(0));
-  const [tooltipXAnim] = useState(() => new Animated.Value(0));
+  // ─── Animasyon Değerleri (120Hz UI-Thread Reanimated SharedValues) ───
+  const barAnim = useSharedValue(0);
+  const tooltipAnim = useSharedValue(0);
+  const tooltipXAnim = useSharedValue(0);
   const tooltipAnchoredRef = useRef(false);
-  const [weekSlideAnim] = useState(() => new Animated.Value(0));
-  const [weekOpacityAnim] = useState(() => new Animated.Value(1));
+  const weekSlideAnim = useSharedValue(0);
+  const weekOpacityAnim = useSharedValue(1);
+
+  const weekRowAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: weekSlideAnim.get() }],
+    opacity: weekOpacityAnim.get(),
+  }));
+
+  const tooltipAnimatedStyle = useAnimatedStyle(() => {
+    const p = tooltipAnim.get();
+    return {
+      opacity: p,
+      transform: [
+        { translateX: tooltipXAnim.get() },
+        { translateY: interpolate(p, [0, 1], [10, 0]) },
+        { scale: interpolate(p, [0, 1], [0.94, 1]) },
+      ],
+    };
+  });
 
   // Hedef Değerler (Kullanıcı verilerine veya bilimsel hedeflere göre)
   const targets = useMemo(() => {
@@ -2144,16 +2040,22 @@ export default function NutritionScreen() {
     return items;
   }, [statPeriod, todayIso, activeWeekOffset, activeMonth, activeYear, logMap, selectedMetric]);
 
-  // Çubukların X Ekseninden Yukarıya Süzülme Animasyonu (60-120 FPS GPU Hızlandırmalı)
+  // Çubukların X Ekseninden Yukarıya Süzülme Animasyonu (120Hz UI Thread)
   useEffect(() => {
-    barAnim.setValue(0);
-    Animated.timing(barAnim, {
-      toValue: 1,
-      duration: 380,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: Platform.OS !== 'web',
-    }).start();
-  }, [statPeriod, selectedMetric, activeWeekOffset, activeMonth, activeYear, barAnim]);
+    if (reducedMotion) {
+      barAnim.set(1);
+      return;
+    }
+    barAnim.set(
+      withSequence(
+        withTiming(0, { duration: 0 }),
+        withTiming(1, {
+          duration: 360,
+          easing: ReanimatedEasing.out(ReanimatedEasing.cubic),
+        })
+      )
+    );
+  }, [statPeriod, selectedMetric, activeWeekOffset, activeMonth, activeYear, barAnim, reducedMotion]);
 
   // Seçili Dönem İstatistikleri (4 Buton Kartı İçin Ortalama Değerler)
   const stats = useMemo(() => {
@@ -2252,52 +2154,63 @@ export default function NutritionScreen() {
     }
   }
 
-  useEffect(() => {
-    const useNative = Platform.OS !== 'web';
-    tooltipAnim.stopAnimation();
-    tooltipXAnim.stopAnimation();
+  const clearTooltipSnapshot = useCallback(() => {
+    tooltipAnchoredRef.current = false;
+    setTooltipSnapshot(null);
+  }, []);
 
+  useEffect(() => {
     if (inspectedDay && isReadyWithPixels) {
       if (!tooltipAnchoredRef.current) {
         tooltipAnchoredRef.current = true;
-        tooltipXAnim.setValue(cardLeft);
-        tooltipAnim.setValue(0);
-        Animated.timing(tooltipAnim, {
-          toValue: 1,
-          duration: 240,
-          easing: Easing.bezier(0.22, 1, 0.36, 1),
-          useNativeDriver: useNative,
-        }).start();
+        tooltipXAnim.set(cardLeft);
+        if (reducedMotion) {
+          tooltipAnim.set(1);
+        } else {
+          tooltipAnim.set(
+            withSequence(
+              withTiming(0, { duration: 0 }),
+              withTiming(1, {
+                duration: 240,
+                easing: ReanimatedEasing.bezier(0.22, 1, 0.36, 1),
+              })
+            )
+          );
+        }
+      } else if (reducedMotion) {
+        tooltipXAnim.set(cardLeft);
+        tooltipAnim.set(1);
       } else {
-        Animated.parallel([
-          Animated.timing(tooltipXAnim, {
-            toValue: cardLeft,
+        tooltipXAnim.set(
+          withTiming(cardLeft, {
             duration: 280,
-            easing: Easing.bezier(0.22, 1, 0.36, 1),
-            useNativeDriver: useNative,
-          }),
-          Animated.timing(tooltipAnim, {
-            toValue: 1,
+            easing: ReanimatedEasing.bezier(0.22, 1, 0.36, 1),
+          })
+        );
+        tooltipAnim.set(
+          withTiming(1, {
             duration: 200,
-            easing: Easing.out(Easing.cubic),
-            useNativeDriver: useNative,
-          }),
-        ]).start();
+            easing: ReanimatedEasing.out(ReanimatedEasing.cubic),
+          })
+        );
       }
     } else {
-      Animated.timing(tooltipAnim, {
-        toValue: 0,
-        duration: 180,
-        easing: Easing.out(Easing.quad),
-        useNativeDriver: useNative,
-      }).start(({ finished }) => {
-        if (finished) {
-          tooltipAnchoredRef.current = false;
-          setTooltipSnapshot(null);
-        }
-      });
+      tooltipAnim.set(
+        withTiming(
+          0,
+          {
+            duration: reducedMotion ? 0 : 180,
+            easing: ReanimatedEasing.out(ReanimatedEasing.quad),
+          },
+          (finished) => {
+            if (finished) {
+              scheduleOnRN(clearTooltipSnapshot);
+            }
+          }
+        )
+      );
     }
-  }, [inspectedDay, isReadyWithPixels, cardLeft, tooltipAnim, tooltipXAnim]);
+  }, [inspectedDay, isReadyWithPixels, cardLeft, tooltipAnim, tooltipXAnim, clearTooltipSnapshot, reducedMotion]);
 
   // X Ekseni Etiketleri
   const xAxisLabels = useMemo(() => {
@@ -2445,53 +2358,66 @@ export default function NutritionScreen() {
   };
 
   // ─── Hafta Günlerini Sağa/Sola Kaydırma (Swipe) ───
+  const applyWeekShift = useCallback(
+    (direction: 1 | -1) => {
+      const newDate = offsetIsoDate(selectedDate, direction * 7);
+      smoothTransition();
+      setDraftLog(null);
+      setSelectedDate(newDate);
+      setIsPanelDismissed(false);
+      setActiveBarIndex(null);
+
+      if (statPeriod === 'monthly') {
+        const monthPart = newDate.slice(0, 7);
+        if (monthPart !== activeMonth) {
+          setActiveMonth(monthPart);
+        }
+      }
+
+      if (reducedMotion) {
+        weekSlideAnim.set(0);
+        weekOpacityAnim.set(1);
+        return;
+      }
+
+      weekSlideAnim.set(
+        withSequence(
+          withTiming(direction === 1 ? 65 : -65, { duration: 0 }),
+          withTiming(0, {
+            duration: 180,
+            easing: ReanimatedEasing.out(ReanimatedEasing.cubic),
+          })
+        )
+      );
+      weekOpacityAnim.set(withTiming(1, { duration: 180 }));
+    },
+    [selectedDate, statPeriod, activeMonth, weekSlideAnim, weekOpacityAnim, reducedMotion]
+  );
+
   const changeWeek = useCallback(
     (direction: 1 | -1) => {
-      Animated.parallel([
-        Animated.timing(weekSlideAnim, {
-          toValue: direction === 1 ? -65 : 65,
-          duration: 120,
-          easing: Easing.out(Easing.quad),
-          useNativeDriver: Platform.OS !== 'web',
-        }),
-        Animated.timing(weekOpacityAnim, {
-          toValue: 0.15,
-          duration: 120,
-          useNativeDriver: Platform.OS !== 'web',
-        }),
-      ]).start(() => {
-        const newDate = offsetIsoDate(selectedDate, direction * 7);
-        smoothTransition();
-        setDraftLog(null);
-        setSelectedDate(newDate);
-        setIsPanelDismissed(false);
-        setActiveBarIndex(null);
+      if (reducedMotion) {
+        applyWeekShift(direction);
+        return;
+      }
 
-        if (statPeriod === 'monthly') {
-          const monthPart = newDate.slice(0, 7);
-          if (monthPart !== activeMonth) {
-            setActiveMonth(monthPart);
+      weekOpacityAnim.set(withTiming(0.15, { duration: 120 }));
+      weekSlideAnim.set(
+        withTiming(
+          direction === 1 ? -65 : 65,
+          {
+            duration: 120,
+            easing: ReanimatedEasing.out(ReanimatedEasing.quad),
+          },
+          (finished) => {
+            if (finished) {
+              scheduleOnRN(applyWeekShift, direction);
+            }
           }
-        }
-
-        weekSlideAnim.setValue(direction === 1 ? 65 : -65);
-
-        Animated.parallel([
-          Animated.timing(weekSlideAnim, {
-            toValue: 0,
-            duration: 180,
-            easing: Easing.out(Easing.cubic),
-            useNativeDriver: Platform.OS !== 'web',
-          }),
-          Animated.timing(weekOpacityAnim, {
-            toValue: 1,
-            duration: 180,
-            useNativeDriver: Platform.OS !== 'web',
-          }),
-        ]).start();
-      });
+        )
+      );
     },
-    [selectedDate, statPeriod, activeMonth, weekSlideAnim, weekOpacityAnim]
+    [applyWeekShift, weekSlideAnim, weekOpacityAnim, reducedMotion]
   );
 
   const weekPanResponder = useMemo(
@@ -2504,9 +2430,9 @@ export default function NutritionScreen() {
           );
         },
         onPanResponderMove: (_, gestureState) => {
-          weekSlideAnim.setValue(gestureState.dx * 0.7);
+          weekSlideAnim.set(gestureState.dx * 0.7);
           const op = Math.max(0.35, 1 - Math.abs(gestureState.dx) / 250);
-          weekOpacityAnim.setValue(op);
+          weekOpacityAnim.set(op);
         },
         onPanResponderRelease: (_, gestureState) => {
           const { dx, vx } = gestureState;
@@ -2516,34 +2442,18 @@ export default function NutritionScreen() {
           } else if (dx > 32 || vx > 0.3) {
             changeWeek(-1);
           } else {
-            Animated.parallel([
-              Animated.timing(weekSlideAnim, {
-                toValue: 0,
+            weekSlideAnim.set(
+              withTiming(0, {
                 duration: 140,
-                easing: Easing.out(Easing.quad),
-                useNativeDriver: Platform.OS !== 'web',
-              }),
-              Animated.timing(weekOpacityAnim, {
-                toValue: 1,
-                duration: 140,
-                useNativeDriver: Platform.OS !== 'web',
-              }),
-            ]).start();
+                easing: ReanimatedEasing.out(ReanimatedEasing.quad),
+              })
+            );
+            weekOpacityAnim.set(withTiming(1, { duration: 140 }));
           }
         },
         onPanResponderTerminate: () => {
-          Animated.parallel([
-            Animated.timing(weekSlideAnim, {
-              toValue: 0,
-              duration: 120,
-              useNativeDriver: Platform.OS !== 'web',
-            }),
-            Animated.timing(weekOpacityAnim, {
-              toValue: 1,
-              duration: 120,
-              useNativeDriver: Platform.OS !== 'web',
-            }),
-          ]).start();
+          weekSlideAnim.set(withTiming(0, { duration: 120 }));
+          weekOpacityAnim.set(withTiming(1, { duration: 120 }));
         },
       }),
     [changeWeek, weekSlideAnim, weekOpacityAnim]
@@ -2642,23 +2552,11 @@ export default function NutritionScreen() {
               activeOpacity={0.7}
               hitSlop={8}
             >
-              <Animated.View
-                style={{
-                  opacity: headerFadeAnim,
-                  transform: [
-                    {
-                      translateY: headerFadeAnim.interpolate({
-                        inputRange: [0.2, 1],
-                        outputRange: [-3, 0],
-                      }),
-                    },
-                  ],
-                }}
-              >
+              <Reanimated.View style={headerAnimatedStyle}>
                 <Text style={styles.dropdownTitle}>
                   {formatHeaderDate(selectedDate, todayIso)}
                 </Text>
-              </Animated.View>
+              </Reanimated.View>
               <ChevronDownIcon size={18} color={colors.text} />
             </TouchableOpacity>
 
@@ -2670,15 +2568,9 @@ export default function NutritionScreen() {
 
           {/* ─── 2. Hafta Günleri Çubuğu (Sağa/Sola Kaydırmalı, Hedefe Göre Renkli Çerçeve) ─── */}
           <View style={styles.weekContainer}>
-            <Animated.View
+            <Reanimated.View
               {...weekPanResponder.panHandlers}
-              style={[
-                styles.weekRow,
-                {
-                  transform: [{ translateX: weekSlideAnim }],
-                  opacity: weekOpacityAnim,
-                },
-              ]}
+              style={[styles.weekRow, weekRowAnimatedStyle]}
             >
               {weekDays.map((item) => {
                 const isSelected = item.isSelected;
@@ -2739,7 +2631,7 @@ export default function NutritionScreen() {
                   </PressableScale>
                 );
               })}
-            </Animated.View>
+            </Reanimated.View>
           </View>
 
           {/* ─── 3. Yeni Kalori Kartı (Görseldeki Tasarım + Yarım Daire At Nalı Göstergesi) ─── */}
@@ -2853,48 +2745,15 @@ export default function NutritionScreen() {
                   accessibilityLabel="Dönem Seçimi Menüsü"
                 >
                   <Text style={styles.periodSelectBtnText}>{periodBadgeLabel}</Text>
-                  <Animated.Text
-                    style={[
-                      styles.periodSelectChevron,
-                      {
-                        transform: [
-                          {
-                            rotate: menuAnim.interpolate({
-                              inputRange: [0, 1],
-                              outputRange: ['0deg', '180deg'],
-                            }),
-                          },
-                        ],
-                      },
-                    ]}
-                  >
+                  <Reanimated.Text style={[styles.periodSelectChevron, menuChevronStyle]}>
                     ▾
-                  </Animated.Text>
+                  </Reanimated.Text>
                 </Pressable>
 
                 {/* Butona Basıldığında Yumuşak Animasyonla Açılan / Kapanan Menü */}
                 {menuMounted && (
-                  <Animated.View
-                    style={[
-                      styles.periodDropdownMenu,
-                      {
-                        opacity: menuAnim,
-                        transform: [
-                          {
-                            scale: menuAnim.interpolate({
-                              inputRange: [0, 1],
-                              outputRange: [0.88, 1],
-                            }),
-                          },
-                          {
-                            translateY: menuAnim.interpolate({
-                              inputRange: [0, 1],
-                              outputRange: [-6, 0],
-                            }),
-                          },
-                        ],
-                      },
-                    ]}
+                  <Reanimated.View
+                    style={[styles.periodDropdownMenu, menuDropdownStyle]}
                   >
                     {(['weekly', 'monthly', 'yearly'] as const).map((p) => {
                       const label = p === 'weekly' ? 'Haftalık' : p === 'monthly' ? 'Aylık' : 'Yıllık';
@@ -2926,7 +2785,7 @@ export default function NutritionScreen() {
                         </Pressable>
                       );
                     })}
-                  </Animated.View>
+                  </Reanimated.View>
                 )}
               </View>
             </View>
@@ -3033,30 +2892,13 @@ export default function NutritionScreen() {
                 {/* Çubuklarla Birebir Aynı Genişlik ve Konumdaki Tooltip Çizim Alanı */}
                 <View style={styles.tooltipCanvas} onLayout={handleCanvasLayout}>
                   {tooltipSnapshot && (
-                    <Animated.View
+                    <Reanimated.View
                       key="chart-tooltip"
                       pointerEvents={inspectedDay ? 'auto' : 'none'}
                       style={[
                         styles.tooltipWrapper,
-                        {
-                          left: 0,
-                          opacity: tooltipAnim,
-                          transform: [
-                            { translateX: tooltipXAnim },
-                            {
-                              translateY: tooltipAnim.interpolate({
-                                inputRange: [0, 1],
-                                outputRange: [10, 0],
-                              }),
-                            },
-                            {
-                              scale: tooltipAnim.interpolate({
-                                inputRange: [0, 1],
-                                outputRange: [0.94, 1],
-                              }),
-                            },
-                          ],
-                        },
+                        { left: 0 },
+                        tooltipAnimatedStyle,
                       ]}
                     >
                       <View
@@ -3092,7 +2934,7 @@ export default function NutritionScreen() {
                           },
                         ]}
                       />
-                    </Animated.View>
+                    </Reanimated.View>
                   )}
                 </View>
               </View>
@@ -4115,17 +3957,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: colors.muted,
     marginTop: 2,
-  },
-  calCloseBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    borderWidth: 1,
-    backgroundColor: colors.dangerBg,
-    borderColor: colors.dangerBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
   },
   calNav: {
     flexDirection: 'row',
