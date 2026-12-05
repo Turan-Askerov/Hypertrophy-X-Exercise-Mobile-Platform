@@ -1,5 +1,5 @@
 import { Link, useRouter } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Pressable,
   StyleSheet,
@@ -16,10 +16,19 @@ import {
   createRegistrationFlow,
   type RegistrationCodeStep,
 } from '@/auth/create-registration-flow';
+import {
+  AppleIcon,
+  AuthActionButton,
+  AuthBrandHeader,
+  GoogleIcon,
+  LockFieldIcon,
+  MailFieldIcon,
+  UserFieldIcon,
+} from '@/components/auth/auth-brand';
 import { CodeEntry } from '@/components/auth/code-entry';
-import { Button } from '@/components/ui/button';
 import { FormScreen } from '@/components/ui/form-screen';
 import { TextField } from '@/components/ui/text-field';
+import { TopNeonToast } from '@/components/ui/top-neon-toast';
 import { useCooldown } from '@/hooks/use-cooldown';
 import { authFailureFrom } from '@/lib/auth-error';
 import {
@@ -30,103 +39,21 @@ import {
 
 const registrationFlow = createRegistrationFlow({ authApi });
 
-// ─── SVG İkonlar ───
-function ShieldLogoSmall() {
-  return (
-    <View style={styles.logoContainer}>
-      <Svg width={54} height={54} viewBox="0 0 72 72" fill="none">
-        <Path
-          d="M36 6L14 16v20c0 16 9.5 24 22 28 12.5-4 22-12 22-28V16L36 6z"
-          stroke="#C084FC"
-          strokeWidth={3}
-          strokeLinejoin="round"
-          fill="rgba(139, 92, 246, 0.14)"
-        />
-        <Path
-          d="M26 34h20M23 30v8M49 30v8M36 24v12"
-          stroke="#C084FC"
-          strokeWidth={2.5}
-          strokeLinecap="round"
-        />
-      </Svg>
-    </View>
-  );
-}
-
-function BackIcon() {
-  return (
-    <Svg width={22} height={22} viewBox="0 0 24 24" fill="none">
-      <Path
-        d="M15 19l-7-7 7-7"
-        stroke="#FFFFFF"
-        strokeWidth={2.2}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </Svg>
-  );
-}
-
-function ArrowRightIcon() {
-  return (
-    <Svg width={18} height={18} viewBox="0 0 24 24" fill="none">
-      <Path
-        d="M5 12h14M13 5l7 7-7 7"
-        stroke="#000000"
-        strokeWidth={2.4}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </Svg>
-  );
-}
-
 function CheckboxIcon({ checked }: { checked: boolean }) {
   return (
     <View style={[styles.checkboxBox, checked && styles.checkboxBoxChecked]}>
-      {checked && (
+      {checked ? (
         <Svg width={12} height={12} viewBox="0 0 24 24" fill="none">
           <Path
             d="M20 6L9 17l-5-5"
-            stroke="#000000"
+            stroke="#FFFFFF"
             strokeWidth={3}
             strokeLinecap="round"
             strokeLinejoin="round"
           />
         </Svg>
-      )}
+      ) : null}
     </View>
-  );
-}
-
-function GoogleIcon() {
-  return (
-    <Svg width={18} height={18} viewBox="0 0 24 24">
-      <Path
-        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-        fill="#4285F4"
-      />
-      <Path
-        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-        fill="#34A853"
-      />
-      <Path
-        d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
-        fill="#FBBC05"
-      />
-      <Path
-        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
-        fill="#EA4335"
-      />
-    </Svg>
-  );
-}
-
-function AppleIcon() {
-  return (
-    <Svg width={18} height={18} viewBox="0 0 24 24" fill="#FFFFFF">
-      <Path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.37c.62-.75 1.04-1.8 0.92-2.85-.9.04-2 .6-2.65 1.35-.58.66-1.09 1.73-.95 2.76.99.08 2.03-.53 2.68-1.26z" />
-    </Svg>
   );
 }
 
@@ -142,11 +69,43 @@ export default function RegisterScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
-  const [termsAccepted, setTermsAccepted] = useState(true);
+  const [termsAccepted, setTermsAccepted] = useState(false);
   const [errors, setErrors] = useState<RegisterErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
+  const [socialInfo, setSocialInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [toastVisible, setToastVisible] = useState(false);
+  const [toastMessage, setToastMessage] = useState('');
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cooldown = useCooldown();
+
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setToastVisible(false);
+  }, []);
+
+  const showToast = useCallback((message: string) => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    setToastMessage(message);
+    setToastVisible(true);
+    toastTimerRef.current = setTimeout(() => {
+      setToastVisible(false);
+      toastTimerRef.current = null;
+    }, 3000);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   function clearError(field: keyof RegisterValues) {
     setErrors((current) => {
@@ -167,11 +126,13 @@ export default function RegisterScreen() {
     const found = validateRegisterForm({ username, email, password, confirm });
     setErrors(found);
     setFormError(null);
+    setSocialInfo(null);
     if (Object.keys(found).length > 0) return;
 
     setBusy(true);
     try {
       setCodeStep(await registrationFlow.start({ username, password, email }));
+      showToast('Doğrulama kodu gönderildi');
     } catch (err) {
       const failure = authFailureFrom(err);
       setFormError(failure.message);
@@ -188,7 +149,7 @@ export default function RegisterScreen() {
     setFormError(null);
     try {
       const result = await registrationFlow.confirm(codeStep, code);
-      await completeSignIn(result.token, result.user);
+      await completeSignIn(result.token, result.user, { showVerifiedWelcome: true });
     } catch (err) {
       setFormError(authFailureFrom(err).message);
       setBusy(false);
@@ -202,6 +163,7 @@ export default function RegisterScreen() {
     setFormError(null);
     try {
       setCodeStep(await registrationFlow.resend(codeStep));
+      showToast('Doğrulama kodu gönderildi');
     } catch (err) {
       setFormError(authFailureFrom(err).message);
     } finally {
@@ -209,38 +171,39 @@ export default function RegisterScreen() {
     }
   }
 
+  function handleSocialNotice(provider: 'Google' | 'Apple') {
+    setSocialInfo(`${provider} ile hızlı kayıt yakında aktif olacak.`);
+  }
+
   // ─── 2. ADIM: E-POSTA DOĞRULAMA (VertificationCodeSent.png) ───
+  let screenContent: ReactNode;
+
   if (codeStep !== null) {
-    return (
+    screenContent = (
       <FormScreen
         headerElement={
-          <View style={styles.headerBox}>
-            <TouchableOpacity
-              style={styles.backButtonTop}
-              onPress={() => {
-                setCodeStep(null);
-                setFormError(null);
-              }}
-              activeOpacity={0.7}
-            >
-              <BackIcon />
-            </TouchableOpacity>
-            <ShieldLogoSmall />
-            <View style={styles.titleRow}>
-              <Text style={styles.whiteTitle}>Hesap </Text>
-              <Text style={styles.limeTitle}>Doğrulama</Text>
-            </View>
-            <Text style={styles.codeSubtitle}>
-              <Text style={{ color: '#C084FC', fontWeight: '700' }}>{codeStep.maskedEmail}</Text> adresine 6 haneli güvenlik kodu gönderdik.
-            </Text>
-          </View>
+          <AuthBrandHeader
+            onBack={() => {
+              setCodeStep(null);
+              setFormError(null);
+            }}
+            titleStart="Hesap "
+            titleAccent="Doğrulama"
+            subtitle={
+              <>
+                6 haneli doğrulama kodunu{'\n'}
+                <Text style={styles.emailHighlight}>{codeStep.maskedEmail}</Text> adresine
+                gönderdik.
+              </>
+            }
+          />
         }
       >
         <CodeEntry
           key={codeStep.ticket}
           busy={busy}
           error={formError}
-          submitLabel="Hesabı Doğrula & Başla"
+          submitLabel="Hesabı Doğrula"
           onSubmit={handleConfirm}
           onResend={handleResend}
           onBack={() => {
@@ -248,49 +211,50 @@ export default function RegisterScreen() {
             setFormError(null);
           }}
           backLabel="Bilgileri Güncelle"
+          expiresInMinutes={5}
         />
       </FormScreen>
     );
-  }
+  } else {
+    const isReady =
+      username.trim().length > 0 &&
+      email.trim().length > 0 &&
+      password.length > 0 &&
+      confirm.length > 0 &&
+      termsAccepted &&
+      cooldown.seconds === 0;
 
-  // ─── 1. ADIM: KAYIT FORMU (RegistrationPage.png) ───
-  return (
-    <FormScreen
-      headerElement={
-        <View style={styles.headerBox}>
-          <TouchableOpacity
-            style={styles.backButtonTop}
-            onPress={() => (router.canGoBack() ? router.back() : router.replace('/(auth)/login'))}
-            activeOpacity={0.7}
-          >
-            <BackIcon />
-          </TouchableOpacity>
-
-          <ShieldLogoSmall />
-
-          <View style={styles.titleRow}>
-            <Text style={styles.limeTitle}>Hesap </Text>
-            <Text style={styles.whiteTitle}>Oluştur</Text>
-          </View>
-          <Text style={styles.registerSubtitle}>
-            Hypertrophy-X platformuna katıl ve bilimsel hipertrofi yolculuğuna bugün başla.
-          </Text>
-        </View>
-      }
-    >
+    // ─── 1. ADIM: KAYIT FORMU (RegistrationPage.png) ───
+    screenContent = (
+      <FormScreen
+        headerElement={
+          <AuthBrandHeader
+            compact
+            onBack={() =>
+              router.canGoBack() ? router.back() : router.replace('/(auth)/login')
+            }
+            titleStart="Oluştur"
+            titleAccent="Hesabını "
+            accentFirst
+            subtitle="Hypertrophy-X ailesine katıl ve akıllı antrenman yolculuğuna bugün başla."
+          />
+        }
+      >
       <TextField
         label="Kullanıcı Adı"
         value={username}
         onChangeText={(text) => {
           setUsername(text);
           clearError('username');
+          setSocialInfo(null);
         }}
         error={errors.username}
+        leftIcon={(active) => <UserFieldIcon active={active} />}
         autoCapitalize="none"
         autoCorrect={false}
         autoComplete="username"
         returnKeyType="next"
-        placeholder="Kullanıcı adınızı belirleyin"
+        placeholder="Kullanıcı Adı"
         onSubmitEditing={() => emailRef.current?.focus()}
       />
 
@@ -300,15 +264,17 @@ export default function RegisterScreen() {
         onChangeText={(text) => {
           setEmail(text);
           clearError('email');
+          setSocialInfo(null);
         }}
         error={errors.email}
+        leftIcon={(active) => <MailFieldIcon active={active} />}
         inputRef={emailRef}
         keyboardType="email-address"
         autoCapitalize="none"
         autoCorrect={false}
         autoComplete="email"
         returnKeyType="next"
-        placeholder="ornek@email.com"
+        placeholder="E-posta Adresi"
         onSubmitEditing={() => passwordRef.current?.focus()}
       />
 
@@ -318,16 +284,18 @@ export default function RegisterScreen() {
         onChangeText={(text) => {
           setPassword(text);
           clearError('password');
+          setSocialInfo(null);
         }}
         error={errors.password}
+        leftIcon={(active) => <LockFieldIcon active={active} />}
         inputRef={passwordRef}
         passwordToggle
         autoCapitalize="none"
         autoCorrect={false}
         autoComplete="new-password"
         returnKeyType="next"
-        placeholder="••••••••"
-        hint="En az 8 karakter, harf ve rakam içermelidir."
+        placeholder="Şifre"
+        hint="Şifren en az 6 karakter uzunluğunda olmalıdır."
         onSubmitEditing={() => confirmRef.current?.focus()}
       />
 
@@ -337,27 +305,34 @@ export default function RegisterScreen() {
         onChangeText={(text) => {
           setConfirm(text);
           clearError('confirm');
+          setSocialInfo(null);
         }}
         error={errors.confirm}
+        leftIcon={(active) => <LockFieldIcon active={active} />}
         inputRef={confirmRef}
         passwordToggle
         autoCapitalize="none"
         autoCorrect={false}
         autoComplete="new-password"
         returnKeyType="done"
-        placeholder="••••••••"
+        placeholder="Şifreyi Onayla"
         onSubmitEditing={handleStart}
       />
 
-      {/* Şartlar ve Koşullar Onay Kutusu */}
+      {/* Şartlar ve Koşullar Onayı */}
       <Pressable
         style={styles.termsRow}
-        onPress={() => setTermsAccepted(!termsAccepted)}
+        onPress={() => {
+          setTermsAccepted((prev) => !prev);
+          setFormError(null);
+        }}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: termsAccepted }}
       >
         <CheckboxIcon checked={termsAccepted} />
         <Text style={styles.termsText}>
-          <Text style={styles.termsLime}>Kullanım Koşulları</Text> ve{' '}
-          <Text style={styles.termsLime}>Gizlilik Politikasını</Text> okudum ve kabul ediyorum.
+          <Text style={styles.termsAccent}>Kullanım Koşulları</Text> ve{' '}
+          <Text style={styles.termsAccent}>Gizlilik Politikası</Text> metnini kabul ediyorum.
         </Text>
       </Pressable>
 
@@ -367,17 +342,25 @@ export default function RegisterScreen() {
         </View>
       )}
 
-      {/* Ana Buton */}
-      <Button
-        title={cooldown.seconds > 0 ? `Tekrar denemek için ${cooldown.seconds} sn` : 'Hesap Oluştur'}
+      {socialInfo !== null && (
+        <View style={styles.infoBox}>
+          <Text style={styles.infoText}>{socialInfo}</Text>
+        </View>
+      )}
+
+      <AuthActionButton
+        title={
+          cooldown.seconds > 0
+            ? `Tekrar denemek için ${cooldown.seconds} sn`
+            : 'Hesap Oluştur'
+        }
         onPress={handleStart}
         loading={busy}
         disabled={cooldown.seconds > 0}
-        rightIcon={<ArrowRightIcon />}
+        ready={isReady}
         style={styles.submitBtn}
       />
 
-      {/* Sosyal Kayıt Seçenekleri */}
       <View style={styles.dividerRow}>
         <View style={styles.dividerLine} />
         <Text style={styles.dividerText}>veya</Text>
@@ -385,132 +368,113 @@ export default function RegisterScreen() {
       </View>
 
       <View style={styles.socialButtonsRow}>
-        <TouchableOpacity style={styles.socialHalfBtn} activeOpacity={0.8}>
+        <TouchableOpacity
+          style={styles.socialHalfBtn}
+          activeOpacity={0.8}
+          onPress={() => handleSocialNotice('Google')}
+        >
           <GoogleIcon />
           <Text style={styles.socialHalfBtnText}>Google</Text>
         </TouchableOpacity>
 
-        <TouchableOpacity style={styles.socialHalfBtn} activeOpacity={0.8}>
+        <TouchableOpacity
+          style={styles.socialHalfBtn}
+          activeOpacity={0.8}
+          onPress={() => handleSocialNotice('Apple')}
+        >
           <AppleIcon />
           <Text style={styles.socialHalfBtnText}>Apple</Text>
         </TouchableOpacity>
       </View>
 
-      {/* Zaten Hesabınız Var mı? */}
       <View style={styles.loginLinkRow}>
-        <Text style={styles.loginLinkMuted}>Zaten bir hesabınız var mı? </Text>
-        <Link href="/login" style={styles.loginLinkLime}>
+        <Text style={styles.loginLinkMuted}>Zaten hesabın var mı? </Text>
+        <Link href="/login" style={styles.loginLinkAccent}>
           Giriş Yap
         </Link>
       </View>
     </FormScreen>
+    );
+  }
+
+  return (
+    <View style={styles.root}>
+      {screenContent}
+      <TopNeonToast visible={toastVisible} message={toastMessage} onDismiss={dismissToast} />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  headerBox: {
-    alignItems: 'center',
-    marginBottom: 20,
-    position: 'relative',
-    width: '100%',
+  root: {
+    flex: 1,
+    backgroundColor: '#080B14',
   },
-  backButtonTop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: '#101524',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  logoContainer: {
-    alignItems: 'center',
-    marginBottom: 10,
-    marginTop: 4,
-  },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 4,
-  },
-  limeTitle: {
-    fontSize: 22,
-    fontWeight: '800',
+  emailHighlight: {
     color: '#C084FC',
+    fontWeight: '700',
   },
-  whiteTitle: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
-  registerSubtitle: {
-    fontSize: 13,
-    color: '#8E99AF',
-    textAlign: 'center',
-    lineHeight: 18,
-    paddingHorizontal: 20,
-  },
-  codeSubtitle: {
-    fontSize: 13,
-    color: '#8E99AF',
-    textAlign: 'center',
-    lineHeight: 18,
-    marginTop: 4,
-  },
-
   termsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginVertical: 12,
+    marginTop: 4,
+    marginBottom: 16,
     gap: 10,
   },
   checkboxBox: {
-    width: 20,
-    height: 20,
+    width: 21,
+    height: 21,
     borderRadius: 6,
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    backgroundColor: '#101524',
+    borderWidth: 1.4,
+    borderColor: 'rgba(192, 132, 252, 0.45)',
+    backgroundColor: '#0E1322',
     alignItems: 'center',
     justifyContent: 'center',
   },
   checkboxBoxChecked: {
     backgroundColor: '#8B5CF6',
-    borderColor: '#8B5CF6',
+    borderColor: '#C084FC',
   },
   termsText: {
     flex: 1,
-    fontSize: 12,
-    color: '#8E99AF',
-    lineHeight: 16,
+    fontSize: 12.5,
+    color: '#94A3B8',
+    lineHeight: 17,
   },
-  termsLime: {
+  termsAccent: {
     color: '#C084FC',
     fontWeight: '600',
   },
-
   errorBox: {
-    backgroundColor: 'rgba(239, 68, 68, 0.12)',
-    borderRadius: 10,
+    backgroundColor: 'rgba(244, 63, 94, 0.12)',
+    borderRadius: 12,
     padding: 12,
     marginBottom: 14,
     borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.3)',
+    borderColor: 'rgba(244, 63, 94, 0.35)',
   },
   errorText: {
-    color: '#EF4444',
+    color: '#FB7185',
     fontSize: 13,
     fontWeight: '600',
   },
-
-  submitBtn: {
-    marginTop: 4,
+  infoBox: {
+    backgroundColor: 'rgba(139, 92, 246, 0.12)',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(139, 92, 246, 0.32)',
   },
-
+  infoText: {
+    color: '#E9D5FF',
+    fontSize: 13,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  submitBtn: {
+    marginTop: 2,
+  },
   dividerRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -522,11 +486,10 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.08)',
   },
   dividerText: {
-    fontSize: 12,
-    color: '#6B7280',
-    marginHorizontal: 12,
+    fontSize: 12.5,
+    color: '#64748B',
+    marginHorizontal: 14,
   },
-
   socialButtonsRow: {
     flexDirection: 'row',
     gap: 12,
@@ -536,31 +499,30 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#101524',
+    backgroundColor: '#0E1322',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    paddingVertical: 13,
-    borderRadius: 12,
+    borderColor: 'rgba(255, 255, 255, 0.10)',
+    height: 50,
+    borderRadius: 14,
     gap: 10,
   },
   socialHalfBtnText: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: '#F8FAFC',
   },
-
   loginLinkRow: {
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    marginTop: 24,
+    marginTop: 22,
   },
   loginLinkMuted: {
-    fontSize: 13,
-    color: '#8E99AF',
+    fontSize: 13.5,
+    color: '#94A3B8',
   },
-  loginLinkLime: {
-    fontSize: 13,
+  loginLinkAccent: {
+    fontSize: 13.5,
     color: '#C084FC',
     fontWeight: '700',
   },

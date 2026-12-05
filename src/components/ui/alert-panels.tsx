@@ -2217,3 +2217,164 @@ export function FutureDateModal({
     />
   );
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Hesabınız Silindi Panosu (AccountDeletedModal)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type AccountDeletedModalProps = {
+  visible: boolean;
+  message?: string;
+  onConfirm: () => void;
+};
+
+/** Hesap kalıcı olarak silindikten sonra açılan kırmızı neon çerçeveli bilgilendirme panosu. */
+export function AccountDeletedModal({
+  visible,
+  message = 'Hesabınız, antrenman geçmişiniz ve tüm kişisel verileriniz kalıcı olarak silindi.',
+  onConfirm,
+}: AccountDeletedModalProps) {
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={onConfirm}
+      statusBarTranslucent
+    >
+      <Pressable style={accountDeletedStyles.overlay} onPress={onConfirm}>
+        <Pressable style={accountDeletedStyles.card} onPress={(e) => e.stopPropagation()}>
+          <View style={accountDeletedStyles.iconCircle}>
+            <DeleteTrashIcon size={26} color="#FB7185" />
+          </View>
+
+          <View style={accountDeletedStyles.eyebrowPill}>
+            <Text style={accountDeletedStyles.eyebrowText} numberOfLines={1}>
+              HESAP KALICI OLARAK SİLİNDİ
+            </Text>
+          </View>
+
+          <Text style={accountDeletedStyles.title}>Hesabınız Silindi</Text>
+          <Text style={accountDeletedStyles.message}>{message}</Text>
+
+          <View style={accountDeletedStyles.noticeStrip}>
+            <CautionTriangleIcon size={17} color="#FB7185" />
+            <Text style={accountDeletedStyles.noticeText}>
+              Oturumunuz sonlandırılacak ve giriş ekranına yönlendirileceksiniz.
+            </Text>
+          </View>
+
+          <TouchableOpacity
+            style={accountDeletedStyles.confirmBtn}
+            onPress={onConfirm}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel="Giriş Ekranına Dön"
+          >
+            <Text style={accountDeletedStyles.confirmBtnText}>Giriş Ekranına Dön</Text>
+          </TouchableOpacity>
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
+}
+
+const accountDeletedStyles = StyleSheet.create({
+  overlay: {
+    flex: 1,
+    backgroundColor: 'rgba(4, 6, 12, 0.84)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 24,
+  },
+  card: {
+    width: '100%',
+    maxWidth: 345,
+    backgroundColor: '#0F0A14',
+    borderRadius: 22,
+    borderWidth: 1.8,
+    borderColor: '#EF4444',
+    paddingVertical: 24,
+    paddingHorizontal: 20,
+    alignItems: 'center',
+  },
+  iconCircle: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    backgroundColor: 'rgba(239, 68, 68, 0.16)',
+    borderWidth: 1.8,
+    borderColor: '#F43F5E',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
+  },
+  eyebrowPill: {
+    paddingHorizontal: 11,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: 'rgba(239, 68, 68, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(244, 63, 94, 0.42)',
+    marginBottom: 10,
+    maxWidth: '100%',
+  },
+  eyebrowText: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    color: '#FB7185',
+    letterSpacing: 0.7,
+  },
+  title: {
+    fontSize: 21,
+    fontWeight: '900',
+    color: '#F8FAFC',
+    letterSpacing: -0.3,
+    marginBottom: 8,
+    textAlign: 'center',
+  },
+  message: {
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: '#94A3B8',
+    textAlign: 'center',
+    marginBottom: 14,
+    paddingHorizontal: 4,
+  },
+  noticeStrip: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: 'rgba(239, 68, 68, 0.10)',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(244, 63, 94, 0.30)',
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    marginBottom: 16,
+  },
+  noticeText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#FECDD3',
+    lineHeight: 17,
+  },
+  confirmBtn: {
+    width: '100%',
+    height: 48,
+    borderRadius: 14,
+    borderWidth: 1.8,
+    borderColor: '#EF4444',
+    backgroundColor: 'rgba(239, 68, 68, 0.22)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  confirmBtnText: {
+    fontSize: 14.5,
+    fontWeight: '900',
+    color: '#FFE4E6',
+    letterSpacing: 0.3,
+  },
+});

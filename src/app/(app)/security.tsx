@@ -347,7 +347,7 @@ export default function SecurityScreen() {
       setEmailOtpToken(res.token);
       setMaskedEmailNotice(res.masked_email || trimmed);
       setEmailStep('confirm');
-      Alert.alert('Doğrulama Kodu Gönderildi', res.message || 'Lütfen gelen 6 haneli kodu girin.');
+      showToast('Doğrulama kodu gönderildi');
     } catch (err: any) {
       Alert.alert('Hata', err?.message || 'E-posta doğrulama kodu gönderilemedi.');
     }

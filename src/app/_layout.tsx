@@ -11,6 +11,7 @@ import { AppProviders } from '@/providers/app-providers';
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { LoadingScreen } from '@/components/session/loading-screen';
 import { UnreachableScreen } from '@/components/session/unreachable-screen';
+import { needsAthleteOnboarding } from '@/lib/onboarding';
 
 if (Platform.OS !== 'web') {
   SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -21,6 +22,8 @@ function RootNavigator() {
   const segments = useSegments();
   const router = useRouter();
 
+  const needsOnboarding = state.status === 'signedIn' && needsAthleteOnboarding(state.user);
+
   useEffect(() => {
     // Yükleme veya hata durumlarında yönlendirme yapmadan bekle
     if (state.status === 'loading' || state.status === 'unreachable') return;
@@ -28,15 +31,19 @@ function RootNavigator() {
     // Kullanıcının şu an nerede olduğunu kontrol et
     const inAuthGroup = segments[0] === '(auth)';
     const inAppGroup = segments[0] === '(app)';
+    const inOnboarding = inAppGroup && segments[1] === 'onboarding';
 
-    if (state.status === 'signedIn' && !inAppGroup) {
-      // Giriş yapılmış ama kullanıcı (app) dışında bir yerdeyse ana sekmelere yönlendir
-      router.replace('/(app)/(tabs)');
+    if (state.status === 'signedIn') {
+      if (needsOnboarding && !inOnboarding) {
+        router.replace('/(app)/onboarding');
+      } else if (!needsOnboarding && (!inAppGroup || inOnboarding)) {
+        router.replace('/(app)/(tabs)');
+      }
     } else if (state.status === 'signedOut' && !inAuthGroup) {
       // Çıkış yapılmış ama kullanıcı uygulamanın içindeyse login'e at
       router.replace('/(auth)/login');
     }
-  }, [state.status, segments, router]);
+  }, [state.status, needsOnboarding, segments, router]);
 
   if (state.status === 'loading') {
     return <LoadingScreen />;

@@ -17,9 +17,12 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Constants from 'expo-constants';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
+
+import { supportApi } from '@/api/support';
 
 // ─── Renk Sabitleri (Cyber Dark Tasarım Dili) ───
 const colors = {
@@ -190,7 +193,8 @@ export default function BugReportDetailsScreen() {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images', 'videos'],
         allowsEditing: false,
-        quality: 0.8,
+        quality: 0.65,
+        base64: true,
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
@@ -204,16 +208,63 @@ export default function BugReportDetailsScreen() {
   // Raporu Gönderme İşlemi
   const handleSubmit = async () => {
     Keyboard.dismiss();
-    setSubmitting(true);
+    const initialDescription = String(params.description || '').trim();
+    const extraNotes = additionalNotes.trim();
+    const combinedMessage =
+      [initialDescription, extraNotes].filter(Boolean).join('\n\nEk Not:\n') ||
+      'Kullanıcı detay formundan hata raporu gönderdi.';
 
+    const metadata: Record<string, string> = {
+      platform: Platform.OS,
+      os_version: String(Platform.Version ?? ''),
+      app_version: String(Constants.expoConfig?.version ?? '1.0.0'),
+    };
+    if (errorMessageSeen) metadata.error_message_seen = errorMessageSeen;
+    if (frequency) metadata.frequency = frequency;
+    if (connectionType) metadata.connection_type = connectionType;
+    if (restartedApp) metadata.restarted_app = restartedApp;
+
+    let attachmentData: string | undefined;
+    let attachmentName = '';
+    if (selectedMedia) {
+      attachmentName =
+        selectedMedia.fileName ||
+        (selectedMedia.type === 'video' ? 'ekran_kaydi.mp4' : 'ekran_goruntusu.jpg');
+      if (selectedMedia.base64 && selectedMedia.type !== 'video') {
+        const mime =
+          selectedMedia.mimeType && selectedMedia.mimeType.startsWith('image/')
+            ? selectedMedia.mimeType
+            : 'image/jpeg';
+        const dataUri = `data:${mime};base64,${selectedMedia.base64}`;
+        if (dataUri.length <= 2_400_000) {
+          attachmentData = dataUri;
+        } else {
+          metadata.attachment_note = `${attachmentName} boyut sınırını aştığı için eklenemedi`;
+        }
+      } else if (selectedMedia.type === 'video') {
+        metadata.attachment_note = `Video seçildi: ${attachmentName}`;
+      }
+    }
+
+    setSubmitting(true);
     try {
-      // Gönderim simülasyonu
-      await new Promise((resolve) => setTimeout(resolve, 800));
+      await supportApi.createTicket({
+        category: 'bug_report',
+        subject: 'Hata Raporu',
+        message: combinedMessage,
+        metadata,
+        attachment_data: attachmentData,
+        attachment_name: attachmentName,
+      });
       setSubmitting(false);
       setSuccessModalVisible(true);
-    } catch {
+    } catch (err: unknown) {
       setSubmitting(false);
-      Alert.alert('Hata', 'Rapor gönderilirken bir sorun oluştu. Lütfen tekrar deneyin.');
+      const errMsg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Rapor gönderilirken bir sorun oluştu. Lütfen tekrar deneyin.';
+      Alert.alert('Hata', errMsg);
     }
   };
 

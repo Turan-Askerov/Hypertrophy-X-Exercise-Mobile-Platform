@@ -8,46 +8,12 @@ import {
   View,
   type TextInputInstance,
 } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
 
-import { Button } from '@/components/ui/button';
+import { AuthActionButton, ShieldLockIcon } from '@/components/auth/auth-brand';
 import { useCooldown } from '@/hooks/use-cooldown';
 import { validateResetCode } from '@/lib/validators';
 
 const RESEND_WAIT_SECONDS = 45;
-
-function LockShieldIcon() {
-  return (
-    <Svg width={18} height={18} viewBox="0 0 24 24" fill="none">
-      <Path
-        d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"
-        stroke="#C084FC"
-        strokeWidth={2}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <Path
-        d="M9 11a3 3 0 016 0v2H9v-2z"
-        stroke="#C084FC"
-        strokeWidth={1.8}
-      />
-    </Svg>
-  );
-}
-
-function ArrowRightIcon() {
-  return (
-    <Svg width={18} height={18} viewBox="0 0 24 24" fill="none">
-      <Path
-        d="M5 12h14M13 5l7 7-7 7"
-        stroke="#000000"
-        strokeWidth={2.4}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </Svg>
-  );
-}
 
 type Props = {
   busy: boolean;
@@ -55,8 +21,9 @@ type Props = {
   submitLabel: string;
   onSubmit: (code: string) => void;
   onResend: () => void;
-  onBack: () => void;
-  backLabel: string;
+  onBack?: () => void;
+  backLabel?: string;
+  expiresInMinutes?: number;
 };
 
 export function CodeEntry({
@@ -67,6 +34,7 @@ export function CodeEntry({
   onResend,
   onBack,
   backLabel,
+  expiresInMinutes = 5,
 }: Props) {
   const [code, setCode] = useState('');
   const [codeError, setCodeError] = useState<string | null>(null);
@@ -84,12 +52,12 @@ export function CodeEntry({
     if (problem === null) onSubmit(code.trim());
   }
 
-  // 6 kutucuğun değerlerini diziye ayır
   const digits = Array.from({ length: 6 }, (_, i) => code[i] || '');
+  const isComplete = code.length === 6;
 
   return (
     <View style={styles.container}>
-      {/* 6 Haneli Şık Kutu Gösterimi */}
+      {/* 6 Haneli OTP Kutuları */}
       <Pressable
         style={styles.boxesRow}
         onPress={() => inputRef.current?.focus()}
@@ -109,7 +77,9 @@ export function CodeEntry({
                 Boolean(codeError) && styles.codeBoxError,
               ]}
             >
-              <Text style={styles.digitText}>{digit}</Text>
+              <Text style={[styles.digitText, !isFilled && styles.dashText]}>
+                {digit || '—'}
+              </Text>
             </View>
           );
         })}
@@ -139,21 +109,19 @@ export function CodeEntry({
         </View>
       )}
 
-      {/* Kodu Almadınız mı? & Tekrar Gönder */}
+      {/* Tekrar Gönder & Geri Sayım */}
       <View style={styles.resendSection}>
         <View style={styles.resendTextRow}>
-          <Text style={styles.resendMuted}>Kodu almadınız mı? </Text>
+          <Text style={styles.resendMuted}>Kodu almadın mı? </Text>
           <TouchableOpacity
             disabled={seconds > 0 || busy}
-            onPress={onResend}
-            activeOpacity={0.7}
+            onPress={() => {
+              start(RESEND_WAIT_SECONDS);
+              onResend();
+            }}
+            activeOpacity={0.75}
           >
-            <Text
-              style={[
-                styles.resendAction,
-                seconds > 0 && { color: '#6B7280' },
-              ]}
-            >
+            <Text style={[styles.resendAction, seconds > 0 && styles.resendActionDisabled]}>
               Tekrar Gönder
             </Text>
           </TouchableOpacity>
@@ -161,35 +129,40 @@ export function CodeEntry({
 
         {seconds > 0 ? (
           <Text style={styles.countdownText}>
-            Yeniden gönderim için kalan süre: 00:{seconds < 10 ? `0${seconds}` : seconds}
+            Tekrar gönderim: 00:{seconds < 10 ? `0${seconds}` : seconds}
           </Text>
         ) : null}
       </View>
 
-      {/* Onay Butonu */}
-      <Button
+      {/* Ana Doğrulama Butonu */}
+      <AuthActionButton
         title={submitLabel}
         onPress={handleSubmit}
         loading={busy}
-        rightIcon={<ArrowRightIcon />}
+        ready={isComplete}
         style={styles.submitBtn}
       />
 
-      {/* Geri Dön Butonu */}
-      <TouchableOpacity
-        onPress={onBack}
-        disabled={busy}
-        style={styles.backBtnWrap}
-        activeOpacity={0.7}
-      >
-        <Text style={styles.backBtnText}>← {backLabel}</Text>
-      </TouchableOpacity>
+      {onBack && backLabel ? (
+        <TouchableOpacity
+          onPress={onBack}
+          disabled={busy}
+          style={styles.backBtnWrap}
+          activeOpacity={0.7}
+        >
+          <Text style={styles.backBtnText}>← {backLabel}</Text>
+        </TouchableOpacity>
+      ) : null}
 
       {/* Güvenlik Notu */}
       <View style={styles.securityBox}>
-        <LockShieldIcon />
+        <View style={styles.securityIconWrap}>
+          <ShieldLockIcon color="#C084FC" size={18} />
+        </View>
         <Text style={styles.securityText}>
-          Doğrulama kodunuz uçtan uca şifrelidir ve 10 dakika boyunca geçerlidir.
+          Doğrulama kodun güvendedir ve{' '}
+          <Text style={styles.securityHighlight}>{expiresInMinutes} dakika</Text> içinde
+          geçerliliğini yitirir.
         </Text>
       </View>
     </View>
@@ -198,43 +171,44 @@ export function CodeEntry({
 
 const styles = StyleSheet.create({
   container: {
-    marginTop: 8,
+    marginTop: 4,
   },
   boxesRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     gap: 8,
-    marginVertical: 18,
+    marginVertical: 20,
   },
   codeBox: {
     flex: 1,
-    height: 56,
-    borderRadius: 12,
-    backgroundColor: '#13161F',
-    borderWidth: 1.5,
-    borderColor: '#232A3B',
+    height: 62,
+    borderRadius: 14,
+    backgroundColor: '#0E1322',
+    borderWidth: 1.4,
+    borderColor: 'rgba(255, 255, 255, 0.10)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   codeBoxFilled: {
-    borderColor: '#C084FC',
-    backgroundColor: '#161E33',
+    borderColor: 'rgba(192, 132, 252, 0.70)',
+    backgroundColor: '#141B30',
   },
   codeBoxCurrent: {
     borderColor: '#C084FC',
-    shadowColor: '#C084FC',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.4,
-    shadowRadius: 4,
-    elevation: 3,
+    backgroundColor: 'rgba(139, 92, 246, 0.08)',
   },
   codeBoxError: {
-    borderColor: '#EF4444',
+    borderColor: '#FB7185',
   },
   digitText: {
-    fontSize: 22,
+    fontSize: 24,
     fontWeight: '800',
-    color: '#FFFFFF',
+    color: '#F8FAFC',
+  },
+  dashText: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#475569',
   },
   hiddenInput: {
     position: 'absolute',
@@ -243,75 +217,93 @@ const styles = StyleSheet.create({
     opacity: 0,
   },
   validationError: {
-    color: '#EF4444',
+    color: '#FB7185',
     fontSize: 13,
     fontWeight: '600',
     textAlign: 'center',
     marginBottom: 10,
   },
   errorBox: {
-    backgroundColor: 'rgba(239, 68, 68, 0.12)',
-    borderRadius: 10,
+    backgroundColor: 'rgba(244, 63, 94, 0.12)',
+    borderRadius: 12,
     padding: 12,
-    marginBottom: 16,
+    marginBottom: 14,
     borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.3)',
+    borderColor: 'rgba(244, 63, 94, 0.35)',
   },
   errorText: {
-    color: '#EF4444',
+    color: '#FB7185',
     fontSize: 13,
     fontWeight: '600',
     textAlign: 'center',
   },
   resendSection: {
     alignItems: 'center',
-    marginVertical: 14,
+    marginBottom: 22,
+    gap: 6,
   },
   resendTextRow: {
     flexDirection: 'row',
     alignItems: 'center',
   },
   resendMuted: {
-    fontSize: 13,
-    color: '#8E99AF',
+    fontSize: 13.5,
+    color: '#94A3B8',
   },
   resendAction: {
-    fontSize: 13,
+    fontSize: 13.5,
     fontWeight: '700',
     color: '#C084FC',
   },
+  resendActionDisabled: {
+    color: '#64748B',
+  },
   countdownText: {
-    fontSize: 12,
-    color: '#6B7280',
-    marginTop: 4,
+    fontSize: 12.5,
+    color: '#64748B',
+    fontWeight: '500',
   },
   submitBtn: {
-    marginTop: 8,
+    marginTop: 2,
   },
   backBtnWrap: {
     alignItems: 'center',
     paddingVertical: 14,
   },
   backBtnText: {
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '600',
-    color: '#8E99AF',
+    color: '#94A3B8',
   },
   securityBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#13161F',
-    padding: 14,
-    borderRadius: 12,
+    justifyContent: 'center',
+    backgroundColor: 'rgba(139, 92, 246, 0.06)',
+    paddingVertical: 13,
+    paddingHorizontal: 14,
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: '#232A3B',
-    marginTop: 18,
+    borderColor: 'rgba(139, 92, 246, 0.18)',
+    marginTop: 20,
     gap: 10,
+  },
+  securityIconWrap: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    backgroundColor: 'rgba(139, 92, 246, 0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   securityText: {
     flex: 1,
-    fontSize: 11,
-    color: '#8E99AF',
-    lineHeight: 16,
+    fontSize: 12,
+    color: '#94A3B8',
+    lineHeight: 17,
+  },
+  securityHighlight: {
+    color: '#C084FC',
+    fontWeight: '700',
   },
 });

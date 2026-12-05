@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Animated,
@@ -17,8 +17,12 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
 import Svg, { Circle, Path } from 'react-native-svg';
+
+import { supportApi } from '@/api/support';
+import { TopNeonToast } from '@/components/ui/top-neon-toast';
 
 // ─── Renk Sabitleri (Cyber Dark Tasarım Dili) ───
 const colors = {
@@ -374,9 +378,13 @@ function FeedbackBottomSheetModal({
       await onSubmit(text.trim());
       setIsSubmitting(false);
       closeSheet();
-    } catch {
+    } catch (err: unknown) {
       setIsSubmitting(false);
-      Alert.alert('Hata', 'Gönderim sırasında bir sorun oluştu.');
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Gönderim sırasında bir sorun oluştu.';
+      Alert.alert('Hata', msg);
     }
   };
 
@@ -518,21 +526,65 @@ export default function ContactScreen() {
 
   // Aktif açılan alt pano durumu ('feature' | 'help' | null)
   const [activeModal, setActiveModal] = useState<'feature' | 'help' | null>(null);
+  const [toastVisible, setToastVisible] = useState(false);
+  const [toastMessage, setToastMessage] = useState('');
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const handleFeatureSubmit = (text: string) => {
-    Alert.alert(
-      'Özellik İsteği Alındı',
-      'Öneriniz geliştirici ekibimize iletildi. Katkınız için teşekkürler!',
-      [{ text: 'Tamam' }]
-    );
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setToastVisible(false);
+  }, []);
+
+  const showToast = useCallback((message: string) => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    setToastMessage(message);
+    setToastVisible(true);
+    toastTimerRef.current = setTimeout(() => {
+      setToastVisible(false);
+      toastTimerRef.current = null;
+    }, 3200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const deviceMetadata = useMemo(
+    () => ({
+      platform: Platform.OS,
+      os_version: String(Platform.Version ?? ''),
+      app_version: String(Constants.expoConfig?.version ?? '1.0.0'),
+    }),
+    []
+  );
+
+  const handleFeatureSubmit = async (text: string) => {
+    await supportApi.createTicket({
+      category: 'feature_request',
+      subject: 'Özellik İsteği',
+      message: text,
+      metadata: deviceMetadata,
+    });
+    showToast('Özellik isteğin geliştirici ekibe iletildi');
   };
 
-  const handleHelpSubmit = (text: string) => {
-    Alert.alert(
-      'Mesajınız İletildi',
-      'Destek talebiniz kaydedildi. En kısa sürede geri dönüş yapılacaktır.',
-      [{ text: 'Tamam' }]
-    );
+  const handleHelpSubmit = async (text: string) => {
+    await supportApi.createTicket({
+      category: 'help',
+      subject: 'Yardım Talebi',
+      message: text,
+      metadata: deviceMetadata,
+    });
+    showToast('Destek talebin başarıyla iletildi');
   };
 
   return (
@@ -669,6 +721,8 @@ export default function ContactScreen() {
         accentColor={colors.emeraldLight}
         onSubmit={handleHelpSubmit}
       />
+
+      <TopNeonToast visible={toastVisible} message={toastMessage} onDismiss={dismissToast} />
     </SafeAreaView>
   );
 }

@@ -28,9 +28,10 @@ import { useAuth } from '@/auth/auth-provider';
 import { ProfileAvatarViewerModal } from '@/components/profile/profile-avatar-viewer-modal';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { ConfirmDialog } from '@/components/ui/alert-panels';
+import { AccountDeletedModal, ConfirmDialog } from '@/components/ui/alert-panels';
 import { ModernSwitch } from '@/components/ui/modern-switch';
 import { Skeleton } from '@/components/ui/skeleton';
+import { TopNeonToast } from '@/components/ui/top-neon-toast';
 import { Spacing } from '@/constants/theme';
 import { useExercises } from '@/hooks/use-exercises';
 import { useExpertData } from '@/hooks/use-expert';
@@ -1661,6 +1662,33 @@ export default function ProfileScreen() {
   const [logoutConfirmVisible, setLogoutConfirmVisible] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [avatarViewerVisible, setAvatarViewerVisible] = useState(false);
+  const [accountDeletedModal, setAccountDeletedModal] = useState<{
+    visible: boolean;
+    message: string;
+  }>({ visible: false, message: '' });
+  const [toastVisible, setToastVisible] = useState(false);
+  const [toastMessage, setToastMessage] = useState('');
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setToastVisible(false);
+  }, []);
+
+  const showToast = useCallback((message: string) => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    setToastMessage(message);
+    setToastVisible(true);
+    toastTimerRef.current = setTimeout(() => {
+      setToastVisible(false);
+      toastTimerRef.current = null;
+    }, 3000);
+  }, []);
 
   // Aktif kullanıcı adı (user veya auth oturumundan)
   const currentUsername = useMemo(() => {
@@ -1691,6 +1719,9 @@ export default function ProfileScreen() {
     return () => {
       if (verifyTimerRef.current) {
         clearTimeout(verifyTimerRef.current);
+      }
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
       }
     };
   }, []);
@@ -1839,15 +1870,12 @@ export default function ProfileScreen() {
       setDeleteOtpToken(res.token);
       setDeleteMaskedEmail(res.masked_email || user?.email || 'kayıtlı e-posta adresinize');
       setDeleteStep('code');
-      Alert.alert(
-        'Doğrulama Kodu Gönderildi',
-        res.message || `${res.masked_email || 'Kayıtlı e-posta'} adresinize 6 haneli güvenlik kodu gönderildi.`
-      );
+      showToast('Doğrulama kodu gönderildi');
     } catch (err: any) {
       const msg = err?.message || 'Mevcut şifreniz doğrulanamadı veya güvenlik kodu gönderilemedi.';
       Alert.alert('Hata', msg);
     }
-  }, [deletePassword, requestDeleteAccount, user]);
+  }, [deletePassword, requestDeleteAccount, showToast, user]);
 
   // Şifreyi backend'e sorarak doğrulama çekirdek fonksiyonu
   const verifyPasswordCore = useCallback(
@@ -1890,10 +1918,7 @@ export default function ProfileScreen() {
           setDeleteOtpToken(res.token);
           setDeleteMaskedEmail(res.masked_email || user?.email || 'kayıtlı e-posta adresinize');
           setDeleteStep('code');
-          Alert.alert(
-            'Doğrulama Kodu Gönderildi',
-            res.message || `${res.masked_email || 'Kayıtlı e-posta'} adresinize 6 haneli güvenlik kodu gönderildi.`
-          );
+          showToast('Doğrulama kodu gönderildi');
         }
         return true;
       } catch (err: any) {
@@ -1916,7 +1941,7 @@ export default function ProfileScreen() {
         setIsVerifyingPassword(false);
       }
     },
-    [currentUsername, requestDeleteAccount, user]
+    [currentUsername, requestDeleteAccount, showToast, user]
   );
 
   // Şifre Girişini Dinamik Olarak Gerçek Şifreyle Doğrulama (Debounce)
@@ -1986,16 +2011,10 @@ export default function ProfileScreen() {
         token: deleteOtpToken,
         code: cleanCode,
       });
-      Alert.alert('Hesap Silindi', res.message || 'Hesabınız ve tüm verileriniz başarıyla silindi.', [
-        {
-          text: 'Tamam',
-          onPress: () => {
-            resetDeleteModalState();
-            setActiveModal(null);
-            signOut();
-          },
-        },
-      ]);
+      const deletedMessage = res.message || 'Hesabınız ve tüm verileriniz başarıyla silindi.';
+      resetDeleteModalState();
+      setActiveModal(null);
+      setAccountDeletedModal({ visible: true, message: deletedMessage });
     } catch (err: any) {
       Alert.alert('Hata', err?.message || 'Doğrulama kodu geçersiz veya hesap silinemedi.');
     }
@@ -2809,6 +2828,7 @@ export default function ProfileScreen() {
               </>
             )}
           </View>
+          <TopNeonToast visible={toastVisible} message={toastMessage} onDismiss={dismissToast} />
         </KeyboardAvoidingView>
       </Modal>
       ) : null}
@@ -2838,6 +2858,20 @@ export default function ProfileScreen() {
           onClose={() => setAvatarViewerVisible(false)}
           onEditPress={() => router.push('/profile-edit')}
         />
+      ) : null}
+
+      {/* 12. HESAP SİLİNDİ KIRMIZI NEON PANOSU */}
+      <AccountDeletedModal
+        visible={accountDeletedModal.visible}
+        message={accountDeletedModal.message}
+        onConfirm={() => {
+          setAccountDeletedModal({ visible: false, message: '' });
+          signOut();
+        }}
+      />
+
+      {activeModal !== 'deleteAccount' ? (
+        <TopNeonToast visible={toastVisible} message={toastMessage} onDismiss={dismissToast} />
       ) : null}
     </SafeAreaView>
   );

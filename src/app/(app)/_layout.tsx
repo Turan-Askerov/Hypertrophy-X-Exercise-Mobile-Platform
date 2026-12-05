@@ -30,5 +30,13 @@ export default function AppLayout() {
     });
   }, [queryClient]);
 
-  return <Stack screenOptions={{ headerShown: false }} />;
+  return (
+    <Stack screenOptions={{ headerShown: false }}>
+      <Stack.Screen name="(tabs)" />
+      <Stack.Screen
+        name="onboarding"
+        options={{ gestureEnabled: false, animation: 'fade' }}
+      />
+    </Stack>
+  );
 }

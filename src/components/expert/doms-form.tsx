@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   ScrollView,
@@ -36,6 +36,7 @@ import {
   flattenDomsHistory,
   formatHealthDate,
   getBoardSeverityMeta,
+  getLocalTodayIso,
   useSmoothPaneTransition,
 } from './health-shared';
 
@@ -61,12 +62,38 @@ function MuscleCrossIcon({ color, size = 15 }: { color: string; size?: number })
   );
 }
 
-const ARM_MUSCLE_IDS = new Set(['biceps', 'triceps', 'forearms']);
+const CANONICAL_GROUP_ORDER = ['Göğüs', 'Sırt', 'Omuz', 'Kol', 'Bacak', 'Core'] as const;
+
+const MUSCLE_ID_TO_UI_GROUP: Record<string, string> = {
+  chest: 'Göğüs',
+  lats: 'Sırt',
+  upper_back: 'Sırt',
+  traps: 'Sırt',
+  spinal_erectors: 'Sırt',
+  front_delts: 'Omuz',
+  side_delts: 'Omuz',
+  rear_delts: 'Omuz',
+  rotator_cuff: 'Omuz',
+  biceps: 'Kol',
+  triceps: 'Kol',
+  forearms: 'Kol',
+  quadriceps: 'Bacak',
+  hamstrings: 'Bacak',
+  glutes: 'Bacak',
+  calves: 'Bacak',
+  adductors: 'Bacak',
+  core: 'Core',
+};
+
 const ARM_UI_GROUPS = new Set(['Biceps', 'Triceps', 'Bilek', 'Önkol']);
 
 function resolveDomsUiGroup(muscle: DetailedMuscleCatalogItem): string {
+  const mappedGroup = MUSCLE_ID_TO_UI_GROUP[muscle.id];
+  if (mappedGroup) {
+    return mappedGroup;
+  }
   const rawGroup = String(muscle.ui_group ?? '').trim();
-  if (ARM_MUSCLE_IDS.has(muscle.id) || ARM_UI_GROUPS.has(rawGroup)) {
+  if (ARM_UI_GROUPS.has(rawGroup)) {
     return 'Kol';
   }
   return rawGroup;
@@ -100,20 +127,19 @@ export function DomsHealthPane({
   const { runTransition, animatedStyle } = useSmoothPaneTransition(onRequestScrollTop);
   const history = useMemo(() => flattenDomsHistory(domsDaily), [domsDaily]);
 
-  const activePainMuscleIds = useMemo(() => {
-    const ids = new Set<string>();
-    for (const entry of history) {
-      if (clampSeverity(entry.severity) > 0 && entry.muscle_group) {
-        ids.add(entry.muscle_group);
+  const todayIso = getLocalTodayIso();
+  const todayEntryMap = useMemo(() => {
+    const map = new Map<string, DomsDailyEntry>();
+    const entries = domsDaily?.[todayIso];
+    if (Array.isArray(entries)) {
+      for (const entry of entries) {
+        if (entry?.muscle_group) {
+          map.set(entry.muscle_group, entry);
+        }
       }
     }
-    return ids;
-  }, [history]);
-
-  const passiveMuscles = useMemo(
-    () => muscles.filter((m) => !activePainMuscleIds.has(m.id)),
-    [muscles, activePainMuscleIds]
-  );
+    return map;
+  }, [domsDaily, todayIso]);
 
   const muscleLabelMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -124,23 +150,26 @@ export function DomsHealthPane({
   }, [muscles]);
 
   const muscleGroups = useMemo(() => {
-    const seen = new Set<string>();
-    const list: string[] = ['Tümü'];
-    for (const m of passiveMuscles) {
+    const present = new Set<string>();
+    const extras: string[] = [];
+    for (const m of muscles) {
       const grp = resolveDomsUiGroup(m);
-      if (grp && !seen.has(grp)) {
-        seen.add(grp);
-        list.push(grp);
+      if (grp && !present.has(grp)) {
+        present.add(grp);
+        if (!CANONICAL_GROUP_ORDER.includes(grp as (typeof CANONICAL_GROUP_ORDER)[number])) {
+          extras.push(grp);
+        }
       }
     }
-    return list;
-  }, [passiveMuscles]);
+    const ordered = CANONICAL_GROUP_ORDER.filter((grp) => present.has(grp));
+    return ['Tümü', ...ordered, ...extras];
+  }, [muscles]);
 
   const [showAddForm, setShowAddForm] = useState(false);
   const [rawEditDraft, setEditDraft] = useState<DomsHistoryEntry | null>(null);
   const [selectedGroup, setSelectedGroup] = useState<string>('Tümü');
 
-  // Yeni ağrı bildirimi grid değerleri (tüm pasif kaslar 0'dan başlar)
+  // Yeni ağrı bildirimi grid değerleri (bugünkü mevcut kayıt varsa başlangıç değeri olarak korunur)
   const [gridOverrides, setGridOverrides] = useState<Record<string, number>>({});
 
   const editDraft = useMemo(() => {
@@ -153,20 +182,28 @@ export function DomsHealthPane({
     return stillExists ? rawEditDraft : null;
   }, [rawEditDraft, history]);
 
+  const resolveInitialMuscleValue = useCallback(
+    (muscleId: string): number => clampSeverity(todayEntryMap.get(muscleId)?.severity ?? 0),
+    [todayEntryMap]
+  );
+
   const resolveMuscleGridValue = (muscleId: string): number =>
-    clampSeverity(gridOverrides[muscleId] ?? 0);
+    gridOverrides[muscleId] !== undefined
+      ? clampSeverity(gridOverrides[muscleId])
+      : resolveInitialMuscleValue(muscleId);
 
   const hasDoms = history.length > 0;
   const pendingNewItems = useMemo(
     () =>
-      passiveMuscles
+      muscles
+        .filter((m) => gridOverrides[m.id] !== undefined)
         .map((m) => ({
           muscle_group: m.id,
-          severity: clampSeverity(gridOverrides[m.id] ?? 0),
+          severity: clampSeverity(gridOverrides[m.id]),
           notes: '',
         }))
-        .filter((item) => item.severity >= 1),
-    [passiveMuscles, gridOverrides]
+        .filter((item) => item.severity !== resolveInitialMuscleValue(item.muscle_group)),
+    [muscles, gridOverrides, resolveInitialMuscleValue]
   );
   const hasPendingDomsChanges = pendingNewItems.length > 0;
   const { activeDomsCount: activeCount, recoveredDomsCount: recoveredCount } = useMemo(
@@ -176,9 +213,9 @@ export function DomsHealthPane({
   const showForm = !hasDoms || showAddForm || editDraft !== null;
 
   const filteredMuscles = useMemo(() => {
-    if (selectedGroup === 'Tümü') return passiveMuscles;
-    return passiveMuscles.filter((m) => resolveDomsUiGroup(m) === selectedGroup);
-  }, [passiveMuscles, selectedGroup]);
+    if (selectedGroup === 'Tümü') return muscles;
+    return muscles.filter((m) => resolveDomsUiGroup(m) === selectedGroup);
+  }, [muscles, selectedGroup]);
 
   const handleOpenAddForm = () => {
     runTransition('forward', () => {
@@ -584,7 +621,7 @@ export function DomsHealthPane({
                 const isSelected = selectedGroup === groupName;
                 const activeInGroup = muscles.filter((m) => {
                   const inGroup =
-                    groupName === 'Tümü' || String(m.ui_group ?? '').trim() === groupName;
+                    groupName === 'Tümü' || resolveDomsUiGroup(m) === groupName;
                   return inGroup && resolveMuscleGridValue(m.id) > 0;
                 }).length;
                 return (

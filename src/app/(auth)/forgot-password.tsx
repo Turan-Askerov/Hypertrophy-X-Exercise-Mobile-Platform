@@ -1,13 +1,19 @@
 import { Link, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { authApi } from '@/api/auth';
 import { createResetFlow, type ResetStep } from '@/auth/create-reset-flow';
+import {
+  AuthActionButton,
+  AuthBrandHeader,
+  LockFieldIcon,
+  UserFieldIcon,
+} from '@/components/auth/auth-brand';
 import { CodeEntry } from '@/components/auth/code-entry';
-import { Button } from '@/components/ui/button';
 import { FormScreen } from '@/components/ui/form-screen';
 import { TextField } from '@/components/ui/text-field';
+import { TopNeonToast } from '@/components/ui/top-neon-toast';
 import { useCooldown } from '@/hooks/use-cooldown';
 import { authFailureFrom, formatWait } from '@/lib/auth-error';
 import {
@@ -29,9 +35,39 @@ export default function ForgotPasswordScreen() {
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [toastVisible, setToastVisible] = useState(false);
+  const [toastMessage, setToastMessage] = useState('');
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cooldown = useCooldown();
 
-  // 1. adım: kimlik (kullanıcı adı ya da e-posta) → kod iste
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setToastVisible(false);
+  }, []);
+
+  const showToast = useCallback((message: string) => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    setToastMessage(message);
+    setToastVisible(true);
+    toastTimerRef.current = setTimeout(() => {
+      setToastVisible(false);
+      toastTimerRef.current = null;
+    }, 3000);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
   async function handleRequestCode() {
     if (busy || cooldown.seconds > 0) return;
 
@@ -43,6 +79,7 @@ export default function ForgotPasswordScreen() {
     setBusy(true);
     try {
       setStep(await resetFlow.requestCode(identifier));
+      showToast('Doğrulama kodu gönderildi');
     } catch (err) {
       const failure = authFailureFrom(err);
       setFormError(failure.message);
@@ -52,7 +89,6 @@ export default function ForgotPasswordScreen() {
     }
   }
 
-  // 2. adım: kodu doğrula
   async function handleSubmitCode(code: string) {
     if (step.step !== 'code' || busy) return;
 
@@ -74,6 +110,7 @@ export default function ForgotPasswordScreen() {
     setFormError(null);
     try {
       setStep(await resetFlow.resend(step));
+      showToast('Doğrulama kodu gönderildi');
     } catch (err) {
       setFormError(authFailureFrom(err).message);
     } finally {
@@ -81,7 +118,6 @@ export default function ForgotPasswordScreen() {
     }
   }
 
-  // 3. adım: yeni şifre
   async function handleNewPassword() {
     if (step.step !== 'newPassword' || busy) return;
 
@@ -109,16 +145,34 @@ export default function ForgotPasswordScreen() {
       </View>
     ) : null;
 
+  let screenContent: ReactNode;
+
   if (step.step === 'code') {
-    return (
+    screenContent = (
       <FormScreen
-        title="Kodu gir"
-        subtitle={`Hesap bulunursa ${step.maskedEmail} adresine bir kod gönderdik. Kod ${step.expiresInMinutes} dakika geçerli.`}>
+        headerElement={
+          <AuthBrandHeader
+            onBack={() => {
+              setStep({ step: 'identify' });
+              setFormError(null);
+            }}
+            titleStart="Kod "
+            titleAccent="Doğrulama"
+            subtitle={
+              <>
+                Hesap bulunursa{' '}
+                <Text style={styles.emailHighlight}>{step.maskedEmail}</Text> adresine bir
+                kod gönderdik.
+              </>
+            }
+          />
+        }
+      >
         <CodeEntry
           key={step.resetToken}
           busy={busy}
           error={formError}
-          submitLabel="Kodu doğrula"
+          submitLabel="Kodu Doğrula"
           onSubmit={handleSubmitCode}
           onResend={handleResend}
           onBack={() => {
@@ -126,97 +180,171 @@ export default function ForgotPasswordScreen() {
             setFormError(null);
           }}
           backLabel="Başka bir hesap dene"
+          expiresInMinutes={step.expiresInMinutes}
         />
       </FormScreen>
     );
-  }
-
-  if (step.step === 'newPassword') {
-    return (
-      <FormScreen title="Yeni şifre belirle" subtitle="Kod doğrulandı. Şimdi yeni şifreni yaz.">
+  } else if (step.step === 'newPassword') {
+    const isPasswordReady = newPassword.length >= 6 && confirm.length >= 6;
+    screenContent = (
+      <FormScreen
+        headerElement={
+          <AuthBrandHeader
+            titleStart="Yeni "
+            titleAccent="Şifre Belirle"
+            subtitle="Kod doğrulandı. Şimdi hesabın için yeni şifreni yaz."
+          />
+        }
+      >
         <TextField
-          label="Yeni şifre"
+          label="Yeni Şifre"
           value={newPassword}
           onChangeText={(text) => {
             setNewPassword(text);
             setPasswordError(null);
           }}
           error={passwordError}
+          leftIcon={(active) => <LockFieldIcon active={active} />}
           passwordToggle
           autoCapitalize="none"
           autoCorrect={false}
           autoComplete="new-password"
           returnKeyType="next"
+          placeholder="Yeni Şifre"
         />
         <TextField
-          label="Yeni şifre tekrarı"
+          label="Yeni Şifre Tekrarı"
           value={confirm}
           onChangeText={(text) => {
             setConfirm(text);
             setConfirmError(null);
           }}
           error={confirmError}
+          leftIcon={(active) => <LockFieldIcon active={active} />}
           passwordToggle
           autoCapitalize="none"
           autoCorrect={false}
           autoComplete="new-password"
           returnKeyType="done"
+          placeholder="Yeni Şifre Tekrarı"
           onSubmitEditing={handleNewPassword}
         />
         {errorBox}
-        <Button title="Şifreyi güncelle" onPress={handleNewPassword} loading={busy} />
+        <AuthActionButton
+          title="Şifreyi Güncelle"
+          onPress={handleNewPassword}
+          loading={busy}
+          ready={isPasswordReady}
+        />
       </FormScreen>
     );
-  }
+  } else if (step.step === 'done') {
+    screenContent = (
+      <FormScreen
+        headerElement={
+          <AuthBrandHeader
+            titleStart="Şifren "
+            titleAccent="Güncellendi"
+            subtitle="Yeni şifrenle hemen giriş yapabilirsin."
+          />
+        }
+      >
+        <AuthActionButton
+          title="Giriş Yap"
+          onPress={() => router.replace('/login')}
+          ready
+        />
+      </FormScreen>
+    );
+  } else {
+    const isIdentifyReady = identifier.trim().length > 0 && cooldown.seconds === 0;
 
-  if (step.step === 'done') {
-    return (
-      <FormScreen title="Şifren güncellendi" subtitle="Yeni şifrenle giriş yapabilirsin.">
-        <Button title="Giriş yap" onPress={() => router.replace('/login')} />
+    screenContent = (
+      <FormScreen
+        headerElement={
+          <AuthBrandHeader
+            onBack={() =>
+              router.canGoBack() ? router.back() : router.replace('/(auth)/login')
+            }
+            titleStart="Şifreni "
+            titleAccent="Sıfırla"
+            subtitle="Kullanıcı adını ya da e-posta adresini yaz, sana doğrulama kodu gönderelim."
+          />
+        }
+      >
+        <TextField
+          label="Kullanıcı adı ya da e-posta"
+          value={identifier}
+          onChangeText={(text) => {
+            setIdentifier(text);
+            setIdentifierError(null);
+          }}
+          error={identifierError}
+          leftIcon={(active) => <UserFieldIcon active={active} />}
+          autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType="done"
+          placeholder="Kullanıcı adı ya da e-posta"
+          onSubmitEditing={handleRequestCode}
+        />
+        {errorBox}
+        <AuthActionButton
+          title={
+            cooldown.seconds > 0
+              ? `Tekrar denemek için ${formatWait(cooldown.seconds)}`
+              : 'Kod Gönder'
+          }
+          onPress={handleRequestCode}
+          loading={busy}
+          disabled={cooldown.seconds > 0}
+          ready={isIdentifyReady}
+        />
+        <View style={styles.links}>
+          <Link href="/login" replace style={styles.link}>
+            ← Girişe dön
+          </Link>
+        </View>
       </FormScreen>
     );
   }
 
   return (
-    <FormScreen
-      title="Şifreni sıfırla"
-      subtitle="Kullanıcı adını ya da e-posta adresini yaz, sana bir kod gönderelim.">
-      <TextField
-        label="Kullanıcı adı ya da e-posta"
-        value={identifier}
-        onChangeText={(text) => {
-          setIdentifier(text);
-          setIdentifierError(null);
-        }}
-        error={identifierError}
-        autoCapitalize="none"
-        autoCorrect={false}
-        returnKeyType="done"
-        onSubmitEditing={handleRequestCode}
-      />
-      {errorBox}
-      <Button
-        title={
-          cooldown.seconds > 0
-            ? `Tekrar denemek için ${formatWait(cooldown.seconds)}`
-            : 'Kod gönder'
-        }
-        onPress={handleRequestCode}
-        loading={busy}
-        disabled={cooldown.seconds > 0}
-      />
-      <View style={styles.links}>
-        <Link href="/login" replace style={styles.link}>
-          Girişe dön
-        </Link>
-      </View>
-    </FormScreen>
+    <View style={styles.root}>
+      {screenContent}
+      <TopNeonToast visible={toastVisible} message={toastMessage} onDismiss={dismissToast} />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  errorBox: { backgroundColor: '#fef2f2', borderRadius: 10, padding: 12, marginBottom: 16 },
-  errorText: { color: '#b91c1c', fontSize: 14 },
-  links: { alignItems: 'center', marginTop: 20 },
-  link: { color: '#2563eb', fontSize: 15, fontWeight: '500' },
+  root: {
+    flex: 1,
+    backgroundColor: '#080B14',
+  },
+  emailHighlight: {
+    color: '#C084FC',
+    fontWeight: '700',
+  },
+  errorBox: {
+    backgroundColor: 'rgba(244, 63, 94, 0.12)',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(244, 63, 94, 0.35)',
+  },
+  errorText: {
+    color: '#FB7185',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  links: {
+    alignItems: 'center',
+    marginTop: 22,
+  },
+  link: {
+    color: '#C084FC',
+    fontSize: 14,
+    fontWeight: '700',
+  },
 });

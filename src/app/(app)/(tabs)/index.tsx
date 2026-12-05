@@ -80,6 +80,133 @@ function ArrowRightIcon({ size = 15, color = '#38BDF8' }: { size?: number; color
   );
 }
 
+function ClipboardPlanIcon({ size = 24, color = '#C084FC' }: { size?: number; color?: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M16 4h2a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2V6a2 2 0 012-2h2"
+        stroke={color}
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Rect
+        x="8"
+        y="2"
+        width="8"
+        height="4"
+        rx="1.2"
+        stroke={color}
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M9 12h6M9 16h4"
+        stroke={color}
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
+function SparkBurstIcon({ size = 24, color = '#38BDF8' }: { size?: number; color?: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M12 3v3M12 18v3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M3 12h3M18 12h3M4.93 19.07l2.12-2.12M16.95 7.05l2.12-2.12"
+        stroke={color}
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Circle cx="12" cy="12" r="3.2" stroke={color} strokeWidth={2} />
+    </Svg>
+  );
+}
+
+function BoltMiniIcon({ size = 14, color = '#C084FC' }: { size?: number; color?: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"
+        stroke={color}
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
+function FlameMiniIcon({ size = 14, color = '#FBBF24' }: { size?: number; color?: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M12 22c4.4 0 7-3 7-7 0-2.8-1.6-5.2-3.5-7-.5 1.8-1.7 2.8-2.5 3.1C13.4 7.7 12.1 5 9.8 2.5 9.5 6 7 8 5.8 10.7 5.3 11.9 5 13.4 5 15c0 4 2.6 7 7 7z"
+        stroke={color}
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
+function TargetMiniIcon({ size = 14, color = '#38BDF8' }: { size?: number; color?: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Circle cx="12" cy="12" r="9" stroke={color} strokeWidth={2} />
+      <Circle cx="12" cy="12" r="4.5" stroke={color} strokeWidth={2} />
+      <Circle cx="12" cy="12" r="1.4" fill={color} />
+    </Svg>
+  );
+}
+
+function FlaskMiniIcon({ size = 14, color = '#38BDF8' }: { size?: number; color?: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M9 3h6M10 3v5.5L5.2 17.4A2 2 0 007 20h10a2 2 0 001.8-2.6L14 8.5V3"
+        stroke={color}
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
+function ShieldMiniIcon({ size = 14, color = '#34D399' }: { size?: number; color?: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M12 3l7 3v5c0 5-3.1 8.8-7 10-3.9-1.2-7-5-7-10V6l7-3z"
+        stroke={color}
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
+function TrendMiniIcon({ size = 14, color = '#C084FC' }: { size?: number; color?: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M3 17l6-6 4 4 8-8M16 7h5v5"
+        stroke={color}
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
 // ─── Ay İsmi Formatlayıcı (YYYY-MM -> "Kasım 2026") ───
 function formatMonthTR(yearMonth: string): string {
   const [y, m] = yearMonth.split('-').map(Number);
@@ -671,6 +798,229 @@ const WeekPage = React.memo(function WeekPage({
   );
 });
 
+const EmptyProgramBoardCard = React.memo(function EmptyProgramBoardCard({
+  variant,
+  onPrimaryPress,
+  onSwitchSource,
+}: {
+  variant: 'custom' | 'expert';
+  onPrimaryPress: () => void;
+  onSwitchSource: () => void;
+}) {
+  const isExpert = variant === 'expert';
+  const accent = isExpert ? '#38BDF8' : '#C084FC';
+  const accentBorder = isExpert ? 'rgba(56, 189, 248, 0.45)' : 'rgba(192, 132, 252, 0.45)';
+  const accentTint = isExpert ? 'rgba(56, 189, 248, 0.14)' : 'rgba(139, 92, 246, 0.14)';
+  const ctaBg = isExpert ? 'rgba(56, 189, 248, 0.18)' : 'rgba(139, 92, 246, 0.22)';
+  const ctaBorder = isExpert ? 'rgba(56, 189, 248, 0.7)' : 'rgba(192, 132, 252, 0.72)';
+  const ctaText = isExpert ? '#E0F2FE' : '#F3E8FF';
+
+  const features = isExpert
+    ? [
+        {
+          key: 'vol',
+          title: 'Bilimsel Hacim',
+          sub: 'Optimal set',
+          color: '#38BDF8',
+          bg: 'rgba(56, 189, 248, 0.1)',
+          border: 'rgba(56, 189, 248, 0.28)',
+          icon: <FlaskMiniIcon size={14} color="#38BDF8" />,
+        },
+        {
+          key: 'doms',
+          title: 'Ağrı & Kısıt',
+          sub: 'DOMS duyarlı',
+          color: '#34D399',
+          bg: 'rgba(16, 185, 129, 0.1)',
+          border: 'rgba(52, 211, 153, 0.28)',
+          icon: <ShieldMiniIcon size={14} color="#34D399" />,
+        },
+        {
+          key: 'prog',
+          title: 'Periyotlama',
+          sub: 'Aşırı yüklenme',
+          color: '#C084FC',
+          bg: 'rgba(139, 92, 246, 0.1)',
+          border: 'rgba(192, 132, 252, 0.28)',
+          icon: <TrendMiniIcon size={14} color="#C084FC" />,
+        },
+      ]
+    : [
+        {
+          key: 'free',
+          title: 'Serbest Kurgu',
+          sub: 'Günlük eşleşme',
+          color: '#C084FC',
+          bg: 'rgba(139, 92, 246, 0.1)',
+          border: 'rgba(192, 132, 252, 0.28)',
+          icon: <BoltMiniIcon size={14} color="#C084FC" />,
+        },
+        {
+          key: 'streak',
+          title: 'Haftalık Seri',
+          sub: 'Kesintisiz takip',
+          color: '#FBBF24',
+          bg: 'rgba(245, 158, 11, 0.1)',
+          border: 'rgba(251, 191, 36, 0.28)',
+          icon: <FlameMiniIcon size={14} color="#FBBF24" />,
+        },
+        {
+          key: 'live',
+          title: 'Canlı Takip',
+          sub: 'Durum kartları',
+          color: '#38BDF8',
+          bg: 'rgba(56, 189, 248, 0.1)',
+          border: 'rgba(56, 189, 248, 0.28)',
+          icon: <TargetMiniIcon size={14} color="#38BDF8" />,
+        },
+      ];
+
+  return (
+    <View style={styles.emptySplitCard}>
+      <View
+        style={[
+          styles.emptySplitIconBox,
+          { backgroundColor: accentTint, borderColor: accentBorder },
+        ]}
+      >
+        {isExpert ? (
+          <SparkBurstIcon size={24} color="#38BDF8" />
+        ) : (
+          <ClipboardPlanIcon size={24} color="#C084FC" />
+        )}
+      </View>
+
+      <View
+        style={[
+          styles.emptySplitTagPill,
+          { backgroundColor: accentTint, borderColor: accentBorder },
+        ]}
+      >
+        <View style={[styles.emptySplitTagDot, { backgroundColor: accent }]} />
+        <Text style={[styles.emptySplitTagText, { color: accent }]}>
+          {isExpert ? 'HİPERTROFİ UZMAN SİSTEMİ' : 'HAFTALIK ANTRENMAN PLANI'}
+        </Text>
+      </View>
+
+      <Text style={styles.emptySplitTitle}>
+        {isExpert ? 'Akıllı Uzman Split Programı Üret' : 'Kendi Özel Split Programını Oluştur'}
+      </Text>
+
+      <Text style={styles.emptySplitDesc}>
+        {isExpert
+          ? 'Seviyene, ekipmanlarına ve öncelikli kas hedeflerine göre bilimsel hacimli haftalık plan hazırla.'
+          : 'Push/Pull/Legs veya bölgesel günlerini kurgula, dinlenme günlerini ve antrenman serini takip et.'}
+      </Text>
+
+      <View style={styles.emptySplitFeaturesRow}>
+        {features.map((feat) => (
+          <View
+            key={feat.key}
+            style={[
+              styles.emptySplitFeatureItem,
+              { backgroundColor: feat.bg, borderColor: feat.border },
+            ]}
+          >
+            <View style={styles.emptySplitFeatureIconWrap}>{feat.icon}</View>
+            <Text style={[styles.emptySplitFeatureTitle, { color: feat.color }]} numberOfLines={1}>
+              {feat.title}
+            </Text>
+            <Text style={styles.emptySplitFeatureSub} numberOfLines={1}>
+              {feat.sub}
+            </Text>
+          </View>
+        ))}
+      </View>
+
+      <TouchableOpacity
+        style={[
+          styles.emptySplitCtaBtn,
+          { backgroundColor: ctaBg, borderColor: ctaBorder },
+        ]}
+        activeOpacity={0.82}
+        accessibilityRole="button"
+        onPress={onPrimaryPress}
+      >
+        <Text style={[styles.emptySplitCtaText, { color: ctaText }]}>
+          {isExpert ? 'Uzman Sisteminden Program Üret' : 'Hemen Özel Program Yaz'}
+        </Text>
+        <ArrowRightIcon size={16} color={ctaText} />
+      </TouchableOpacity>
+
+      <View style={styles.emptySplitSwitchRow}>
+        <Text style={styles.emptySplitSwitchMuted}>
+          {isExpert ? 'veya kendi planın için ' : 'veya '}
+        </Text>
+        <TouchableOpacity
+          activeOpacity={0.75}
+          hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+          onPress={onSwitchSource}
+        >
+          <Text
+            style={[
+              styles.emptySplitSwitchLink,
+              { color: isExpert ? '#C084FC' : '#38BDF8' },
+            ]}
+          >
+            {isExpert ? 'Özel Programım' : 'Uzman Önerisi'}
+          </Text>
+        </TouchableOpacity>
+        <Text style={styles.emptySplitSwitchMuted}>
+          {isExpert ? "'a dön" : ' kısmına geç'}
+        </Text>
+      </View>
+    </View>
+  );
+});
+
+const EmptyTodayPlanCard = React.memo(function EmptyTodayPlanCard({
+  onOpenPool,
+}: {
+  onOpenPool: () => void;
+}) {
+  return (
+    <View style={styles.emptyTodayCard}>
+      <View style={styles.emptyTodayTopRow}>
+        <View style={styles.eyebrowRow}>
+          <Text style={styles.eyebrowStar}>✦</Text>
+          <Text style={styles.eyebrowText}>BUGÜNÜN PLANI</Text>
+        </View>
+        <View style={styles.emptyTodayBadge}>
+          <Text style={styles.emptyTodayBadgeText}>BAŞLANGIÇ</Text>
+        </View>
+      </View>
+
+      <Text style={styles.emptyTodayTitle}>Henüz Aktif Bir Programın Yok</Text>
+      <Text style={styles.emptyTodayDesc}>
+        Bugünün antrenman seansı ve egzersiz detayları, bir program oluşturduğun anda burada
+        otomatik görünür. Kendi özel programını yazabilir veya uzman sistemden program
+        üretebilirsin.
+      </Text>
+
+      <View style={styles.emptyTodayHintsRow}>
+        <View style={styles.emptyTodayHintPill}>
+          <View style={[styles.emptyTodayHintDot, { backgroundColor: '#C084FC' }]} />
+          <Text style={styles.emptyTodayHintText}>Özel Split</Text>
+        </View>
+        <View style={[styles.emptyTodayHintPill, styles.emptyTodayHintPillCyan]}>
+          <View style={[styles.emptyTodayHintDot, { backgroundColor: '#38BDF8' }]} />
+          <Text style={[styles.emptyTodayHintText, { color: '#BAE6FD' }]}>Uzman Önerisi</Text>
+        </View>
+      </View>
+
+      <TouchableOpacity
+        style={styles.emptyTodayCtaBtn}
+        activeOpacity={0.82}
+        accessibilityRole="button"
+        onPress={onOpenPool}
+      >
+        <Text style={styles.emptyTodayCtaText}>Program Havuzuna Git</Text>
+        <ArrowRightIcon size={16} color="#F3E8FF" />
+      </TouchableOpacity>
+    </View>
+  );
+});
+
 const MonthDayCell = React.memo(function MonthDayCell({
   cell,
   isSelected,
@@ -1117,7 +1467,7 @@ export default function DashboardScreen() {
 
   const weekOffsets = useMemo(() => {
     if (programSource === 'custom') {
-      return [-4, -3, -2, -1, 0];
+      return hasCustomProgram ? [-4, -3, -2, -1, 0] : [0];
     }
     const weeksLen = expertRecommendation?.weeks?.length ?? 0;
     if (!weeksLen) {
@@ -1135,7 +1485,7 @@ export default function DashboardScreen() {
       result.push(o);
     }
     return result.length > 0 ? result : [0];
-  }, [programSource, expertRecommendation?.weeks?.length, elapsedExpertWeeks]);
+  }, [programSource, hasCustomProgram, expertRecommendation?.weeks?.length, elapsedExpertWeeks]);
 
   const thisWeekIndex = useMemo(() => {
     const idx = weekOffsets.indexOf(0);
@@ -1516,9 +1866,18 @@ export default function DashboardScreen() {
 
   const currentWeekItem = allWeeksData[activeWeekIndex] || allWeeksData[thisWeekIndex] || allWeeksData[0];
 
-  // Bugünün planı kartı için veriler (Aktif kaynak)
+  const hasExpertProgram = Boolean(expertRecommendation?.weeks?.length);
+  const hasAnyProgram = hasCustomProgram || hasExpertProgram;
+
+  // Bugünün planı kartı için veriler (Aktif kaynak; yoksa diğer mevcut programa düşer)
   const todayEffectiveSource: 'custom' | 'expert' =
-    programSource === 'expert' && Boolean(expertRecommendation?.weeks?.length)
+    programSource === 'expert' && hasExpertProgram
+      ? 'expert'
+      : programSource === 'custom' && hasCustomProgram
+      ? 'custom'
+      : hasCustomProgram
+      ? 'custom'
+      : hasExpertProgram
       ? 'expert'
       : 'custom';
   const currentWeekSchedule = useMemo(
@@ -1895,8 +2254,8 @@ export default function DashboardScreen() {
 
           <View style={styles.greetingCol}>
             <Text style={styles.greetingTitle} numberOfLines={1} adjustsFontSizeToFit>
-              Tekrar Hoş Geldiniz 👋
-            </Text>
+               Hoş Geldiniz {username} 👋
+            </Text> 
             <Text style={styles.greetingDate}>{todayFormatted}</Text>
           </View>
 
@@ -1922,6 +2281,9 @@ export default function DashboardScreen() {
         </View>
 
         {/* ─── 2. HERO KART: BUGÜNÜN PLANI (Dinamik ve Uyumlaştırılmış) ─── */}
+        {!hasAnyProgram ? (
+          <EmptyTodayPlanCard onOpenPool={() => router.push('/(app)/program/pool')} />
+        ) : (
         <View style={styles.heroCard}>
           <View style={styles.heroMainRow}>
             <View style={styles.heroLeft}>
@@ -2064,6 +2426,7 @@ export default function DashboardScreen() {
             </Animated.View>
           )}
         </View>
+        )}
 
         {/* ─── 3. BÖLÜM BAŞLIĞI & SEKMELER ─── */}
         <View style={styles.sectionHeader}>
@@ -2228,45 +2591,20 @@ export default function DashboardScreen() {
               }}
             >
               <View style={styles.weeklyBoard}>
-                {programSource === 'expert' && !expertRecommendation?.weeks?.length ? (
-                  <View style={styles.expertStateCard}>
-                    <View style={styles.expertStateIconBadge}>
-                      <ExpertPulseIcon size={20} color="#55D6FF" />
-                    </View>
-                    <Text style={styles.expertStateTitle}>Uzman Split Programı Henüz Oluşturulmadı</Text>
-                    <Text style={styles.expertStateDesc}>
-                      Profiline, ekipmanlarına ve kas hedeflerine özel haftalık uzman programı üretebilirsin.
-                    </Text>
-                    <TouchableOpacity
-                      style={styles.expertStatePrimaryBtn}
-                      activeOpacity={0.8}
-                      onPress={() => router.push('/(app)/expert/recommendation')}
-                    >
-                      <Text style={styles.expertStatePrimaryBtnText}>Uzman Sisteminden Program Üret →</Text>
-                    </TouchableOpacity>
-                  </View>
+                {programSource === 'custom' && !hasCustomProgram ? (
+                  <EmptyProgramBoardCard
+                    variant="custom"
+                    onPrimaryPress={() => router.push('/(app)/program/custom')}
+                    onSwitchSource={() => handleSelectProgramSource('expert')}
+                  />
+                ) : programSource === 'expert' && !expertRecommendation?.weeks?.length ? (
+                  <EmptyProgramBoardCard
+                    variant="expert"
+                    onPrimaryPress={() => router.push('/(app)/expert/recommendation')}
+                    onSwitchSource={() => handleSelectProgramSource('custom')}
+                  />
                 ) : (
                   <>
-                    {/* Eğer özel programı yoksa Web stili yönlendirici banner (Sadece Özel görünüm & bu haftada) */}
-                    {programSource === 'custom' && activeWeekIndex === thisWeekIndex && !hasCustomProgram ? (
-                      <TouchableOpacity
-                        style={[styles.noProgramBanner, { marginBottom: 10 }]}
-                        activeOpacity={0.8}
-                        onPress={() => router.push('/(app)/program/custom')}
-                      >
-                        <View style={styles.noProgramIconWrap}>
-                          <Text style={styles.noProgramIconText}>⚡</Text>
-                        </View>
-                        <View style={styles.noProgramTexts}>
-                          <Text style={styles.noProgramTitle}>Özel Program Henüz Tanımlanmadı</Text>
-                          <Text style={styles.noProgramDesc}>
-                            Kendine özel haftalık splitini yazmak ve egzersizlerini belirlemek için dokun.
-                          </Text>
-                        </View>
-                        <Text style={styles.noProgramArrow}>→</Text>
-                      </TouchableOpacity>
-                    ) : null}
-
                     {/* Hafta Gezinme Başlığı (Aylık Takvim gibi Oklar & Başlık) */}
                     <View style={styles.weekCenterNav}>
                       <TouchableOpacity
@@ -3123,47 +3461,6 @@ const styles = StyleSheet.create({
     color: '#8E99B5',
     marginTop: 2,
   },
-  noProgramBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: 'rgba(85, 214, 255, 0.35)',
-    backgroundColor: 'rgba(85, 214, 255, 0.08)',
-    padding: 10,
-    marginBottom: 4,
-    gap: 10,
-  },
-  noProgramIconWrap: {
-    width: 32,
-    height: 32,
-    borderRadius: 9,
-    backgroundColor: 'rgba(85, 214, 255, 0.15)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  noProgramIconText: {
-    fontSize: 15,
-  },
-  noProgramTexts: {
-    flex: 1,
-  },
-  noProgramTitle: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#55D6FF',
-  },
-  noProgramDesc: {
-    fontSize: 8.5,
-    color: '#8E99B5',
-    marginTop: 2,
-    lineHeight: 12,
-  },
-  noProgramArrow: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#55D6FF',
-  },
   expertBoardFooterBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -3202,49 +3499,117 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#55D6FF',
   },
-  expertStateCard: {
+  emptySplitCard: {
     alignItems: 'center',
-    paddingVertical: 18,
-    paddingHorizontal: 14,
-    gap: 8,
+    paddingVertical: 14,
+    paddingHorizontal: 4,
   },
-  expertStateIconBadge: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    backgroundColor: 'rgba(85, 214, 255, 0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(85, 214, 255, 0.35)',
+  emptySplitIconBox: {
+    width: 48,
+    height: 48,
+    borderRadius: 15,
+    borderWidth: 1.2,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 4,
+    marginBottom: 10,
   },
-  expertStateTitle: {
-    fontSize: 14,
+  emptySplitTagPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 4,
+    paddingHorizontal: 10,
+    borderRadius: 999,
+    borderWidth: 1,
+    marginBottom: 10,
+  },
+  emptySplitTagDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  emptySplitTagText: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  emptySplitTitle: {
+    fontSize: 15.5,
     fontWeight: '800',
     color: '#FFFFFF',
     textAlign: 'center',
+    letterSpacing: -0.2,
+    marginBottom: 6,
   },
-  expertStateDesc: {
-    fontSize: 11.5,
+  emptySplitDesc: {
+    fontSize: 12,
     color: '#94A3B8',
     textAlign: 'center',
-    lineHeight: 17,
+    lineHeight: 17.5,
+    marginBottom: 14,
+    paddingHorizontal: 6,
   },
-  expertStatePrimaryBtn: {
-    marginTop: 6,
+  emptySplitFeaturesRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: 7,
     width: '100%',
-    paddingVertical: 11,
-    borderRadius: 12,
-    backgroundColor: 'rgba(85, 214, 255, 0.16)',
-    borderWidth: 1,
-    borderColor: 'rgba(85, 214, 255, 0.45)',
-    alignItems: 'center',
+    marginBottom: 14,
   },
-  expertStatePrimaryBtnText: {
-    fontSize: 12,
+  emptySplitFeatureItem: {
+    flex: 1,
+    minWidth: 0,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingVertical: 9,
+    paddingHorizontal: 7,
+    alignItems: 'center',
+    gap: 3,
+  },
+  emptySplitFeatureIconWrap: {
+    marginBottom: 2,
+  },
+  emptySplitFeatureTitle: {
+    fontSize: 10.5,
     fontWeight: '800',
-    color: '#7DD3FC',
+    textAlign: 'center',
+  },
+  emptySplitFeatureSub: {
+    fontSize: 9,
+    fontWeight: '600',
+    color: '#94A3B8',
+    textAlign: 'center',
+  },
+  emptySplitCtaBtn: {
+    width: '100%',
+    height: 44,
+    borderRadius: 13,
+    borderWidth: 1.3,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  emptySplitCtaText: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    letterSpacing: 0.1,
+  },
+  emptySplitSwitchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexWrap: 'wrap',
+    marginTop: 11,
+  },
+  emptySplitSwitchMuted: {
+    fontSize: 11,
+    color: '#64748B',
+    fontWeight: '600',
+  },
+  emptySplitSwitchLink: {
+    fontSize: 11,
+    fontWeight: '800',
   },
   programCard: {
     borderRadius: 12,
@@ -3751,5 +4116,92 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     fontWeight: '800',
     color: '#D8CAFF',
+  },
+  emptyTodayCard: {
+    borderRadius: 22,
+    borderWidth: 1.5,
+    borderColor: 'rgba(169, 139, 255, 0.35)',
+    backgroundColor: '#12182D',
+    padding: 18,
+  },
+  emptyTodayTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  emptyTodayBadge: {
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 999,
+    backgroundColor: 'rgba(139, 92, 246, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(192, 132, 252, 0.42)',
+  },
+  emptyTodayBadgeText: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    color: '#C084FC',
+    letterSpacing: 0.7,
+  },
+  emptyTodayTitle: {
+    fontSize: 19,
+    fontWeight: '800',
+    color: '#F8FAFC',
+    letterSpacing: -0.3,
+    marginBottom: 6,
+  },
+  emptyTodayDesc: {
+    fontSize: 12.5,
+    color: '#94A3B8',
+    lineHeight: 18,
+    marginBottom: 14,
+  },
+  emptyTodayHintsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 14,
+  },
+  emptyTodayHintPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(139, 92, 246, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(192, 132, 252, 0.32)',
+  },
+  emptyTodayHintPillCyan: {
+    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    borderColor: 'rgba(56, 189, 248, 0.32)',
+  },
+  emptyTodayHintDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  emptyTodayHintText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#E9D5FF',
+  },
+  emptyTodayCtaBtn: {
+    height: 44,
+    borderRadius: 13,
+    borderWidth: 1.5,
+    borderColor: 'rgba(192, 132, 252, 0.72)',
+    backgroundColor: 'rgba(139, 92, 246, 0.22)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  emptyTodayCtaText: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#F3E8FF',
   },
 });
