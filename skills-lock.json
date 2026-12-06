@@ -1,34 +1,6 @@
 {
   "version": 2,
   "skills": {
-    "eas-app-stores": {
-      "source": "expo/skills",
-      "commit": "7d742fe8982af529bcf0cb7dbeedf8d03c66cd3e",
-      "sourceType": "github",
-      "skillPath": "plugins/expo/skills/eas-app-stores/SKILL.md",
-      "computedHash": "1e7f6e78962fee16491dc004a32656021c972f7f3500222b0e26a115ee3e868c"
-    },
-    "eas-simulator": {
-      "source": "expo/skills",
-      "commit": "7d742fe8982af529bcf0cb7dbeedf8d03c66cd3e",
-      "sourceType": "github",
-      "skillPath": "plugins/expo/skills/eas-simulator/SKILL.md",
-      "computedHash": "caa0cd46bc72c73ec8be045b6c1a0af753e7d06cd8058ab2b8d7dc4181b311bd"
-    },
-    "eas-update": {
-      "source": "expo/skills",
-      "commit": "7d742fe8982af529bcf0cb7dbeedf8d03c66cd3e",
-      "sourceType": "github",
-      "skillPath": "plugins/expo/skills/eas-update/SKILL.md",
-      "computedHash": "e4b54b70ac607f3750f5518bed83bffee3c0d5a1195753058b84c0f42c21473a"
-    },
-    "eas-workflows": {
-      "source": "expo/skills",
-      "commit": "7d742fe8982af529bcf0cb7dbeedf8d03c66cd3e",
-      "sourceType": "github",
-      "skillPath": "plugins/expo/skills/eas-workflows/SKILL.md",
-      "computedHash": "ecd2bfd95f4057414cf7bae1e2a1d81757b1906e49dd6386ff0a32ab9c2892f1"
-    },
     "expo-animation": {
       "source": "expo/skills",
       "commit": "7d742fe8982af529bcf0cb7dbeedf8d03c66cd3e",
@@ -49,20 +21,6 @@
       "sourceType": "github",
       "skillPath": "plugins/expo/skills/expo-design-system/SKILL.md",
       "computedHash": "254dcadd51eadecb0582b8b2ae5083cf958f55fad13bc5d97ebac1f511f770c5"
-    },
-    "expo-dev-client": {
-      "source": "expo/skills",
-      "commit": "7d742fe8982af529bcf0cb7dbeedf8d03c66cd3e",
-      "sourceType": "github",
-      "skillPath": "plugins/expo/skills/expo-dev-client/SKILL.md",
-      "computedHash": "e04d875eff8cbe80ff8179179eea3ed82865c9dbb9eb3172c831dcb4d94e632c"
-    },
-    "expo-examples": {
-      "source": "expo/skills",
-      "commit": "7d742fe8982af529bcf0cb7dbeedf8d03c66cd3e",
-      "sourceType": "github",
-      "skillPath": "plugins/expo/skills/expo-examples/SKILL.md",
-      "computedHash": "dfbc498b72eefb9a7baebbef4965b9cd8292f46c581b602d59012b88e92cf668"
     },
     "expo-native-ui": {
       "source": "expo/skills",
@@ -92,54 +50,12 @@
       "skillPath": "plugins/expo/skills/expo-ui/SKILL.md",
       "computedHash": "7314eef4d38959d0223f70ed05df364ef67b976dc181fa223cc482af338bc3d2"
     },
-    "expo-upgrade": {
-      "source": "expo/skills",
-      "commit": "7d742fe8982af529bcf0cb7dbeedf8d03c66cd3e",
-      "sourceType": "github",
-      "skillPath": "plugins/expo/skills/expo-upgrade/SKILL.md",
-      "computedHash": "ab15275f751367ffc5ce935e960f6f298e8f0666628fc10e3a50657263bb9be4"
-    },
-    "expo-web-to-native": {
-      "source": "expo/skills",
-      "commit": "7d742fe8982af529bcf0cb7dbeedf8d03c66cd3e",
-      "sourceType": "github",
-      "skillPath": "plugins/expo/skills/expo-web-to-native/SKILL.md",
-      "computedHash": "65528c78dbfdd32470b4f7f68960fd3545e6589d381c04fab44876466dd7c9d8"
-    },
-    "find-skills": {
-      "source": "vercel-labs/skills",
-      "commit": "6de9f49a6025650df82d05dabae7a0a5c3f254ad",
-      "sourceType": "github",
-      "skillPath": "skills/find-skills/SKILL.md",
-      "computedHash": "7bc223e2aafbdbf6e50ea243ba6ef67fe432bb069ab439fea0390795dac0bf7f"
-    },
-    "react-native-best-practices": {
-      "source": "callstackincubator/agent-skills",
-      "commit": "59e9d17446a248b21d86f078fcd0bd2d36db1ca4",
-      "sourceType": "github",
-      "skillPath": "skills/react-native-best-practices/SKILL.md",
-      "computedHash": "03a527a04426ca72763396170997a51d6d07600100a549f09915a6b4e8dc10c1"
-    },
-    "react-navigation": {
-      "source": "callstackincubator/agent-skills",
-      "commit": "59e9d17446a248b21d86f078fcd0bd2d36db1ca4",
-      "sourceType": "github",
-      "skillPath": "skills/react-navigation/SKILL.md",
-      "computedHash": "7c68186b107a625be4e3a71157b5ee88af843b3b5d48aab03363239134d4844c"
-    },
     "unslop": {
       "source": "heydamir/unslop",
       "commit": "620163eedb3529d9cd23a3994ed8d287d06f760d",
       "sourceType": "github",
       "skillPath": "skills/unslop/SKILL.md",
       "computedHash": "34b16270083f9892424a0b41dec4d5f25a73709c9cffa7702e57c723000e6df5"
-    },
-    "vercel-composition-patterns": {
-      "source": "vercel-labs/agent-skills",
-      "commit": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
-      "sourceType": "github",
-      "skillPath": "skills/composition-patterns/SKILL.md",
-      "computedHash": "f711ed8b16162eaa712abbcdbbae6c926f86c57e60127735fecc3ad0dd85b3fa"
     },
     "vercel-react-native-skills": {
       "source": "vercel-labs/agent-skills",
