@@ -28,6 +28,7 @@ import {
 } from '@/components/onboarding/onboarding-illustrations';
 import { useExpertData } from '@/hooks/use-expert';
 import { useUser } from '@/hooks/use-user';
+import { getUserErrorMessage } from '@/lib/user-error';
 import {
   calculateOnboardingBmi,
   mapOnboardingGoalToExpertPrimaryGoal,
@@ -204,10 +205,10 @@ export default function OnboardingScreen() {
       setCompletedUser(updatedUser);
       goToStep(8, 1);
     } catch (err: unknown) {
-      const message =
-        err instanceof Error
-          ? err.message
-          : 'Bilgilerin kaydedilirken bir hata oluştu. Lütfen tekrar dene.';
+      const message = getUserErrorMessage(
+        err,
+        'Bilgilerin kaydedilirken bir hata oluştu. Bağlantını kontrol edip tekrar dene.'
+      );
       setErrorMsg(message);
     } finally {
       setIsSaving(false);

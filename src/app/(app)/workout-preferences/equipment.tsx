@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Dimensions,
   Modal,
   Pressable,
@@ -18,6 +17,7 @@ import Svg, { Path } from 'react-native-svg';
 
 import { TopNeonToast } from '@/components/ui/top-neon-toast';
 import { useExpertData } from '@/hooks/use-expert';
+import { useFeedback } from '@/providers/feedback-provider';
 import type { GymEquipmentCatalogItem } from '@/types/expert';
 
 // ─── Cyber Dark Renk Paleti ───
@@ -213,6 +213,7 @@ function groupEquipmentIds(
 // ─── ANA SAYFA BİLEŞENİ ───
 export default function EquipmentPreferencesScreen() {
   const router = useRouter();
+  const { showErrorToast } = useFeedback();
   const { expertData, isLoading, isRefetching, refetch, saveEquipmentMutation } = useExpertData();
 
   const catalogEquipment = useMemo(
@@ -326,9 +327,9 @@ export default function EquipmentPreferencesScreen() {
       toastTimerRef.current = setTimeout(() => {
         setToastMessage(null);
       }, 2800);
-    } catch (err: any) {
+    } catch (err: unknown) {
       setResetModalVisible(false);
-      Alert.alert('Hata', err?.message || 'Sıfırlama başarısız.');
+      showErrorToast(err, 'Sıfırlama başarısız oldu.', 'Sıfırlama Hatası');
     }
   };
 

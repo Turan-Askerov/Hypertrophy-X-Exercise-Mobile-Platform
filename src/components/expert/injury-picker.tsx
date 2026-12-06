@@ -13,6 +13,7 @@ import Svg, { Circle, Path } from 'react-native-svg';
 import Reanimated from 'react-native-reanimated';
 
 import { ModernSwitch } from '@/components/ui/modern-switch';
+import { getUserErrorMessage } from '@/lib/user-error';
 import type { InjuryRecord, SaveInjuryRequest } from '@/types/expert';
 import {
   AnimatedSaveButton,
@@ -243,7 +244,7 @@ export function InjuriesHealthPane({
         setDraft(null);
       });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Sakatlık kaydı kaydedilemedi.';
+      const msg = getUserErrorMessage(err, 'Sakatlık kaydı kaydedilemedi.');
       onToast(msg, 'error');
     }
   };
@@ -269,7 +270,7 @@ export function InjuriesHealthPane({
         setDraft((prev) =>
           prev && prev.id === item.id ? { ...prev, is_active: !nextActive } : prev
         );
-        const msg = err instanceof Error ? err.message : 'Durum güncellenemedi.';
+        const msg = getUserErrorMessage(err, 'Durum güncellenemedi.');
         onToast(msg, 'error');
       } finally {
         inFlightToggleIdsRef.current.delete(item.id);

@@ -1,7 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   ScrollView,
   StyleSheet,
   Text,
@@ -18,9 +17,9 @@ import Animated, {
   LinearTransition,
 } from 'react-native-reanimated';
 
-import { TopNeonToast } from '@/components/ui/top-neon-toast';
 import { useProgram } from '@/hooks/use-program';
 import { useUser } from '@/hooks/use-user';
+import { useFeedback } from '@/providers/feedback-provider';
 import type { CustomDay } from '@/types/program';
 
 // ─── Renk Token'ları (Cyber Dark Standartları) ───
@@ -317,31 +316,11 @@ export default function ProgramPoolScreen() {
   const router = useRouter();
   const { user } = useUser();
   const { saveCustomProgram, isSaving } = useProgram();
+  const { showToast, showErrorToast, showNotice } = useFeedback();
 
   // Açık olan kartın id'si (Varsayılan olarak tüm kartlar kapalı)
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [savingProgramId, setSavingProgramId] = useState<string | null>(null);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (toastTimerRef.current) {
-        clearTimeout(toastTimerRef.current);
-      }
-    };
-  }, []);
-
-  const showToast = useCallback((message: string) => {
-    if (toastTimerRef.current) {
-      clearTimeout(toastTimerRef.current);
-    }
-    setToastMessage(message);
-    toastTimerRef.current = setTimeout(() => {
-      setToastMessage(null);
-      toastTimerRef.current = null;
-    }, 2800);
-  }, []);
 
   // Kullanıcının şu anki split'ini kontrol et
   const activePresetId = useMemo(() => {
@@ -385,7 +364,18 @@ export default function ProgramPoolScreen() {
   // Programı Seçme İşlemi
   const handleSelectProgram = async (program: PresetProgram) => {
     if (!user) {
-      Alert.alert('Giriş Gerekli', 'Lütfen önce giriş yapın.');
+      showNotice({
+        tone: 'warning',
+        eyebrowText: 'OTURUM GEREKLİ',
+        title: 'Giriş Gerekli',
+        message: 'Program seçebilmek için önce hesabına giriş yapmalısın.',
+        showCancel: true,
+        cancelLabel: 'Kapat',
+        actionLabel: 'Giriş Yap',
+        onAction: () => {
+          router.replace('/(auth)/login');
+        },
+      });
       return;
     }
 
@@ -395,8 +385,8 @@ export default function ProgramPoolScreen() {
         program: [program.days],
       });
       showToast(`"${program.name}" programı aktif edildi`);
-    } catch (err: any) {
-      Alert.alert('Hata', err?.message || 'Program kaydedilirken bir sorun oluştu.');
+    } catch (err: unknown) {
+      showErrorToast(err, 'Program kaydedilirken bir sorun oluştu.', 'Program Aktif Edilemedi');
     } finally {
       setSavingProgramId(null);
     }
@@ -424,7 +414,7 @@ export default function ProgramPoolScreen() {
                 </View>
               </View>
               <Text style={styles.screenSubtitle}>
-                Bilimsel ve kanıtlanmış haftalık antrenman programlarını keşfedin
+                Haftalık antrenman programlarını keşfedin
               </Text>
             </View>
           </View>
@@ -489,7 +479,6 @@ export default function ProgramPoolScreen() {
           {/* Bölüm Başlığı */}
           <View style={styles.sectionHeaderRow}>
             <Text style={styles.sectionTitle}>SEÇİLEBİLİR POPÜLER PROGRAMLAR</Text>
-            <Text style={styles.sectionHint}>İncelemek için karta dokunun</Text>
           </View>
 
           {/* ══════════════════════════════════════════════════
@@ -679,12 +668,6 @@ export default function ProgramPoolScreen() {
           </View>
         </ScrollView>
       </View>
-
-      <TopNeonToast
-        visible={toastMessage !== null}
-        message={toastMessage ?? ''}
-        onDismiss={() => setToastMessage(null)}
-      />
     </SafeAreaView>
   );
 }

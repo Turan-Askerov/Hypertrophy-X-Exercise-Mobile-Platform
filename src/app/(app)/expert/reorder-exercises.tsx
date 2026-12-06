@@ -20,6 +20,7 @@ import {
 } from '@/components/expert/modern-reorder-list';
 import { DangerConfirmModal } from '@/components/ui/alert-panels';
 import { useExercises } from '@/hooks/use-exercises';
+import { getUserErrorMessage } from '@/lib/user-error';
 import {
   RECOMMENDATION_WEEKDAYS,
   computeDayTrackingState,
@@ -162,7 +163,7 @@ export default function ReorderRecommendationExercisesScreen() {
           : prev
       );
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Alternatifler yüklenemedi.';
+      const msg = getUserErrorMessage(err, 'Alternatifler yüklenemedi.');
       setSaveError(msg);
       setAltModal(null);
     }
@@ -183,7 +184,7 @@ export default function ReorderRecommendationExercisesScreen() {
       }
       setAltModal(null);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Hareket değiştirilemedi.';
+      const msg = getUserErrorMessage(err, 'Hareket değiştirilemedi.');
       setSaveError(msg);
     }
   };

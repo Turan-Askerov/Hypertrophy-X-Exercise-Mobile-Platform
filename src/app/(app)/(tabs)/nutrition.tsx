@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert,
   Keyboard,
   KeyboardAvoidingView,
   LayoutChangeEvent,
@@ -38,6 +37,7 @@ import { NutritionChartBar } from '@/components/nutrition/nutrition-chart-bar';
 import { NutritionSaveSuccessModal } from '@/components/ui/alert-panels';
 import { useNutrition } from '@/hooks/use-nutrition';
 import { useUser } from '@/hooks/use-user';
+import { useFeedback } from '@/providers/feedback-provider';
 
 // GPU tabanlı animasyonlarla çakışmayı ve Android'de UI/JS thread donmalarını
 // önlemek için global LayoutAnimation devre dışı tutulur; tüm geçişler GPU hızlandırmalıdır.
@@ -1264,6 +1264,7 @@ const DailyInputForm = React.memo(function DailyInputForm({
   onSave,
   isSaving,
 }: DailyInputFormProps) {
+  const { showToast } = useFeedback();
   const [protein, setProtein] = useState(
     initialLog.protein > 0 ? String(Math.min(MAX_MACRO_LIMITS.protein, initialLog.protein)) : ''
   );
@@ -1383,7 +1384,11 @@ const DailyInputForm = React.memo(function DailyInputForm({
 
   const handleSavePress = () => {
     if (calculatedCalories === 0 && pNum === 0 && cNum === 0 && fNum === 0 && !notes.trim()) {
-      Alert.alert('Eksik Bilgi', 'Lütfen en az bir makro değeri girin.');
+      showToast({
+        tone: 'warning',
+        title: 'Eksik Bilgi',
+        message: 'Lütfen en az bir makro değeri girin.',
+      });
       return;
     }
 
@@ -1625,6 +1630,7 @@ const DailyInputForm = React.memo(function DailyInputForm({
 
 export default function NutritionScreen() {
   const { user } = useUser();
+  const { showErrorNotice } = useFeedback();
   const { todayLog, history, isSaving, saveLog } = useNutrition();
 
   const todayIso = useMemo(() => getTodayIsoString(), []);
@@ -2526,11 +2532,15 @@ export default function NutritionScreen() {
           fat: safeFat,
           notes: cleanNotes,
         });
-      } catch (err: any) {
-        Alert.alert('Hata', err?.message || 'Beslenme verisi kaydedilemedi.');
+      } catch (err: unknown) {
+        showErrorNotice(err, {
+          title: 'Beslenme Kaydedilemedi',
+          fallbackMessage:
+            'Günlük beslenme verilerin kaydedilirken bir sorun oluştu. Bağlantını kontrol edip tekrar dene.',
+        });
       }
     },
-    [selectedDate, saveLog, activeLog]
+    [selectedDate, saveLog, activeLog, showErrorNotice]
   );
 
   return (

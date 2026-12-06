@@ -10,12 +10,13 @@ import {
 import Svg, { Circle, Path } from 'react-native-svg';
 import Reanimated from 'react-native-reanimated';
 
-import type {
+import {
   DetailedMuscleCatalogItem,
   DomsDailyEntry,
   DomsHistoryEntry,
   SaveDomsRequest,
 } from '@/types/expert';
+import { getUserErrorMessage } from '@/lib/user-error';
 import {
   AnimatedSaveButton,
   BoltIcon,
@@ -259,7 +260,7 @@ export function DomsHealthPane({
       });
       onToast('Kas ağrısı kaydedildi', 'success');
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Kas ağrısı kayıtları güncellenemedi.';
+      const msg = getUserErrorMessage(err, 'Kas ağrısı kayıtları güncellenemedi.');
       onToast(msg, 'error');
     }
   };
@@ -278,7 +279,7 @@ export function DomsHealthPane({
       });
       onToast('Kas ağrısı kaydedildi', 'success');
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Kas ağrısı kaydı güncellenemedi.';
+      const msg = getUserErrorMessage(err, 'Kas ağrısı kaydı güncellenemedi.');
       onToast(msg, 'error');
     }
   };

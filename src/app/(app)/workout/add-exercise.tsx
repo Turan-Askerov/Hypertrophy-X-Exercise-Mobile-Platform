@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import {
-  Alert,
   FlatList,
   ScrollView,
   StyleSheet,
@@ -27,11 +26,14 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Colors, Radius, Spacing, Typography } from '@/constants/theme';
 import { useExercises } from '@/hooks/use-exercises';
+import { useFeedback } from '@/providers/feedback-provider';
+import { getUserErrorMessage } from '@/lib/user-error';
 import { workoutDraft } from '@/lib/workout-draft';
 import type { Exercise } from '@/types/exercise';
 
 export default function AddExerciseScreen() {
   const router = useRouter();
+  const { showToast } = useFeedback();
   const params = useLocalSearchParams<{ mode?: string; replaceIndex?: string }>();
   const isReplaceMode = params.mode === 'replace';
   const replaceIndex = params.replaceIndex ? parseInt(params.replaceIndex, 10) : -1;
@@ -113,11 +115,11 @@ export default function AddExerciseScreen() {
   const handleItemPress = (item: Exercise) => {
     if (isReplaceMode) {
       if (isExerciseAlreadyInDraft(item, replaceIndex)) {
-        Alert.alert(
-          'Egzersiz Zaten Ekli',
-          `"${item.name}" zaten antrenman listenizde bulunuyor. Başka bir egzersiz seçiniz.`,
-          [{ text: 'Tamam' }]
-        );
+        showToast({
+          tone: 'warning',
+          title: 'Egzersiz Zaten Ekli',
+          message: `"${item.name}" zaten antrenman listenizde bulunuyor. Başka bir egzersiz seçiniz.`,
+        });
         return;
       }
       if (replaceIndex >= 0) {
@@ -132,11 +134,11 @@ export default function AddExerciseScreen() {
     }
 
     if (isExerciseAlreadyInDraft(item)) {
-      Alert.alert(
-        'Egzersiz Zaten Ekli',
-        `"${item.name}" zaten antrenman listenizde bulunuyor. Aynı hareket birden fazla eklenemez.`,
-        [{ text: 'Tamam' }]
-      );
+      showToast({
+        tone: 'warning',
+        title: 'Egzersiz Zaten Ekli',
+        message: `"${item.name}" zaten antrenman listenizde bulunuyor. Aynı hareket birden fazla eklenemez.`,
+      });
       return;
     }
 
@@ -252,7 +254,10 @@ export default function AddExerciseScreen() {
         ) : error ? (
           <EmptyState
             title="Katalog yüklenemedi"
-            description={error.message || 'Lütfen bağlantınızı kontrol edin.'}
+            description={getUserErrorMessage(
+              error,
+              'Egzersiz listesi yüklenemedi. İnternet bağlantını kontrol edip tekrar dene.'
+            )}
             actionLabel="Tekrar Dene"
             onAction={refetch}
           />

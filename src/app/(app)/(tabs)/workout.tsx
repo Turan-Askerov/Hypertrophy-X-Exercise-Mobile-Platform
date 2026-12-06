@@ -9,7 +9,6 @@ import {
   useSyncExternalStore,
 } from 'react';
 import {
-  Alert,
   Animated,
   Keyboard,
   KeyboardAvoidingView,
@@ -59,6 +58,7 @@ import { AppColors, Radius, Spacing, Typography } from '@/constants/theme';
 import { useExpertData } from '@/hooks/use-expert';
 import { useUser } from '@/hooks/use-user';
 import { useWorkouts } from '@/hooks/use-workouts';
+import { useFeedback } from '@/providers/feedback-provider';
 import {
   addCustomSessionTypeToList,
   normalizeSessionTypeLabel,
@@ -242,6 +242,7 @@ export const ORDERED_SESSION_TYPES = [
 
 export default function WorkoutScreen() {
   const router = useRouter();
+  const { showToast, showErrorToast, showErrorNotice } = useFeedback();
   const draft = useSyncExternalStore(
     workoutDraft.subscribe,
     workoutDraft.getSnapshot
@@ -672,7 +673,11 @@ export default function WorkoutScreen() {
     const clean = normalizeSessionTypeLabel(customSessionText);
     if (!clean) return;
     if (clean.length > 48) {
-      Alert.alert('Geçersiz İsim', 'Özel seans türü adı en fazla 48 karakter olabilir.');
+      showToast({
+        tone: 'warning',
+        title: 'Geçersiz İsim',
+        message: 'Özel seans türü adı en fazla 48 karakter olabilir.',
+      });
       return;
     }
 
@@ -681,7 +686,11 @@ export default function WorkoutScreen() {
       clean,
     );
     if (didAdd && nextTypes.length === customSessionTypes.length) {
-      Alert.alert('Limit Doldu', 'En fazla 30 özel seans türü kaydedebilirsiniz.');
+      showToast({
+        tone: 'warning',
+        title: 'Limit Doldu',
+        message: 'En fazla 30 özel seans türü kaydedebilirsiniz.',
+      });
       return;
     }
 
@@ -693,10 +702,11 @@ export default function WorkoutScreen() {
     closeDropdownWithAnimation();
 
     if (didAdd) {
-      updateCustomSessionTypes(nextTypes).catch((err: any) => {
-        Alert.alert(
-          'Kaydedilemedi',
-          err?.message || 'Özel seans türü sunucuya kaydedilirken bir hata oluştu.',
+      updateCustomSessionTypes(nextTypes).catch((err: unknown) => {
+        showErrorToast(
+          err,
+          'Özel seans türü sunucuya kaydedilirken bir hata oluştu.',
+          'Kaydedilemedi'
         );
       });
     }
@@ -710,11 +720,8 @@ export default function WorkoutScreen() {
     ) {
       workoutDraft.setSessionType('');
     }
-    updateCustomSessionTypes(nextTypes).catch((err: any) => {
-      Alert.alert(
-        'Silinemedi',
-        err?.message || 'Özel seans türü silinirken bir hata oluştu.',
-      );
+    updateCustomSessionTypes(nextTypes).catch((err: unknown) => {
+      showErrorToast(err, 'Özel seans türü silinirken bir hata oluştu.', 'Silinemedi');
     });
   };
 
@@ -760,11 +767,8 @@ export default function WorkoutScreen() {
     handleCloseEditCustomSession();
 
     if (didChange) {
-      updateCustomSessionTypes(nextTypes).catch((err: any) => {
-        Alert.alert(
-          'Güncellenemedi',
-          err?.message || 'Özel seans türü güncellenirken bir hata oluştu.',
-        );
+      updateCustomSessionTypes(nextTypes).catch((err: unknown) => {
+        showErrorToast(err, 'Özel seans türü güncellenirken bir hata oluştu.', 'Güncellenemedi');
       });
     }
   };
@@ -877,11 +881,13 @@ export default function WorkoutScreen() {
         setSaveNoticeVisible(false);
         saveNoticeTimerRef.current = null;
       }, 3200);
-    } catch (err: any) {
-      Alert.alert(
-        'Kayıt Başarısız',
-        err?.message || 'Antrenman kaydedilirken bir hata oluştu.'
-      );
+    } catch (err: unknown) {
+      setFinishDialogOpen(false);
+      showErrorNotice(err, {
+        title: 'Antrenman Kaydedilemedi',
+        fallbackMessage:
+          'Antrenman kaydedilirken bir sorun oluştu. Verilerin korundu, bağlantını kontrol edip tekrar dene.',
+      });
     }
   };
 

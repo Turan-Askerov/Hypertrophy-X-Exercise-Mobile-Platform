@@ -14,6 +14,7 @@ import Svg, { Path } from 'react-native-svg';
 import { ModernSwitch } from '@/components/ui/modern-switch';
 import { TopNeonToast } from '@/components/ui/top-neon-toast';
 import { useExpertData } from '@/hooks/use-expert';
+import { getUserErrorMessage } from '@/lib/user-error';
 import type { GymEquipmentCatalogItem } from '@/types/expert';
 
 const colors = {
@@ -88,7 +89,7 @@ function EquipmentEditContent({
     try {
       await onSave(selectedEquipment);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Tercihler kaydedilirken bir hata oluştu.';
+      const msg = getUserErrorMessage(err, 'Tercihler kaydedilirken bir hata oluştu.');
       setFormError(msg);
     }
   };

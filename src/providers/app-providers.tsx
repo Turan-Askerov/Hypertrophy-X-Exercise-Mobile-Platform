@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 
 import { AuthProvider } from '@/auth/auth-provider';
+import { FeedbackProvider } from '@/providers/feedback-provider';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -15,7 +16,9 @@ const queryClient = new QueryClient({
 export function AppProviders({ children }: { children: ReactNode }) {
   return (
     <QueryClientProvider client={queryClient}>
-      <AuthProvider>{children}</AuthProvider>
+      <FeedbackProvider>
+        <AuthProvider>{children}</AuthProvider>
+      </FeedbackProvider>
     </QueryClientProvider>
   );
 }

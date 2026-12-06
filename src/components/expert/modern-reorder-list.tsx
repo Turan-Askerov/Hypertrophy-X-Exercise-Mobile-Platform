@@ -22,6 +22,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Radius, Spacing } from '@/constants/theme';
 import { EXPERT_DATA_QUERY_KEY, useExpertData } from '@/hooks/use-expert';
 import { normalizeRecommendationWeeks } from '@/lib/expert-recommendation';
+import { getUserErrorMessage } from '@/lib/user-error';
 import type { ExpertDataState, RecommendationWeek } from '@/types/expert';
 
 const DEFAULT_CARD_HEIGHT = 68;
@@ -598,7 +599,7 @@ export function useRecommendationReorder() {
       }
       hasPendingLocalChangesRef.current = false;
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Sıralama kaydedilemedi.';
+      const msg = getUserErrorMessage(err, 'Sıralama kaydedilemedi.');
       setSaveError(msg);
       hasPendingLocalChangesRef.current = false;
     } finally {

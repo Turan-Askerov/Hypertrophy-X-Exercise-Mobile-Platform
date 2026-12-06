@@ -20,6 +20,7 @@ import Reanimated, {
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { useRouter } from 'expo-router';
 
+import { getUserErrorMessage } from '@/lib/user-error';
 import {
   CYCLE_WEEK_OPTIONS,
   REPS_PRESETS,
@@ -418,7 +419,7 @@ export function RecommendationTabPane({
         setSelectedWeekIndex(0);
         onToast(`${weeksCount} haftalık uzman öneri programı oluşturuldu.`, 'success');
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : 'Öneri programı oluşturulamadı.';
+        const msg = getUserErrorMessage(err, 'Öneri programı oluşturulamadı.');
         onToast(msg, 'error');
       }
     },
@@ -431,7 +432,7 @@ export function RecommendationTabPane({
         await onReorder(nextWeeks);
         if (successMessage) onToast(successMessage, 'success');
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : 'Değişiklik kaydedilemedi.';
+        const msg = getUserErrorMessage(err, 'Değişiklik kaydedilemedi.');
         onToast(msg, 'error');
       }
     },

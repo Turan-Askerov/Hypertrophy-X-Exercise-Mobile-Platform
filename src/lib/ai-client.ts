@@ -106,8 +106,35 @@ export function resolveEffectiveCredentials(config: AIConfigState): {
     provider: 'gemini',
     model: AI_PROVIDER_META.gemini.model,
     apiKey: envKey,
-    sourceLabel: envKey ? 'Gemini 3.5 · Hazır Anahtar (.env)' : 'Hazır Anahtar Tanımsız (.env)',
+    sourceLabel: envKey ? 'Gemini · Hazır Anahtar' : 'Hazır Anahtar Tanımsız',
   };
+}
+
+function friendlyAiHttpError(status: number): string {
+  if (status === 401 || status === 403) {
+    return 'API anahtarı geçersiz veya yetkisiz. Yapay Zeka Ayarları panelinden anahtarını kontrol et.';
+  }
+  if (status === 429) {
+    return 'Yapay zeka kullanım limitine ulaşıldı. Biraz bekleyip tekrar dene.';
+  }
+  if (status === 400 || status === 404) {
+    return 'Yapay zeka servisi isteği işleyemedi. Ayarlardaki sağlayıcı ve API anahtarını kontrol et.';
+  }
+  if (status >= 500) {
+    return 'Yapay zeka servisi geçici olarak yanıt veremiyor. Lütfen biraz sonra tekrar dene.';
+  }
+  return 'Yapay zeka yanıtı alınamadı. Lütfen biraz sonra tekrar dene.';
+}
+
+async function safeAiFetch<T>(url: string, init: RequestInit): Promise<{ ok: boolean; status: number; data: T | null }> {
+  let res: Response;
+  try {
+    res = await fetch(url, init);
+  } catch {
+    throw new Error('İnternet bağlantısı kurulamadı. Bağlantını kontrol edip tekrar dene.');
+  }
+  const data = (await res.json().catch(() => null)) as T | null;
+  return { ok: res.ok, status: res.status, data };
 }
 
 export interface SendCoachMessageParams {
@@ -126,7 +153,7 @@ export async function sendCoachMessage({
   const cleanKey = apiKey.trim();
   if (!cleanKey) {
     throw new Error(
-      'API anahtarı bulunamadı. Ayarlar (⚙) panelinden kendi API anahtarını gir veya .env dosyasına EXPO_PUBLIC_GEMINI_API_KEY ekle.'
+      'Yapay zeka API anahtarı tanımlı değil. Ayarlar (⚙) panelinden kendi API anahtarını ekleyebilirsin.'
     );
   }
 
@@ -139,7 +166,9 @@ export async function sendCoachMessage({
       parts: [{ text: m.content }],
     }));
 
-    const res = await fetch(url, {
+    const { ok, status, data } = await safeAiFetch<{
+      candidates?: { content?: { parts?: { text?: string }[] } }[];
+    }>(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -152,15 +181,8 @@ export async function sendCoachMessage({
       }),
     });
 
-    const data = (await res.json().catch(() => null)) as {
-      candidates?: { content?: { parts?: { text?: string }[] } }[];
-      error?: { message?: string };
-    } | null;
-
-    if (!res.ok) {
-      throw new Error(
-        data?.error?.message || `Google AI Studio hatası (${res.status}). API anahtarını kontrol et.`
-      );
+    if (!ok) {
+      throw new Error(friendlyAiHttpError(status));
     }
 
     const text = data?.candidates?.[0]?.content?.parts
@@ -175,7 +197,9 @@ export async function sendCoachMessage({
   }
 
   if (provider === 'openai') {
-    const res = await fetch('https://api.openai.com/v1/chat/completions', {
+    const { ok, status, data } = await safeAiFetch<{
+      choices?: { message?: { content?: string } }[];
+    }>('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -191,24 +215,21 @@ export async function sendCoachMessage({
       }),
     });
 
-    const data = (await res.json().catch(() => null)) as {
-      choices?: { message?: { content?: string } }[];
-      error?: { message?: string };
-    } | null;
-
-    if (!res.ok) {
-      throw new Error(data?.error?.message || `OpenAI hatası (${res.status}).`);
+    if (!ok) {
+      throw new Error(friendlyAiHttpError(status));
     }
 
     const text = data?.choices?.[0]?.message?.content?.trim();
     if (!text) {
-      throw new Error('OpenAI boş yanıt döndürdü.');
+      throw new Error('Yapay zeka boş yanıt döndürdü. Lütfen tekrar dene.');
     }
     return text;
   }
 
   // Anthropic (Claude)
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
+  const { ok, status, data } = await safeAiFetch<{
+    content?: { type?: string; text?: string }[];
+  }>('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -223,13 +244,8 @@ export async function sendCoachMessage({
     }),
   });
 
-  const data = (await res.json().catch(() => null)) as {
-    content?: { type?: string; text?: string }[];
-    error?: { message?: string };
-  } | null;
-
-  if (!res.ok) {
-    throw new Error(data?.error?.message || `Anthropic hatası (${res.status}).`);
+  if (!ok) {
+    throw new Error(friendlyAiHttpError(status));
   }
 
   const text = data?.content
@@ -239,7 +255,7 @@ export async function sendCoachMessage({
     .trim();
 
   if (!text) {
-    throw new Error('Anthropic boş yanıt döndürdü.');
+    throw new Error('Yapay zeka boş yanıt döndürdü. Lütfen tekrar dene.');
   }
   return text;
 }

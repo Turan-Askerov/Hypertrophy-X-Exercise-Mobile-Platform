@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Keyboard,
   Platform,
   Pressable,
@@ -20,6 +19,7 @@ import Svg, { Path } from 'react-native-svg';
 import { ModernSwitch } from '@/components/ui/modern-switch';
 import { SmoothAccordion, SmoothAccordionChevron } from '@/components/ui/smooth-accordion';
 import { useExpertData } from '@/hooks/use-expert';
+import { useFeedback } from '@/providers/feedback-provider';
 import type { ExercisePreferenceCatalogItem } from '@/types/expert';
 
 // ─── Cyber Dark Renk Paleti ───
@@ -522,6 +522,7 @@ const MuscleGroupAccordionCard = React.memo(function MuscleGroupAccordionCard({
 export default function ExercisePreferencesScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { showErrorToast } = useFeedback();
   const { expertData, isLoading, isRefetching, refetch, saveMovementMutation } = useExpertData();
 
   const [saveNoticeVisible, setSaveNoticeVisible] = useState(false);
@@ -615,8 +616,8 @@ export default function ExercisePreferencesScreen() {
       setDraftPreferred(null);
       setDraftAvoid(null);
       showSaveNotice();
-    } catch (err: any) {
-      Alert.alert('Hata', err?.message || 'Tercihler kaydedilemedi.');
+    } catch (err: unknown) {
+      showErrorToast(err, 'Tercihler kaydedilemedi.', 'Kayıt Hatası');
     }
   };
 

@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Keyboard,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -22,6 +22,7 @@ import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { ProfileSaveSuccessModal } from '@/components/ui/alert-panels';
 import { Card } from '@/components/ui/card';
 import { useUser } from '@/hooks/use-user';
+import { useFeedback } from '@/providers/feedback-provider';
 
 const colors = {
   background: '#080B14',
@@ -153,6 +154,7 @@ function TrashIcon({ color = colors.danger, size = 15 }: { color?: string; size?
 export default function ProfileEditScreen() {
   const router = useRouter();
   const { user, updateProfile, isUpdatingProfile } = useUser();
+  const { showToast, showErrorToast, showNotice } = useFeedback();
 
   const savedNickname = (user?.nickname ?? '').trim();
   const savedAvatarUrl = (user?.avatar_url ?? '').trim();
@@ -190,10 +192,19 @@ export default function ProfileEditScreen() {
     try {
       const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
-        Alert.alert(
-          'Galeri İzni Gerekli',
-          'Profil fotoğrafı seçebilmek için cihazınızın fotoğraf galerisine erişim izni vermeniz gerekiyor.'
-        );
+        showNotice({
+          tone: 'warning',
+          eyebrowText: 'İZİN GEREKLİ',
+          title: 'Galeri İzni Gerekli',
+          message:
+            'Profil fotoğrafı seçebilmek için cihaz ayarlarından galeri erişim izni vermen gerekiyor.',
+          showCancel: true,
+          cancelLabel: 'Vazgeç',
+          actionLabel: 'Ayarları Aç',
+          onAction: () => {
+            Linking.openSettings().catch(() => {});
+          },
+        });
         return;
       }
 
@@ -209,17 +220,19 @@ export default function ProfileEditScreen() {
         const asset = result.assets[0];
         const encoded = await encodeAssetToAvatarDataUri(asset);
         if (!encoded) {
-          Alert.alert(
-            'Fotoğraf Çok Büyük',
-            'Seçtiğiniz fotoğraf boyutu çok yüksek. Lütfen daha küçük boyutlu veya kırpılmış bir fotoğraf seçin.'
-          );
+          showToast({
+            tone: 'warning',
+            title: 'Fotoğraf Çok Büyük',
+            message:
+              'Seçtiğiniz fotoğraf boyutu çok yüksek. Lütfen daha küçük boyutlu veya kırpılmış bir fotoğraf seçin.',
+          });
           return;
         }
         setDraftAvatarUri(encoded);
         setPickedFileName(asset.fileName || null);
       }
-    } catch {
-      Alert.alert('Hata', 'Galeriden fotoğraf seçilirken bir sorun oluştu.');
+    } catch (err) {
+      showErrorToast(err, 'Galeriden fotoğraf seçilirken bir sorun oluştu.', 'Galeri Hatası');
     }
   };
 
@@ -227,7 +240,11 @@ export default function ProfileEditScreen() {
     Keyboard.dismiss();
     if (!user) return;
     if (!isNicknameValid) {
-      Alert.alert('Geçersiz Takma Ad', `Takma ad en az ${MIN_NICKNAME_LENGTH} karakter olmalıdır.`);
+      showToast({
+        tone: 'warning',
+        title: 'Geçersiz Takma Ad',
+        message: `Takma ad en az ${MIN_NICKNAME_LENGTH} karakter olmalıdır.`,
+      });
       return;
     }
     if (!hasAnyChange) return;
@@ -253,8 +270,8 @@ export default function ProfileEditScreen() {
       setDraftAvatarUri(undefined);
       setPickedFileName(null);
       setSaveSuccessSummary(savedSummary);
-    } catch (err: any) {
-      Alert.alert('Hata', err?.message || 'Profil bilgileri güncellenemedi.');
+    } catch (err: unknown) {
+      showErrorToast(err, 'Profil bilgileri güncellenemedi.', 'Kayıt Hatası');
     }
   };
 

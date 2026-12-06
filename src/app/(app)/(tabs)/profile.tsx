@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Animated,
   Dimensions,
   Easing,
@@ -28,17 +27,19 @@ import { useAuth } from '@/auth/auth-provider';
 import { ProfileAvatarViewerModal } from '@/components/profile/profile-avatar-viewer-modal';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { AccountDeletedModal, ConfirmDialog } from '@/components/ui/alert-panels';
+import { AccountDeletedModal, AppNoticeModal, ConfirmDialog } from '@/components/ui/alert-panels';
 import { ModernSwitch } from '@/components/ui/modern-switch';
 import { Skeleton } from '@/components/ui/skeleton';
-import { TopNeonToast } from '@/components/ui/top-neon-toast';
+import { TopNeonToast, type TopNeonToastTone } from '@/components/ui/top-neon-toast';
 import { Spacing } from '@/constants/theme';
 import { useExercises } from '@/hooks/use-exercises';
 import { useExpertData } from '@/hooks/use-expert';
 import { useUser } from '@/hooks/use-user';
 import { useWorkouts } from '@/hooks/use-workouts';
+import { useFeedback } from '@/providers/feedback-provider';
 import { calculateRpgState } from '@/lib/rpg';
 import { formatTrDate } from '@/lib/rpe';
+import { getUserErrorInfo, getUserErrorMessage } from '@/lib/user-error';
 
 // ─── Renk Token'ları (Geçmiş & Beslenme Sayfaları ile Birebir Uyumlu Cyber Dark) ───
 const colors = {
@@ -1662,12 +1663,27 @@ export default function ProfileScreen() {
   const [logoutConfirmVisible, setLogoutConfirmVisible] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [avatarViewerVisible, setAvatarViewerVisible] = useState(false);
+  const { showErrorNotice } = useFeedback();
   const [accountDeletedModal, setAccountDeletedModal] = useState<{
     visible: boolean;
     message: string;
   }>({ visible: false, message: '' });
-  const [toastVisible, setToastVisible] = useState(false);
-  const [toastMessage, setToastMessage] = useState('');
+  const [deleteModalNotice, setDeleteModalNotice] = useState<{
+    visible: boolean;
+    eyebrowText?: string;
+    title: string;
+    message: string;
+  } | null>(null);
+  const [toastState, setToastState] = useState<{
+    visible: boolean;
+    title?: string;
+    message: string;
+    tone: TopNeonToastTone;
+  }>({
+    visible: false,
+    message: '',
+    tone: 'success',
+  });
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const dismissToast = useCallback(() => {
@@ -1675,20 +1691,37 @@ export default function ProfileScreen() {
       clearTimeout(toastTimerRef.current);
       toastTimerRef.current = null;
     }
-    setToastVisible(false);
+    setToastState((prev) => (prev.visible ? { ...prev, visible: false } : prev));
   }, []);
 
-  const showToast = useCallback((message: string) => {
-    if (toastTimerRef.current) {
-      clearTimeout(toastTimerRef.current);
-    }
-    setToastMessage(message);
-    setToastVisible(true);
-    toastTimerRef.current = setTimeout(() => {
-      setToastVisible(false);
-      toastTimerRef.current = null;
-    }, 3000);
-  }, []);
+  const showToast = useCallback(
+    (
+      input:
+        | string
+        | { message: string; title?: string; tone?: TopNeonToastTone; durationMs?: number }
+    ) => {
+      const normalized =
+        typeof input === 'string' ? { message: input, tone: 'success' as const } : input;
+      const tone: TopNeonToastTone = normalized.tone ?? 'success';
+      const durationMs =
+        normalized.durationMs ?? (tone === 'error' || tone === 'warning' ? 3600 : 3000);
+
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+      setToastState({
+        visible: true,
+        title: normalized.title,
+        message: normalized.message,
+        tone,
+      });
+      toastTimerRef.current = setTimeout(() => {
+        setToastState((prev) => ({ ...prev, visible: false }));
+        toastTimerRef.current = null;
+      }, durationMs);
+    },
+    []
+  );
 
   // Aktif kullanıcı adı (user veya auth oturumundan)
   const currentUsername = useMemo(() => {
@@ -1713,6 +1746,7 @@ export default function ProfileScreen() {
     setDeleteOtpToken('');
     setDeleteMaskedEmail('');
     setDeleteStep('password');
+    setDeleteModalNotice(null);
   }, []);
 
   useEffect(() => {
@@ -1821,8 +1855,9 @@ export default function ProfileScreen() {
         fitness_level: newLevel,
       });
       setActiveModal(null);
-    } catch (err: any) {
-      Alert.alert('Hata', err?.message || 'Seviye güncellenemedi.');
+    } catch (err: unknown) {
+      const info = getUserErrorInfo(err, 'Seviye güncellenemedi.', 'Güncelleme Hatası');
+      showToast({ tone: 'error', title: info.title, message: info.message });
     }
   };
 
@@ -1834,8 +1869,9 @@ export default function ProfileScreen() {
         goal: newGoal,
       });
       setActiveModal(null);
-    } catch (err: any) {
-      Alert.alert('Hata', err?.message || 'Hedef güncellenemedi.');
+    } catch (err: unknown) {
+      const info = getUserErrorInfo(err, 'Hedef güncellenemedi.', 'Güncelleme Hatası');
+      showToast({ tone: 'error', title: info.title, message: info.message });
     }
   };
 
@@ -1848,7 +1884,11 @@ export default function ProfileScreen() {
       router.replace('/(auth)/login');
     } catch (err) {
       console.error('Çıkış hatası:', err);
-      Alert.alert('Hata', 'Çıkış yapılırken bir sorun oluştu.');
+      setLogoutConfirmVisible(false);
+      showErrorNotice(err, {
+        title: 'Çıkış Yapılamadı',
+        fallbackMessage: 'Oturum sonlandırılırken bir sorun oluştu. Lütfen tekrar dene.',
+      });
     } finally {
       setIsLoggingOut(false);
     }
@@ -1859,7 +1899,11 @@ export default function ProfileScreen() {
     Keyboard.dismiss();
     const cleanPassword = deletePassword.trim();
     if (!cleanPassword) {
-      Alert.alert('Eksik Bilgi', 'Hesabınızı silmek için lütfen mevcut şifrenizi girin.');
+      showToast({
+        tone: 'warning',
+        title: 'Eksik Bilgi',
+        message: 'Hesabınızı silmek için lütfen mevcut şifrenizi girin.',
+      });
       return;
     }
 
@@ -1871,9 +1915,13 @@ export default function ProfileScreen() {
       setDeleteMaskedEmail(res.masked_email || user?.email || 'kayıtlı e-posta adresinize');
       setDeleteStep('code');
       showToast('Doğrulama kodu gönderildi');
-    } catch (err: any) {
-      const msg = err?.message || 'Mevcut şifreniz doğrulanamadı veya güvenlik kodu gönderilemedi.';
-      Alert.alert('Hata', msg);
+    } catch (err: unknown) {
+      const info = getUserErrorInfo(
+        err,
+        'Mevcut şifreniz doğrulanamadı veya güvenlik kodu gönderilemedi.',
+        'Doğrulama Hatası'
+      );
+      showToast({ tone: 'error', title: info.title, message: info.message });
     }
   }, [deletePassword, requestDeleteAccount, showToast, user]);
 
@@ -2001,7 +2049,11 @@ export default function ProfileScreen() {
     Keyboard.dismiss();
     const cleanCode = deleteOtpCode.trim();
     if (cleanCode.length !== 6) {
-      Alert.alert('Geçersiz Kod', 'Lütfen e-postanıza gönderilen 6 haneli güvenlik kodunu girin.');
+      showToast({
+        tone: 'warning',
+        title: 'Geçersiz Kod',
+        message: 'Lütfen e-postanıza gönderilen 6 haneli güvenlik kodunu girin.',
+      });
       return;
     }
 
@@ -2015,8 +2067,18 @@ export default function ProfileScreen() {
       resetDeleteModalState();
       setActiveModal(null);
       setAccountDeletedModal({ visible: true, message: deletedMessage });
-    } catch (err: any) {
-      Alert.alert('Hata', err?.message || 'Doğrulama kodu geçersiz veya hesap silinemedi.');
+    } catch (err: unknown) {
+      const info = getUserErrorInfo(
+        err,
+        'Doğrulama kodu geçersiz veya hesap silinemedi. Lütfen tekrar deneyin.',
+        'Hesap Silinemedi'
+      );
+      setDeleteModalNotice({
+        visible: true,
+        eyebrowText: info.reasonLabel,
+        title: 'Hesap Silinemedi',
+        message: info.message,
+      });
     }
   };
 
@@ -2036,7 +2098,10 @@ export default function ProfileScreen() {
       <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
         <View style={styles.center}>
           <Text style={styles.errorText}>
-            {typeof error === 'string' ? error : error?.message || 'Profil verisi yüklenemedi.'}
+            {getUserErrorMessage(
+              error,
+              'Profil verisi yüklenemedi. İnternet bağlantını kontrol edip tekrar dene.'
+            )}
           </Text>
           <Button onPress={refetch}>Tekrar Dene</Button>
         </View>
@@ -2454,6 +2519,13 @@ export default function ProfileScreen() {
 
               <View style={styles.sheetBottomExtension} pointerEvents="none" />
             </View>
+            <TopNeonToast
+              visible={toastState.visible}
+              title={toastState.title}
+              message={toastState.message}
+              tone={toastState.tone}
+              onDismiss={dismissToast}
+            />
           </View>
         </Modal>
       ) : null}
@@ -2515,6 +2587,13 @@ export default function ProfileScreen() {
 
               <View style={styles.sheetBottomExtension} pointerEvents="none" />
             </View>
+            <TopNeonToast
+              visible={toastState.visible}
+              title={toastState.title}
+              message={toastState.message}
+              tone={toastState.tone}
+              onDismiss={dismissToast}
+            />
           </View>
         </Modal>
       ) : null}
@@ -2828,7 +2907,22 @@ export default function ProfileScreen() {
               </>
             )}
           </View>
-          <TopNeonToast visible={toastVisible} message={toastMessage} onDismiss={dismissToast} />
+          <TopNeonToast
+            visible={toastState.visible}
+            title={toastState.title}
+            message={toastState.message}
+            tone={toastState.tone}
+            onDismiss={dismissToast}
+          />
+          <AppNoticeModal
+            visible={Boolean(deleteModalNotice?.visible)}
+            inlineOverlay
+            tone="error"
+            eyebrowText={deleteModalNotice?.eyebrowText}
+            title={deleteModalNotice?.title ?? ''}
+            message={deleteModalNotice?.message ?? ''}
+            onClose={() => setDeleteModalNotice(null)}
+          />
         </KeyboardAvoidingView>
       </Modal>
       ) : null}
@@ -2870,8 +2964,16 @@ export default function ProfileScreen() {
         }}
       />
 
-      {activeModal !== 'deleteAccount' ? (
-        <TopNeonToast visible={toastVisible} message={toastMessage} onDismiss={dismissToast} />
+      {activeModal !== 'deleteAccount' &&
+      activeModal !== 'fitnessLevel' &&
+      activeModal !== 'goal' ? (
+        <TopNeonToast
+          visible={toastState.visible}
+          title={toastState.title}
+          message={toastState.message}
+          tone={toastState.tone}
+          onDismiss={dismissToast}
+        />
       ) : null}
     </SafeAreaView>
   );

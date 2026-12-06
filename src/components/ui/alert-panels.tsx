@@ -1744,9 +1744,13 @@ const finishDialogStyles = StyleSheet.create({
 // ─────────────────────────────────────────────────────────────────────────────
 
 type NeonNoticeTheme = {
+  cardBg?: string;
   cardBorderColor: string;
   circleBg: string;
   circleBorder: string;
+  pillBg?: string;
+  pillBorderColor?: string;
+  pillTextColor?: string;
   iconMarginBottom: number;
   titleLetterSpacing: number;
   messageMarginBottom: number;
@@ -1763,9 +1767,13 @@ type NeonNoticeTheme = {
 };
 
 const AMBER_NOTICE_THEME: NeonNoticeTheme = {
+  cardBg: '#0D111E',
   cardBorderColor: 'rgba(245, 158, 11, 0.55)',
   circleBg: 'rgba(245, 158, 11, 0.16)',
   circleBorder: '#F59E0B',
+  pillBg: 'rgba(245, 158, 11, 0.14)',
+  pillBorderColor: 'rgba(245, 158, 11, 0.42)',
+  pillTextColor: '#FCD34D',
   iconMarginBottom: 14,
   titleLetterSpacing: -0.3,
   messageMarginBottom: 20,
@@ -1782,9 +1790,13 @@ const AMBER_NOTICE_THEME: NeonNoticeTheme = {
 };
 
 const PURPLE_NOTICE_THEME: NeonNoticeTheme = {
+  cardBg: '#0D111E',
   cardBorderColor: 'rgba(168, 85, 247, 0.55)',
   circleBg: 'rgba(168, 85, 247, 0.16)',
   circleBorder: '#C084FC',
+  pillBg: 'rgba(168, 85, 247, 0.14)',
+  pillBorderColor: 'rgba(192, 132, 252, 0.42)',
+  pillTextColor: '#D8B4FE',
   iconMarginBottom: 12,
   titleLetterSpacing: -0.2,
   messageMarginBottom: 22,
@@ -1800,9 +1812,33 @@ const PURPLE_NOTICE_THEME: NeonNoticeTheme = {
   btnUppercase: true,
 };
 
+const RED_NOTICE_THEME: NeonNoticeTheme = {
+  cardBg: '#0F0A14',
+  cardBorderColor: '#EF4444',
+  circleBg: 'rgba(239, 68, 68, 0.16)',
+  circleBorder: '#F43F5E',
+  pillBg: 'rgba(239, 68, 68, 0.14)',
+  pillBorderColor: 'rgba(244, 63, 94, 0.42)',
+  pillTextColor: '#FB7185',
+  iconMarginBottom: 12,
+  titleLetterSpacing: -0.3,
+  messageMarginBottom: 20,
+  messagePaddingH: 4,
+  btnHeight: 45,
+  btnRadius: 13,
+  btnBorderWidth: 1.8,
+  btnBorderColor: '#EF4444',
+  btnBg: 'rgba(239, 68, 68, 0.22)',
+  btnTextColor: '#FFE4E6',
+  btnFontSize: 14,
+  btnLetterSpacing: 0.3,
+  btnUppercase: false,
+};
+
 function NeonNoticeModal({
   visible,
   onClose,
+  eyebrowText,
   title,
   message,
   icon,
@@ -1811,9 +1847,11 @@ function NeonNoticeModal({
   onAction,
   showCancel = false,
   cancelLabel = 'Vazgeç',
+  inlineOverlay = false,
 }: {
   visible: boolean;
   onClose: () => void;
+  eyebrowText?: string;
   title: string;
   message: string;
   icon: React.ReactNode;
@@ -1822,7 +1860,10 @@ function NeonNoticeModal({
   onAction?: () => void;
   showCancel?: boolean;
   cancelLabel?: string;
+  inlineOverlay?: boolean;
 }) {
+  if (inlineOverlay && !visible) return null;
+
   const handlePressAction = () => {
     if (onAction) {
       onAction();
@@ -1830,6 +1871,127 @@ function NeonNoticeModal({
       onClose();
     }
   };
+
+  const content = (
+    <Pressable
+      style={[
+        neonNoticeStyles.overlay,
+        inlineOverlay && [StyleSheet.absoluteFill, neonNoticeStyles.inlineOverlay],
+      ]}
+      onPress={onClose}
+    >
+      <Pressable
+        style={[
+          neonNoticeStyles.card,
+          {
+            backgroundColor: theme.cardBg ?? '#0D111E',
+            borderColor: theme.cardBorderColor,
+          },
+        ]}
+        onPress={(e) => e.stopPropagation()}
+      >
+        {/* Neon İkon Yuvarlağı */}
+        <View
+          style={[
+            neonNoticeStyles.iconCircle,
+            {
+              backgroundColor: theme.circleBg,
+              borderColor: theme.circleBorder,
+              marginBottom: theme.iconMarginBottom,
+            },
+          ]}
+        >
+          {icon}
+        </View>
+
+        {/* Neden Etiketi */}
+        {eyebrowText ? (
+          <View
+            style={[
+              neonNoticeStyles.eyebrowPill,
+              {
+                backgroundColor: theme.pillBg ?? theme.circleBg,
+                borderColor: theme.pillBorderColor ?? theme.circleBorder,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                neonNoticeStyles.eyebrowText,
+                { color: theme.pillTextColor ?? theme.btnTextColor },
+              ]}
+              numberOfLines={1}
+            >
+              {eyebrowText}
+            </Text>
+          </View>
+        ) : null}
+
+        {/* Başlık ve Mesaj */}
+        <Text style={[neonNoticeStyles.title, { letterSpacing: theme.titleLetterSpacing }]}>
+          {title}
+        </Text>
+        <Text
+          style={[
+            neonNoticeStyles.message,
+            {
+              marginBottom: theme.messageMarginBottom,
+              paddingHorizontal: theme.messagePaddingH,
+            },
+          ]}
+        >
+          {message}
+        </Text>
+
+        {/* Şık Neon Buton Alanı */}
+        <View style={neonNoticeStyles.btnRow}>
+          {showCancel && (
+            <TouchableOpacity
+              style={neonNoticeStyles.cancelBtn}
+              onPress={onClose}
+              activeOpacity={0.7}
+            >
+              <Text style={neonNoticeStyles.cancelBtnText}>{cancelLabel}</Text>
+            </TouchableOpacity>
+          )}
+
+          <TouchableOpacity
+            style={[
+              neonNoticeStyles.neonBtn,
+              {
+                height: theme.btnHeight,
+                borderRadius: theme.btnRadius,
+                borderWidth: theme.btnBorderWidth,
+                borderColor: theme.btnBorderColor,
+                backgroundColor: theme.btnBg,
+              },
+              showCancel ? { flex: 1.6 } : { width: '100%' },
+            ]}
+            onPress={handlePressAction}
+            activeOpacity={0.75}
+          >
+            <Text
+              style={[
+                neonNoticeStyles.neonBtnText,
+                {
+                  color: theme.btnTextColor,
+                  fontSize: theme.btnFontSize,
+                  letterSpacing: theme.btnLetterSpacing,
+                },
+                theme.btnUppercase && neonNoticeStyles.uppercaseText,
+              ]}
+            >
+              {actionLabel}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </Pressable>
+    </Pressable>
+  );
+
+  if (inlineOverlay) {
+    return content;
+  }
 
   return (
     <Modal
@@ -1839,85 +2001,7 @@ function NeonNoticeModal({
       onRequestClose={onClose}
       statusBarTranslucent
     >
-      <Pressable style={neonNoticeStyles.overlay} onPress={onClose}>
-        <Pressable
-          style={[neonNoticeStyles.card, { borderColor: theme.cardBorderColor }]}
-          onPress={(e) => e.stopPropagation()}
-        >
-          {/* Neon İkon Yuvarlağı */}
-          <View
-            style={[
-              neonNoticeStyles.iconCircle,
-              {
-                backgroundColor: theme.circleBg,
-                borderColor: theme.circleBorder,
-                marginBottom: theme.iconMarginBottom,
-              },
-            ]}
-          >
-            {icon}
-          </View>
-
-          {/* Başlık ve Mesaj */}
-          <Text style={[neonNoticeStyles.title, { letterSpacing: theme.titleLetterSpacing }]}>
-            {title}
-          </Text>
-          <Text
-            style={[
-              neonNoticeStyles.message,
-              {
-                marginBottom: theme.messageMarginBottom,
-                paddingHorizontal: theme.messagePaddingH,
-              },
-            ]}
-          >
-            {message}
-          </Text>
-
-          {/* Şık Neon Buton Alanı */}
-          <View style={neonNoticeStyles.btnRow}>
-            {showCancel && (
-              <TouchableOpacity
-                style={neonNoticeStyles.cancelBtn}
-                onPress={onClose}
-                activeOpacity={0.7}
-              >
-                <Text style={neonNoticeStyles.cancelBtnText}>{cancelLabel}</Text>
-              </TouchableOpacity>
-            )}
-
-            <TouchableOpacity
-              style={[
-                neonNoticeStyles.neonBtn,
-                {
-                  height: theme.btnHeight,
-                  borderRadius: theme.btnRadius,
-                  borderWidth: theme.btnBorderWidth,
-                  borderColor: theme.btnBorderColor,
-                  backgroundColor: theme.btnBg,
-                },
-                showCancel ? { flex: 1.6 } : { width: '100%' },
-              ]}
-              onPress={handlePressAction}
-              activeOpacity={0.75}
-            >
-              <Text
-                style={[
-                  neonNoticeStyles.neonBtnText,
-                  {
-                    color: theme.btnTextColor,
-                    fontSize: theme.btnFontSize,
-                    letterSpacing: theme.btnLetterSpacing,
-                  },
-                  theme.btnUppercase && neonNoticeStyles.uppercaseText,
-                ]}
-              >
-                {actionLabel}
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </Pressable>
-      </Pressable>
+      {content}
     </Modal>
   );
 }
@@ -1929,6 +2013,22 @@ const neonNoticeStyles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 24,
+  },
+  inlineOverlay: {
+    zIndex: 1200,
+  },
+  eyebrowPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 999,
+    borderWidth: 1,
+    marginBottom: 10,
+    maxWidth: '100%',
+  },
+  eyebrowText: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 0.7,
   },
   card: {
     width: '100%',
@@ -2190,6 +2290,70 @@ const customProgramSaveStyles = StyleSheet.create({
     fontWeight: '600',
   },
 });
+
+/** Ekran ortasında açılan genel amaçlı kırmızı/amber/mor neon hata ve uyarı panosu. */
+export type AppNoticeTone = 'error' | 'warning' | 'info';
+
+export type AppNoticeModalProps = {
+  visible: boolean;
+  tone?: AppNoticeTone;
+  eyebrowText?: string;
+  title: string;
+  message: string;
+  actionLabel?: string;
+  onAction?: () => void;
+  showCancel?: boolean;
+  cancelLabel?: string;
+  onClose: () => void;
+  inlineOverlay?: boolean;
+};
+
+export function AppNoticeModal({
+  visible,
+  tone = 'error',
+  eyebrowText,
+  title,
+  message,
+  actionLabel = 'Tamam',
+  onAction,
+  showCancel = false,
+  cancelLabel = 'Vazgeç',
+  onClose,
+  inlineOverlay = false,
+}: AppNoticeModalProps) {
+  const theme =
+    tone === 'warning'
+      ? AMBER_NOTICE_THEME
+      : tone === 'info'
+      ? PURPLE_NOTICE_THEME
+      : RED_NOTICE_THEME;
+
+  const icon =
+    tone === 'warning' ? (
+      <AlertExclamationIcon size={26} color="#F59E0B" />
+    ) : tone === 'info' ? (
+      <AlertExclamationIcon size={26} color="#C084FC" />
+    ) : (
+      <CautionTriangleIcon size={26} color="#FB7185" />
+    );
+
+  return (
+    <NeonNoticeModal
+      visible={visible}
+      onClose={onClose}
+      eyebrowText={eyebrowText}
+      title={title}
+      message={message}
+      theme={theme}
+      actionLabel={actionLabel}
+      onAction={onAction}
+      showCancel={showCancel}
+      cancelLabel={cancelLabel}
+      icon={icon}
+      inlineOverlay={inlineOverlay}
+    />
+  );
+}
 
 export type FutureDateModalProps = {
   visible: boolean;

@@ -33,6 +33,7 @@ import { InjuriesHealthPane } from '@/components/expert/injury-picker';
 import { DangerConfirmModal, WorkoutValidationModal } from '@/components/ui/alert-panels';
 import { TopNeonToast } from '@/components/ui/top-neon-toast';
 import { useExpertData } from '@/hooks/use-expert';
+import { getUserErrorMessage } from '@/lib/user-error';
 import type { DomsHistoryEntry, InjuryRecord } from '@/types/expert';
 
 const C = {
@@ -172,7 +173,7 @@ export default function ExpertHealthScreen() {
       setDomsToDelete(null);
       showToast('Kayıt silindi', 'success');
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Kas ağrısı kaydı silinemedi.';
+      const msg = getUserErrorMessage(err, 'Kas ağrısı kaydı silinemedi.');
       showToast(msg, 'error');
     }
   }, [deleteDomsEntryMutation, domsToDelete, showToast]);
@@ -184,7 +185,7 @@ export default function ExpertHealthScreen() {
       setInjuryToDelete(null);
       showToast('Kayıt silindi', 'success');
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Sakatlık kaydı silinemedi.';
+      const msg = getUserErrorMessage(err, 'Sakatlık kaydı silinemedi.');
       showToast(msg, 'error');
     }
   }, [deleteInjuryMutation, injuryToDelete, showToast]);

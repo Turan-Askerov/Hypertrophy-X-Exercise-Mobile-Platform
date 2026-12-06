@@ -36,9 +36,14 @@ assert.equal(e.message, "Sunucu hatası. Lütfen daha sonra tekrar deneyin.");
 assert.equal(httpErrorFrom(502, null, null).kind, "server");
 e = httpErrorFrom(404, "<html>Not Found</html>", null);
 assert.equal(e.kind, "client");
-assert.equal(e.message, "İstek tamamlanamadı (404).");
+assert.equal(e.message, "Aranan kayıt bulunamadı.");
+assert.equal(httpErrorFrom(404, { detail: "Not Found" }, null).message, "Aranan kayıt bulunamadı.");
+assert.equal(
+  httpErrorFrom(409, { detail: { ready: false, message: "Önce profil adımlarını tamamlayın." } }, null).message,
+  "Önce profil adımlarını tamamlayın."
+);
 assert.equal(httpErrorFrom(401, {}, null).message, "Yetkisiz erişim. Lütfen tekrar giriş yapın.");
-assert.equal(httpErrorFrom(400, { detail: 42 }, null).message, "İstek tamamlanamadı (400).");
+assert.equal(httpErrorFrom(400, { detail: 42 }, null).message, "Girilen bilgiler veya istek geçersiz.");
 assert.equal(httpErrorFrom(302, null, null).kind, "unknown");
 
 console.log("http-error testleri geçti ✅");

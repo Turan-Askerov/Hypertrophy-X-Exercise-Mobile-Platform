@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Animated as RNAnimated,
   BackHandler,
   KeyboardAvoidingView,
@@ -34,6 +33,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { SmoothAccordion } from '@/components/ui/smooth-accordion';
 import { TopNeonToast } from '@/components/ui/top-neon-toast';
 import { useWorkouts } from '@/hooks/use-workouts';
+import { useFeedback } from '@/providers/feedback-provider';
 import {
   buildWorkoutHierarchy,
   extractWorkoutDateIso,
@@ -1292,6 +1292,7 @@ const RestDayStripCard = React.memo(function RestDayStripCard({
 
 export default function HistoryScreen() {
   const router = useRouter();
+  const { showErrorToast } = useFeedback();
   const { workouts, loading, refetch, updateWorkout, deleteWorkout } = useWorkouts();
 
   // Sayfaya her girildiğinde kartların webdeki gibi yukardan aşağı sıralı süzülmesini tetikleyen anahtar
@@ -1564,12 +1565,12 @@ export default function HistoryScreen() {
 
       setEditModes((prev) => ({ ...prev, [workoutId]: false }));
       showToast('Antrenman seansı güncellendi');
-    } catch (err: any) {
-      Alert.alert('Hata', err?.message || 'Seans güncellenirken bir sorun oluştu.');
+    } catch (err: unknown) {
+      showErrorToast(err, 'Seans güncellenirken bir sorun oluştu.', 'Güncelleme Hatası');
     } finally {
       setSavingWorkoutIds((prev) => ({ ...prev, [workoutId]: false }));
     }
-  }, [showToast, updateWorkout]);
+  }, [showErrorToast, showToast, updateWorkout]);
 
   // Silme Onay Panosu Durumu
   const [workoutToDelete, setWorkoutToDelete] = useState<Workout | null>(null);
@@ -1600,8 +1601,9 @@ export default function HistoryScreen() {
       } else if (selectedMonthId && !nextMonth) {
         setSelectedMonthId(null);
       }
-    } catch (err: any) {
-      Alert.alert('Hata', err?.message || 'Antrenman silinemedi.');
+    } catch (err: unknown) {
+      setWorkoutToDelete(null);
+      showErrorToast(err, 'Antrenman silinemedi.', 'Silme Hatası');
     } finally {
       setIsDeletingWorkout(false);
     }

@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Dimensions,
   RefreshControl,
   ScrollView,
@@ -17,6 +16,7 @@ import Svg, { Path } from 'react-native-svg';
 import { useExpertData } from '@/hooks/use-expert';
 import { DangerConfirmModal } from '@/components/ui/alert-panels';
 import { TopNeonToast } from '@/components/ui/top-neon-toast';
+import { useFeedback } from '@/providers/feedback-provider';
 import type { Gym } from '@/types/expert';
 
 // ─── Cyber Dark Renk Paleti ───
@@ -166,6 +166,7 @@ function TrashIcon({ color = colors.danger, size = 15 }: { color?: string; size?
 
 export default function GymsScreen() {
   const router = useRouter();
+  const { showErrorToast } = useFeedback();
   const {
     expertData,
     isLoading,
@@ -237,9 +238,9 @@ export default function GymsScreen() {
       setGymToDelete(null);
       setActiveGymIndex((prev) => Math.max(0, Math.min(prev, Math.max(0, gyms.length - 2))));
       showToast('Kayıt silindi');
-    } catch (err: any) {
+    } catch (err: unknown) {
       setGymToDelete(null);
-      Alert.alert('Hata', err?.message || 'Salon silinemedi.');
+      showErrorToast(err, 'Salon silinemedi.', 'Silme Hatası');
     }
   };
 

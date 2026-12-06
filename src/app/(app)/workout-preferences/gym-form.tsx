@@ -17,6 +17,7 @@ import Svg, { Path } from 'react-native-svg';
 import { ModernSwitch } from '@/components/ui/modern-switch';
 import { TopNeonToast } from '@/components/ui/top-neon-toast';
 import { useExpertData } from '@/hooks/use-expert';
+import { getUserErrorMessage } from '@/lib/user-error';
 import type { Gym, GymEquipmentCatalogItem } from '@/types/expert';
 
 const colors = {
@@ -110,7 +111,7 @@ function GymFormContent({
         is_default: isDefault,
       });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Salon kaydedilirken bir hata oluştu.';
+      const msg = getUserErrorMessage(err, 'Salon kaydedilirken bir hata oluştu.');
       setFormError(msg);
     }
   };

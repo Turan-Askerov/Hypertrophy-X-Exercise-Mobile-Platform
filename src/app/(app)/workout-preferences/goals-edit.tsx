@@ -14,6 +14,7 @@ import Svg, { Path } from 'react-native-svg';
 import { ModernSwitch } from '@/components/ui/modern-switch';
 import { TopNeonToast } from '@/components/ui/top-neon-toast';
 import { useExpertData } from '@/hooks/use-expert';
+import { getUserErrorMessage } from '@/lib/user-error';
 import type { DetailedMuscleCatalogItem } from '@/types/expert';
 
 const colors = {
@@ -132,7 +133,7 @@ function GoalsEditContent({
     try {
       await onSave(selectedMuscles);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Hedef kaslar kaydedilemedi.';
+      const msg = getUserErrorMessage(err, 'Hedef kaslar kaydedilemedi.');
       setFormError(msg);
     }
   };

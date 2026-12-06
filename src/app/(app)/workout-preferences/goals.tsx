@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert,
   Dimensions,
   RefreshControl,
   ScrollView,
@@ -15,6 +14,7 @@ import Svg, { Circle, Path } from 'react-native-svg';
 
 import { TopNeonToast } from '@/components/ui/top-neon-toast';
 import { useExpertData } from '@/hooks/use-expert';
+import { useFeedback } from '@/providers/feedback-provider';
 import type { DetailedMuscleCatalogItem } from '@/types/expert';
 
 // ─── Cyber Dark Renk Paleti (gyms.tsx & equipment.tsx standardı) ───
@@ -276,6 +276,7 @@ function MuscleTemplateIcon({
 // ─── ANA SAYFA BİLEŞENİ ───
 export default function GoalsScreen() {
   const router = useRouter();
+  const { showErrorToast } = useFeedback();
   const { expertData, isRefetching, refetch, saveGoalsMutation } = useExpertData();
 
   // Katalogdaki kas gruplarını normalize et
@@ -381,8 +382,8 @@ export default function GoalsScreen() {
         priority_note: priorityNote,
       });
       showToast('Öncelikli hedef kaslarınız kaydedildi');
-    } catch (err: any) {
-      Alert.alert('Hata', err?.message || 'Şablon uygulanamadı.');
+    } catch (err: unknown) {
+      showErrorToast(err, 'Şablon uygulanamadı.', 'İşlem Hatası');
     }
   };
 

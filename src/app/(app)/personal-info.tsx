@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert,
   Animated,
   Dimensions,
   Easing,
@@ -23,9 +22,10 @@ import * as SecureStore from 'expo-secure-store';
 import Svg, { Circle, Defs, LinearGradient, Path, Stop } from 'react-native-svg';
 
 import { Card } from '@/components/ui/card';
-import { TopNeonToast } from '@/components/ui/top-neon-toast';
+import { TopNeonToast, type TopNeonToastTone } from '@/components/ui/top-neon-toast';
 import { useBodyMeasurements, useUser } from '@/hooks/use-user';
 import { formatLocalTimestampTrDate } from '@/lib/rpe';
+import { getUserErrorInfo } from '@/lib/user-error';
 
 const MONTHS_SHORT_TR = [
   'Oca',
@@ -389,7 +389,16 @@ export default function PersonalInfoScreen() {
   const [chartPlotWidth, setChartPlotWidth] = useState(250);
   const [chartBeamProgress] = useState(() => new Animated.Value(0));
   const [chartBeamOpacity] = useState(() => new Animated.Value(0));
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastState, setToastState] = useState<{
+    visible: boolean;
+    title?: string;
+    message: string;
+    tone: TopNeonToastTone;
+  }>({
+    visible: false,
+    message: '',
+    tone: 'success',
+  });
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const playChartBeamReveal = useCallback(() => {
@@ -543,16 +552,42 @@ export default function PersonalInfoScreen() {
     };
   }, []);
 
-  const showToast = useCallback((message: string) => {
+  const dismissToast = useCallback(() => {
     if (toastTimerRef.current) {
       clearTimeout(toastTimerRef.current);
-    }
-    setToastMessage(message);
-    toastTimerRef.current = setTimeout(() => {
-      setToastMessage(null);
       toastTimerRef.current = null;
-    }, 2800);
+    }
+    setToastState((prev) => (prev.visible ? { ...prev, visible: false } : prev));
   }, []);
+
+  const showToast = useCallback(
+    (
+      input:
+        | string
+        | { message: string; title?: string; tone?: TopNeonToastTone; durationMs?: number }
+    ) => {
+      const normalized =
+        typeof input === 'string' ? { message: input, tone: 'success' as const } : input;
+      const tone: TopNeonToastTone = normalized.tone ?? 'success';
+      const durationMs =
+        normalized.durationMs ?? (tone === 'error' || tone === 'warning' ? 3600 : 2800);
+
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+      setToastState({
+        visible: true,
+        title: normalized.title,
+        message: normalized.message,
+        tone,
+      });
+      toastTimerRef.current = setTimeout(() => {
+        setToastState((prev) => ({ ...prev, visible: false }));
+        toastTimerRef.current = null;
+      }, durationMs);
+    },
+    []
+  );
 
   // Kullanıcı bilgileri
   const gender = normalizeGender(user?.gender);
@@ -947,10 +982,11 @@ export default function PersonalInfoScreen() {
     if (rawTarget !== '') {
       const n = parseFloat(rawTarget);
       if (!Number.isFinite(n) || n < 0 || n > 400) {
-        Alert.alert(
-          'Geçersiz Hedef Kilo',
-          'Lütfen 0 ile 400 kg arasında geçerli bir hedef kilo değeri girin.'
-        );
+        showToast({
+          tone: 'warning',
+          title: 'Geçersiz Hedef Kilo',
+          message: 'Lütfen 0 ile 400 kg arasında geçerli bir hedef kilo değeri girin.',
+        });
         return;
       }
       parsedTargetWeight = n;
@@ -997,8 +1033,9 @@ export default function PersonalInfoScreen() {
       closeEditModal(() => {
         showToast('Kişisel bilgiler güncellendi');
       });
-    } catch (err: any) {
-      Alert.alert('Hata', err?.message || 'Bilgiler kaydedilemedi.');
+    } catch (err: unknown) {
+      const info = getUserErrorInfo(err, 'Kişisel bilgiler kaydedilemedi.', 'Kayıt Hatası');
+      showToast({ tone: 'error', title: info.title, message: info.message });
     }
   };
 
@@ -2099,14 +2136,23 @@ export default function PersonalInfoScreen() {
                 ) : null}
               </View>
             </KeyboardAvoidingView>
+            <TopNeonToast
+              visible={toastState.visible}
+              title={toastState.title}
+              message={toastState.message}
+              tone={toastState.tone}
+              onDismiss={dismissToast}
+            />
           </View>
         </Modal>
       ) : null}
 
       <TopNeonToast
-        visible={toastMessage !== null}
-        message={toastMessage ?? ''}
-        onDismiss={() => setToastMessage(null)}
+        visible={toastState.visible && !isEditModalVisible}
+        title={toastState.title}
+        message={toastState.message}
+        tone={toastState.tone}
+        onDismiss={dismissToast}
       />
     </SafeAreaView>
   );

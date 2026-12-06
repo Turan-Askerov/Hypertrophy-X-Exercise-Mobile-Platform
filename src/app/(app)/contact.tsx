@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert,
   Animated,
   Dimensions,
   Easing,
@@ -23,6 +22,7 @@ import Svg, { Circle, Path } from 'react-native-svg';
 
 import { supportApi } from '@/api/support';
 import { TopNeonToast } from '@/components/ui/top-neon-toast';
+import { getUserErrorMessage } from '@/lib/user-error';
 
 // ─── Renk Sabitleri (Cyber Dark Tasarım Dili) ───
 const colors = {
@@ -65,14 +65,6 @@ function BackIcon({ color = '#F8FAFC', size = 20 }: { color?: string; size?: num
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M15 19l-7-7 7-7" />
-    </Svg>
-  );
-}
-
-function CloseIcon({ size = 14, color = '#EF4444' }: { size?: number; color?: string }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.4" d="M6 18L18 6M6 6l12 12" />
     </Svg>
   );
 }
@@ -167,6 +159,8 @@ function calculateAutoKeyboardShift(params: {
   return Math.min(overlap, maxAllowedShift);
 }
 
+const BOTTOM_SKIRT = 600;
+
 // ─── Sürüklenebilir Genel Geri Bildirim Alt Panosu ───
 function FeedbackBottomSheetModal({
   visible,
@@ -189,6 +183,38 @@ function FeedbackBottomSheetModal({
 }) {
   const [text, setText] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [modalToastVisible, setModalToastVisible] = useState(false);
+  const [modalToastMsg, setModalToastMsg] = useState('');
+  const modalToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const dismissModalToast = useCallback(() => {
+    if (modalToastTimerRef.current) {
+      clearTimeout(modalToastTimerRef.current);
+      modalToastTimerRef.current = null;
+    }
+    setModalToastVisible(false);
+  }, []);
+
+  const showModalErrorToast = useCallback((message: string) => {
+    if (modalToastTimerRef.current) {
+      clearTimeout(modalToastTimerRef.current);
+    }
+    setModalToastMsg(message);
+    setModalToastVisible(true);
+    modalToastTimerRef.current = setTimeout(() => {
+      setModalToastVisible(false);
+      modalToastTimerRef.current = null;
+    }, 3000);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (modalToastTimerRef.current) {
+        clearTimeout(modalToastTimerRef.current);
+        modalToastTimerRef.current = null;
+      }
+    };
+  }, [visible]);
 
   // Kapsayıcı render yüksekliği ve konumu
   const [containerHeight, setContainerHeight] = useState(() => Dimensions.get('window').height);
@@ -255,6 +281,7 @@ function FeedbackBottomSheetModal({
     ]).start(({ finished }) => {
       if (finished) {
         setText('');
+        setModalToastVisible(false);
         keyboardShiftAnim.setValue(0);
         onClose();
       }
@@ -339,7 +366,7 @@ function FeedbackBottomSheetModal({
             const fade = Math.max(0.2, 1 - gestureState.dy / (sheetHeight * 1.1));
             backdropAnim.setValue(fade);
           } else {
-            translateY.setValue(gestureState.dy * 0.18);
+            translateY.setValue(Math.max(-36, gestureState.dy * 0.12));
           }
         },
         onPanResponderRelease: (_, gestureState) => {
@@ -370,21 +397,22 @@ function FeedbackBottomSheetModal({
 
   const handleSubmit = async () => {
     if (!text.trim()) {
-      Alert.alert('Eksik Bilgi', 'Lütfen mesajınızı yazın.');
+      showModalErrorToast('Lütfen göndermeden önce mesajınızı yazın.');
       return;
     }
     try {
       setIsSubmitting(true);
+      dismissModalToast();
       await onSubmit(text.trim());
       setIsSubmitting(false);
       closeSheet();
     } catch (err: unknown) {
       setIsSubmitting(false);
-      const msg =
-        err instanceof Error && err.message
-          ? err.message
-          : 'Gönderim sırasında bir sorun oluştu.';
-      Alert.alert('Hata', msg);
+      const msg = getUserErrorMessage(
+        err,
+        'Gönderim sırasında bir sorun oluştu. Bağlantını kontrol edip tekrar dene.'
+      );
+      showModalErrorToast(msg);
     }
   };
 
@@ -422,46 +450,34 @@ function FeedbackBottomSheetModal({
           style={[
             styles.modalSheet,
             {
+              borderTopColor: accentColor,
               transform: [{ translateY: combinedTranslateY }],
             },
           ]}
           onLayout={(e) => {
-            const h = e.nativeEvent.layout.height;
-            if (h > 0 && Math.abs(h - sheetHeight) > 2) {
-              setSheetHeight(h);
+            const visibleH = Math.max(0, Math.ceil(e.nativeEvent.layout.height) - BOTTOM_SKIRT);
+            if (visibleH > 0 && Math.abs(visibleH - sheetHeight) > 2) {
+              setSheetHeight(visibleH);
             }
           }}
         >
-          {/* Sürükleme Tutamaç Alanı */}
-          <View {...panResponder.panHandlers} style={styles.modalDragHandleZone}>
-            <View style={[styles.modalHandle, { backgroundColor: accentColor, shadowColor: accentColor }]} />
-          </View>
-
-          {/* Başlık Satırı */}
-          <View style={styles.modalHeaderRow}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1, paddingRight: 8 }}>
-              <View style={[styles.modalHeaderIconWrap, { borderColor: `${accentColor}40`, backgroundColor: `${accentColor}18` }]}>
-                {icon}
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.modalTitle}>{title}</Text>
-                <Text style={styles.modalDesc}>{subtitle}</Text>
-              </View>
+          {/* Üst Tutamaç ve Başlık Sürükleme Bölgesi */}
+          <View {...panResponder.panHandlers}>
+            <View style={styles.modalDragHandleZone}>
+              <View style={[styles.modalHandle, { backgroundColor: accentColor }]} />
             </View>
 
-            <TouchableOpacity
-              style={styles.modalCloseButtonRed}
-              onPress={() => {
-                Keyboard.dismiss();
-                closeSheet();
-              }}
-              hitSlop={10}
-              activeOpacity={0.7}
-              accessibilityRole="button"
-              accessibilityLabel="Kapat"
-            >
-              <CloseIcon size={14} color="#EF4444" />
-            </TouchableOpacity>
+            <View style={styles.modalHeaderRow}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 }}>
+                <View style={[styles.modalHeaderIconWrap, { borderColor: `${accentColor}40`, backgroundColor: `${accentColor}18` }]}>
+                  {icon}
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.modalTitle}>{title}</Text>
+                  <Text style={styles.modalDesc}>{subtitle}</Text>
+                </View>
+              </View>
+            </View>
           </View>
 
           {/* Metin Giriş Alanı */}
@@ -504,17 +520,21 @@ function FeedbackBottomSheetModal({
               ]}
               onPress={handleSubmit}
               activeOpacity={0.7}
-              disabled={!text.trim() || isSubmitting}
+              disabled={isSubmitting}
             >
               <Text style={styles.neonSaveBtnText}>
                 {isSubmitting ? 'Gönderiliyor...' : 'Gönder'}
               </Text>
             </TouchableOpacity>
           </View>
-
-          {/* Sonsuz Alt Uzantı Eteği */}
-          <View style={styles.sheetBottomExtension} pointerEvents="none" />
         </Animated.View>
+
+        <TopNeonToast
+          visible={modalToastVisible}
+          message={modalToastMsg}
+          tone="error"
+          onDismiss={dismissModalToast}
+        />
       </View>
     </Modal>
   );
@@ -876,31 +896,14 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 28,
     paddingHorizontal: 20,
     paddingTop: 10,
-    paddingBottom: 36,
+    paddingBottom: 36 + BOTTOM_SKIRT,
+    marginBottom: -BOTTOM_SKIRT,
     borderTopWidth: 1.5,
     borderLeftWidth: 1.5,
     borderRightWidth: 1.5,
     borderBottomWidth: 0,
     borderColor: 'rgba(139, 92, 246, 0.35)',
     borderTopColor: colors.amberLight,
-    shadowColor: colors.amberLight,
-    shadowOffset: { width: 0, height: -6 },
-    shadowOpacity: 0.35,
-    shadowRadius: 16,
-    elevation: 20,
-  },
-  sheetBottomExtension: {
-    position: 'absolute',
-    bottom: -1000,
-    left: -1.5,
-    right: -1.5,
-    height: 1000,
-    backgroundColor: '#0C101C',
-    borderLeftWidth: 1.5,
-    borderRightWidth: 1.5,
-    borderColor: 'rgba(139, 92, 246, 0.35)',
-    borderTopWidth: 0,
-    borderBottomWidth: 0,
   },
   modalDragHandleZone: {
     width: '100%',
@@ -914,14 +917,11 @@ const styles = StyleSheet.create({
     height: 4,
     borderRadius: 2,
     backgroundColor: colors.amberLight,
-    shadowColor: colors.amberLight,
-    shadowOpacity: 0.8,
-    shadowRadius: 6,
     alignSelf: 'center',
   },
   modalHeaderRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 16,
     marginTop: 4,
@@ -943,18 +943,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.textMuted,
     lineHeight: 16,
-    marginTop: 2,
-  },
-  modalCloseButtonRed: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    borderWidth: 1,
-    backgroundColor: 'rgba(239, 68, 68, 0.12)',
-    borderColor: 'rgba(239, 68, 68, 0.35)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
     marginTop: 2,
   },
   inputContainer: {

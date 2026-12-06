@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Alert,
   Animated,
   Easing,
   Keyboard,
@@ -19,6 +18,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import Svg, { Circle, Path } from 'react-native-svg';
+
+import { useFeedback } from '@/providers/feedback-provider';
 
 // ─── Renk Sabitleri (Cyber Dark Tasarım Dili) ───
 const colors = {
@@ -72,14 +73,6 @@ function ChevronRightIcon({ color = colors.cyan, size = 18 }: { color?: string; 
   );
 }
 
-function CloseIcon({ size = 14, color = '#EF4444' }: { size?: number; color?: string }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.4" d="M6 18L18 6M6 6l12 12" />
-    </Svg>
-  );
-}
-
 function HelpQuestionIcon({ size = 20, color = colors.cyan }: { size?: number; color?: string }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
@@ -113,6 +106,8 @@ const FAQ_ITEMS = [
     a: 'Yüklemek istediğiniz medyanın 25MB boyut sınırını aşmadığından ve galerinizin izinlerinin açık olduğundan emin olun.',
   },
 ];
+
+const FAQ_BOTTOM_SKIRT = 600;
 
 // ─── Sürüklenebilir SSS Alt Panosu ───
 function FAQBottomSheetModal({
@@ -181,6 +176,8 @@ function FAQBottomSheetModal({
             translateY.setValue(gestureState.dy);
             const progress = Math.max(0, 1 - gestureState.dy / 280);
             backdropAnim.setValue(progress);
+          } else {
+            translateY.setValue(Math.max(-32, gestureState.dy * 0.12));
           }
         },
         onPanResponderRelease: (_, gestureState) => {
@@ -238,9 +235,9 @@ function FAQBottomSheetModal({
             },
           ]}
           onLayout={(e) => {
-            const h = e.nativeEvent.layout.height;
-            if (h > 0 && Math.abs(h - sheetHeight) > 10) {
-              setSheetHeight(h);
+            const visibleH = Math.max(0, Math.ceil(e.nativeEvent.layout.height) - FAQ_BOTTOM_SKIRT);
+            if (visibleH > 0 && Math.abs(visibleH - sheetHeight) > 10) {
+              setSheetHeight(visibleH);
             }
           }}
         >
@@ -252,14 +249,6 @@ function FAQBottomSheetModal({
                 <HelpQuestionIcon size={18} color={colors.cyan} />
                 <Text style={modalStyles.modalTitle}>Sıkça Sorulan Sorular</Text>
               </View>
-              <TouchableOpacity
-                style={modalStyles.closeBtnRed}
-                onPress={() => closeSheet()}
-                activeOpacity={0.7}
-                hitSlop={10}
-              >
-                <CloseIcon size={14} color="#EF4444" />
-              </TouchableOpacity>
             </View>
           </View>
 
@@ -271,8 +260,6 @@ function FAQBottomSheetModal({
               </View>
             ))}
           </ScrollView>
-
-          <View style={modalStyles.sheetBottomExtension} pointerEvents="none" />
         </Animated.View>
       </View>
     </Modal>
@@ -282,6 +269,7 @@ function FAQBottomSheetModal({
 // ─── ANA BİLEŞEN: Hata Raporu (Adım 1) ───
 export default function BugReportScreen() {
   const router = useRouter();
+  const { showToast } = useFeedback();
   const [description, setDescription] = useState('');
   const [faqModalVisible, setFaqModalVisible] = useState(false);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
@@ -306,7 +294,11 @@ export default function BugReportScreen() {
 
   const handleNext = () => {
     if (!description.trim()) {
-      Alert.alert('Eksik Bilgi', 'Lütfen karşılaştığınız hatayı kısaca tarif edin.');
+      showToast({
+        tone: 'warning',
+        title: 'Eksik Bilgi',
+        message: 'Lütfen karşılaştığınız hatayı kısaca tarif edin.',
+      });
       return;
     }
 
@@ -558,13 +550,15 @@ const modalStyles = StyleSheet.create({
     backgroundColor: colors.cardBg,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    borderTopWidth: 1.2,
+    borderTopWidth: 1.5,
     borderLeftWidth: 1,
     borderRightWidth: 1,
+    borderBottomWidth: 0,
     borderColor: colors.cardBorder,
+    borderTopColor: colors.cyan,
     paddingHorizontal: 20,
-    paddingBottom: 30,
-    maxHeight: '80%',
+    paddingBottom: 30 + FAQ_BOTTOM_SKIRT,
+    marginBottom: -FAQ_BOTTOM_SKIRT,
   },
   dragZone: {
     paddingTop: 12,
@@ -594,16 +588,6 @@ const modalStyles = StyleSheet.create({
     fontWeight: '800',
     color: colors.text,
   },
-  closeBtnRed: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: colors.roseBg,
-    borderWidth: 1,
-    borderColor: colors.roseBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   faqItemCard: {
     backgroundColor: colors.cardBgInner,
     borderRadius: 12,
@@ -622,13 +606,5 @@ const modalStyles = StyleSheet.create({
     fontSize: 13,
     color: colors.textMuted,
     lineHeight: 19,
-  },
-  sheetBottomExtension: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: -1000,
-    height: 1000,
-    backgroundColor: colors.cardBg,
   },
 });

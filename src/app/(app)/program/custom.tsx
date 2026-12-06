@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -27,6 +26,7 @@ import {
 } from '@/components/ui/alert-panels';
 import { useProgram } from '@/hooks/use-program';
 import { useUser } from '@/hooks/use-user';
+import { useFeedback } from '@/providers/feedback-provider';
 import {
   DEFAULT_WEEKLY_SCHEDULE,
   WEEKDAYS,
@@ -110,6 +110,7 @@ export default function CustomProgramBuilderScreen() {
   const router = useRouter();
   const { user } = useUser();
   const { saveCustomProgram, isSaving } = useProgram();
+  const { showToast, showErrorNotice } = useFeedback();
 
   // Kullanıcının mevcut programını haftalık düzen ve textbox değerleriyle yükle
   const { weeks: loadedWeeks } = useMemo(
@@ -218,7 +219,11 @@ export default function CustomProgramBuilderScreen() {
 
   const handleRemoveWeek = (weekIdx: number) => {
     if (weeks.length <= 1) {
-      Alert.alert('Uyarı', 'En az 1 haftalık program bulunmalıdır.');
+      showToast({
+        tone: 'warning',
+        title: 'Sınır Uyarısı',
+        message: 'En az 1 haftalık program bulunmalıdır.',
+      });
       return;
     }
     hasEditedRef.current = true;
@@ -267,8 +272,12 @@ export default function CustomProgramBuilderScreen() {
         restDaysCount,
         scheduleRows,
       });
-    } catch (err: any) {
-      Alert.alert('Hata', err?.message || 'Program kaydedilemedi.');
+    } catch (err: unknown) {
+      showErrorNotice(err, {
+        title: 'Program Kaydedilemedi',
+        fallbackMessage:
+          'Özel programın kaydedilirken bir sorun oluştu. Bağlantını kontrol edip tekrar dene.',
+      });
     }
   };
 

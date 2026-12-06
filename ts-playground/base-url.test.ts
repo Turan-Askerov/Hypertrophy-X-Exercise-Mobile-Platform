@@ -29,14 +29,14 @@ assert.equal(httpErrorFrom(429, {}, "0").retryAfterSeconds, undefined);
 // 5xx: backend mesajı ne olursa olsun kendi mesajımız
 e = httpErrorFrom(500, { detail: "Profil güncellenirken hata oluştu" }, null);
 assert.equal(e.kind, "server");
-assert.equal(e.message, "Sunucuda bir sorun oluştu. Biraz sonra tekrar dene.");
+assert.equal(e.message, "Sunucu hatası. Lütfen daha sonra tekrar deneyin.");
 
 // gövde bozuk, boş ya da JSON değil
 assert.equal(httpErrorFrom(502, null, null).kind, "server");
 e = httpErrorFrom(404, "<html>Not Found</html>", null);
 assert.equal(e.kind, "client");
-assert.equal(e.message, "İstek tamamlanamadı (404).");
-assert.equal(httpErrorFrom(401, {}, null).message, "Oturum geçersiz.");
+assert.equal(e.message, "Aranan kayıt bulunamadı.");
+assert.equal(httpErrorFrom(401, {}, null).message, "Yetkisiz erişim. Lütfen tekrar giriş yapın.");
 assert.equal(httpErrorFrom(302, null, null).kind, "unknown");
 
 console.log("http-error testleri geçti ✅");

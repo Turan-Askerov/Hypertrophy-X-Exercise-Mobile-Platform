@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Dimensions,
   KeyboardAvoidingView,
   Modal,
@@ -23,7 +22,9 @@ import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
 import { expertApi } from '@/api/expert';
 import { ExpertPreferencesGateCard } from '@/components/expert/preferences-gate';
-import { TopNeonToast } from '@/components/ui/top-neon-toast';
+import { TopNeonToast, type TopNeonToastTone } from '@/components/ui/top-neon-toast';
+import { useFeedback } from '@/providers/feedback-provider';
+import { getUserErrorInfo, getUserErrorMessage } from '@/lib/user-error';
 import { useAIChatSessionDetail, useAIChatSessions } from '@/hooks/use-ai-chats';
 import { useExpertData } from '@/hooks/use-expert';
 import { useWorkouts } from '@/hooks/use-workouts';
@@ -510,7 +511,17 @@ export default function ExpertAnalysisScreen() {
   const [chatToDelete, setChatToDelete] = useState<SidebarChatItem | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [skillsModalOpen, setSkillsModalOpen] = useState(false);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const { showErrorNotice } = useFeedback();
+  const [toastState, setToastState] = useState<{
+    visible: boolean;
+    title?: string;
+    message: string;
+    tone: TopNeonToastTone;
+  }>({
+    visible: false,
+    message: '',
+    tone: 'success',
+  });
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -521,16 +532,42 @@ export default function ExpertAnalysisScreen() {
     };
   }, []);
 
-  const showToast = useCallback((message: string) => {
+  const dismissToast = useCallback(() => {
     if (toastTimerRef.current) {
       clearTimeout(toastTimerRef.current);
-    }
-    setToastMessage(message);
-    toastTimerRef.current = setTimeout(() => {
-      setToastMessage(null);
       toastTimerRef.current = null;
-    }, 2800);
+    }
+    setToastState((prev) => (prev.visible ? { ...prev, visible: false } : prev));
   }, []);
+
+  const showToast = useCallback(
+    (
+      input:
+        | string
+        | { message: string; title?: string; tone?: TopNeonToastTone; durationMs?: number }
+    ) => {
+      const normalized =
+        typeof input === 'string' ? { message: input, tone: 'success' as const } : input;
+      const tone: TopNeonToastTone = normalized.tone ?? 'success';
+      const durationMs =
+        normalized.durationMs ?? (tone === 'error' || tone === 'warning' ? 3600 : 2800);
+
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+      setToastState({
+        visible: true,
+        title: normalized.title,
+        message: normalized.message,
+        tone,
+      });
+      toastTimerRef.current = setTimeout(() => {
+        setToastState((prev) => ({ ...prev, visible: false }));
+        toastTimerRef.current = null;
+      }, durationMs);
+    },
+    []
+  );
 
   // AI Yapılandırma, Skills & Koç Tercihleri
   const [aiConfig, setAiConfig] = useState<AIConfigState>({
@@ -650,8 +687,9 @@ export default function ExpertAnalysisScreen() {
       await saveAIConfig(nextConfig);
       setSettingsOpen(false);
       showToast('API ayarları kaydedildi');
-    } catch {
-      Alert.alert('Hata', 'API ayarları kaydedilemedi.');
+    } catch (err: unknown) {
+      const info = getUserErrorInfo(err, 'API ayarları kaydedilemedi.', 'Kayıt Hatası');
+      showToast({ tone: 'error', title: info.title, message: info.message });
     }
   }, [draftApiKey, draftKeyMode, draftProvider, showToast]);
 
@@ -661,10 +699,11 @@ export default function ExpertAnalysisScreen() {
         title: 'hypertrophy-training-context.json',
         message: contextJson,
       });
-    } catch {
-      Alert.alert('Hata', 'JSON verisi paylaşılamadı.');
+    } catch (err: unknown) {
+      const info = getUserErrorInfo(err, 'JSON verisi paylaşılamadı.', 'Paylaşım Hatası');
+      showToast({ tone: 'error', title: info.title, message: info.message });
     }
-  }, [contextJson]);
+  }, [contextJson, showToast]);
 
   const handleToggleSkill = useCallback((skillId: AISkillId, locked: boolean) => {
     if (locked) return;
@@ -702,8 +741,13 @@ export default function ExpertAnalysisScreen() {
           onSuccess: () => {
             showToast('Kayıt silindi');
           },
-          onError: () => {
-            Alert.alert('Hata', 'Sohbet silinemedi. Lütfen tekrar dene.');
+          onError: (err) => {
+            const info = getUserErrorInfo(
+              err,
+              'Sohbet silinemedi. Lütfen tekrar dene.',
+              'Silme Hatası'
+            );
+            showToast({ tone: 'error', title: info.title, message: info.message });
           },
         });
       } else {
@@ -738,14 +782,19 @@ export default function ExpertAnalysisScreen() {
             data: { is_pinned: nextPinned },
           },
           {
-            onError: () => {
-              Alert.alert('Hata', 'Sabitleme durumu güncellenemedi.');
+            onError: (err) => {
+              const info = getUserErrorInfo(
+                err,
+                'Sabitleme durumu güncellenemedi.',
+                'Güncelleme Hatası'
+              );
+              showToast({ tone: 'error', title: info.title, message: info.message });
             },
           }
         );
       }
     },
-    [savedSessions, updateSessionMutation]
+    [savedSessions, showToast, updateSessionMutation]
   );
 
   const handleOpenRenameChat = useCallback((session: SidebarChatItem) => {
@@ -758,7 +807,11 @@ export default function ExpertAnalysisScreen() {
     if (!renameTarget) return;
     const trimmed = renameText.trim();
     if (!trimmed) {
-      Alert.alert('Uyarı', 'Sohbet başlığı boş bırakılamaz.');
+      showToast({
+        tone: 'warning',
+        title: 'Başlık Boş',
+        message: 'Sohbet başlığı boş bırakılamaz.',
+      });
       return;
     }
     const targetId = renameTarget.id;
@@ -776,8 +829,13 @@ export default function ExpertAnalysisScreen() {
           onSuccess: () => {
             showToast('Sohbet başlığı güncellendi');
           },
-          onError: () => {
-            Alert.alert('Hata', 'Sohbet başlığı güncellenemedi.');
+          onError: (err) => {
+            const info = getUserErrorInfo(
+              err,
+              'Sohbet başlığı güncellenemedi.',
+              'Güncelleme Hatası'
+            );
+            showToast({ tone: 'error', title: info.title, message: info.message });
           },
         }
       );
@@ -799,7 +857,11 @@ export default function ExpertAnalysisScreen() {
         }
 
         if (msgs.length === 0) {
-          Alert.alert('Bilgi', 'Bu sohbette henüz paylaşılacak mesaj bulunmuyor.');
+          showToast({
+            tone: 'info',
+            title: 'Paylaşılacak Mesaj Yok',
+            message: 'Bu sohbette henüz paylaşılacak mesaj bulunmuyor.',
+          });
           return;
         }
 
@@ -813,11 +875,12 @@ export default function ExpertAnalysisScreen() {
           title: session.title,
           message: formatted,
         });
-      } catch {
-        Alert.alert('Hata', 'Sohbet paylaşılamadı.');
+      } catch (err: unknown) {
+        const info = getUserErrorInfo(err, 'Sohbet paylaşılamadı.', 'Paylaşım Hatası');
+        showToast({ tone: 'error', title: info.title, message: info.message });
       }
     },
-    [localMessagesBySession, savedSessions]
+    [localMessagesBySession, savedSessions, showToast]
   );
 
   const handleSend = useCallback(
@@ -902,15 +965,19 @@ export default function ExpertAnalysisScreen() {
           .then(() => {
             setPendingSession((curr) => (curr?.id === targetSessionId ? null : curr));
           })
-          .catch(() => {
-            Alert.alert(
-              'Kayıt Hatası',
-              'Yanıt alındı ancak sohbet geçmişi sunucuya kaydedilemedi.'
-            );
+          .catch((syncErr: unknown) => {
+            showErrorNotice(syncErr, {
+              tone: 'warning',
+              title: 'Sohbet Geçmişi Kaydedilemedi',
+              fallbackMessage:
+                'Yapay zeka yanıtı alındı ancak sohbet geçmişi sunucuya kaydedilemedi. Bağlantını kontrol et.',
+            });
           });
       } catch (err: unknown) {
-        const msg =
-          err instanceof Error ? err.message : 'Yapay zeka yanıt verirken bir hata oluştu.';
+        const msg = getUserErrorMessage(
+          err,
+          'Yapay zeka yanıt verirken bir hata oluştu. Bağlantını kontrol edip tekrar dene.'
+        );
         const errMsg: ChatMessageItem = {
           id: `e-${Date.now()}`,
           role: 'assistant',
@@ -940,6 +1007,7 @@ export default function ExpertAnalysisScreen() {
       inputText,
       isSending,
       scrollToBottom,
+      showErrorNotice,
     ]
   );
 
@@ -1016,8 +1084,8 @@ export default function ExpertAnalysisScreen() {
               <View style={styles.apiWarningTextCol}>
                 <Text style={styles.apiWarningTitle}>API Anahtarı Gerekli</Text>
                 <Text style={styles.apiWarningDesc}>
-                  Sohbeti başlatmak için .env dosyasına EXPO_PUBLIC_GEMINI_API_KEY ekle veya
-                  aşağıdan kendi API anahtarını gir.
+                  Sohbeti başlatmak için yapay zeka ayarlarından kendi API anahtarını ekle veya
+                  varsayılan anahtarı etkinleştir.
                 </Text>
               </View>
               <TouchableOpacity
@@ -1434,7 +1502,7 @@ export default function ExpertAnalysisScreen() {
                   <Text style={styles.drawerUserPlan} numberOfLines={1}>
                     {aiConfig.keyMode === 'custom_byok'
                       ? AI_PROVIDER_META[aiConfig.provider].label
-                      : 'Gemini 3.5 · .env'}
+                      : 'Gemini 3.5 · Varsayılan'}
                   </Text>
                 </View>
               </View>
@@ -1721,9 +1789,11 @@ export default function ExpertAnalysisScreen() {
           ) : null}
 
           <TopNeonToast
-            visible={toastMessage !== null && drawerOpen}
-            message={toastMessage ?? ''}
-            onDismiss={() => setToastMessage(null)}
+            visible={toastState.visible && drawerOpen}
+            title={toastState.title}
+            message={toastState.message}
+            tone={toastState.tone}
+            onDismiss={dismissToast}
           />
         </View>
       </Modal>
@@ -1771,7 +1841,7 @@ export default function ExpertAnalysisScreen() {
                       draftKeyMode === 'app_default' && styles.segmentBtnTextActive,
                     ]}
                   >
-                    Hazır Anahtar (.env)
+                    Hazır Anahtar
                   </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
@@ -1797,12 +1867,12 @@ export default function ExpertAnalysisScreen() {
                 <View style={styles.envInfoBox}>
                   <Text style={styles.envInfoTitle}>
                     {hasEnvKey
-                      ? '✓ .env Gemini API Anahtarı Algılandı'
-                      : '⚠ .env İçinde Anahtar Boş'}
+                      ? '✓ Hazır Yapay Zeka Anahtarı Aktif'
+                      : '⚠ Hazır Anahtar Şu An Aktif Değil'}
                   </Text>
                   <Text style={styles.envInfoDesc}>
-                    Geliştirme ortamında `.env` dosyasındaki `EXPO_PUBLIC_GEMINI_API_KEY`
-                    değerini kullanır (Google AI Studio · gemini-3.5-flash-lite).
+                    Uygulamanın varsayılan Gemini 3.5 Flash Lite servisini kullanır. Dilersen
+                    yukarıdan kendi API anahtarını da tanımlayabilirsin.
                   </Text>
                 </View>
               ) : (
@@ -1880,6 +1950,13 @@ export default function ExpertAnalysisScreen() {
               </TouchableOpacity>
             </View>
           </KeyboardAvoidingView>
+          <TopNeonToast
+            visible={toastState.visible && settingsOpen}
+            title={toastState.title}
+            message={toastState.message}
+            tone={toastState.tone}
+            onDismiss={dismissToast}
+          />
         </View>
       </Modal>
 
@@ -1955,9 +2032,11 @@ export default function ExpertAnalysisScreen() {
       </Modal>
 
       <TopNeonToast
-        visible={toastMessage !== null && !drawerOpen}
-        message={toastMessage ?? ''}
-        onDismiss={() => setToastMessage(null)}
+        visible={toastState.visible && !drawerOpen && !settingsOpen}
+        title={toastState.title}
+        message={toastState.message}
+        tone={toastState.tone}
+        onDismiss={dismissToast}
       />
     </SafeAreaView>
   );

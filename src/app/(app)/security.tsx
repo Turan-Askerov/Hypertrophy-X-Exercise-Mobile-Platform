@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Keyboard,
   KeyboardAvoidingView,
   Modal,
@@ -18,11 +17,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
+import { AppNoticeModal } from '@/components/ui/alert-panels';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { TopNeonToast } from '@/components/ui/top-neon-toast';
+import { TopNeonToast, type TopNeonToastTone } from '@/components/ui/top-neon-toast';
 import { useUser } from '@/hooks/use-user';
 import { formatLocalTimestampTrDate } from '@/lib/rpe';
+import { getUserErrorInfo } from '@/lib/user-error';
 
 // ─── Renk Token'ları (Cyber Dark Paleti) ───
 const colors = {
@@ -272,7 +273,22 @@ export default function SecurityScreen() {
   const emailCardY = useRef(0);
   const passwordCardY = useRef(0);
   const [keyboardPadding, setKeyboardPadding] = useState(0);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastState, setToastState] = useState<{
+    visible: boolean;
+    title?: string;
+    message: string;
+    tone: TopNeonToastTone;
+  }>({
+    visible: false,
+    message: '',
+    tone: 'success',
+  });
+  const [otpModalNotice, setOtpModalNotice] = useState<{
+    visible: boolean;
+    eyebrowText?: string;
+    title: string;
+    message: string;
+  } | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -283,16 +299,42 @@ export default function SecurityScreen() {
     };
   }, []);
 
-  const showToast = useCallback((message: string) => {
+  const dismissToast = useCallback(() => {
     if (toastTimerRef.current) {
       clearTimeout(toastTimerRef.current);
-    }
-    setToastMessage(message);
-    toastTimerRef.current = setTimeout(() => {
-      setToastMessage(null);
       toastTimerRef.current = null;
-    }, 2800);
+    }
+    setToastState((prev) => (prev.visible ? { ...prev, visible: false } : prev));
   }, []);
+
+  const showToast = useCallback(
+    (
+      input:
+        | string
+        | { message: string; title?: string; tone?: TopNeonToastTone; durationMs?: number }
+    ) => {
+      const normalized =
+        typeof input === 'string' ? { message: input, tone: 'success' as const } : input;
+      const tone: TopNeonToastTone = normalized.tone ?? 'success';
+      const durationMs =
+        normalized.durationMs ?? (tone === 'error' || tone === 'warning' ? 3600 : 2800);
+
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+      setToastState({
+        visible: true,
+        title: normalized.title,
+        message: normalized.message,
+        tone,
+      });
+      toastTimerRef.current = setTimeout(() => {
+        setToastState((prev) => ({ ...prev, visible: false }));
+        toastTimerRef.current = null;
+      }, durationMs);
+    },
+    []
+  );
 
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
@@ -331,14 +373,19 @@ export default function SecurityScreen() {
     Keyboard.dismiss();
     const trimmed = newEmail.trim();
     if (!isValidEmailAddress(trimmed)) {
-      Alert.alert(
-        'Geçersiz E-posta',
-        'Lütfen geçerli bir e-posta adresi yazın (örn: ad@gmail.com)'
-      );
+      showToast({
+        tone: 'warning',
+        title: 'Geçersiz E-posta',
+        message: 'Lütfen geçerli bir e-posta adresi yazın (örn: ad@gmail.com)',
+      });
       return;
     }
     if (user?.email && trimmed.toLowerCase() === user.email.toLowerCase()) {
-      Alert.alert('Uyarı', 'Girdiğiniz e-posta adresi mevcut adresinizle aynıdır.');
+      showToast({
+        tone: 'warning',
+        title: 'Aynı E-posta Adresi',
+        message: 'Girdiğiniz e-posta adresi mevcut adresinizle aynıdır.',
+      });
       return;
     }
 
@@ -348,8 +395,13 @@ export default function SecurityScreen() {
       setMaskedEmailNotice(res.masked_email || trimmed);
       setEmailStep('confirm');
       showToast('Doğrulama kodu gönderildi');
-    } catch (err: any) {
-      Alert.alert('Hata', err?.message || 'E-posta doğrulama kodu gönderilemedi.');
+    } catch (err: unknown) {
+      const info = getUserErrorInfo(
+        err,
+        'E-posta doğrulama kodu gönderilemedi.',
+        'Kod Gönderilemedi'
+      );
+      showToast({ tone: 'error', title: info.title, message: info.message });
     }
   };
 
@@ -357,7 +409,11 @@ export default function SecurityScreen() {
     Keyboard.dismiss();
     const trimmedCode = emailOtpCode.trim();
     if (trimmedCode.length !== 6) {
-      Alert.alert('Geçersiz Kod', 'Lütfen 6 haneli doğrulama kodunu eksiksiz girin.');
+      showToast({
+        tone: 'warning',
+        title: 'Geçersiz Kod',
+        message: 'Lütfen 6 haneli doğrulama kodunu eksiksiz girin.',
+      });
       return;
     }
 
@@ -374,8 +430,13 @@ export default function SecurityScreen() {
       setEmailOtpToken('');
       setMaskedEmailNotice('');
       refetch();
-    } catch (err: any) {
-      Alert.alert('Hata', err?.message || 'Kod doğrulanamadı. Lütfen tekrar deneyin.');
+    } catch (err: unknown) {
+      const info = getUserErrorInfo(
+        err,
+        'Kod doğrulanamadı. Lütfen tekrar deneyin.',
+        'Doğrulama Hatası'
+      );
+      showToast({ tone: 'error', title: info.title, message: info.message });
     }
   };
 
@@ -391,15 +452,27 @@ export default function SecurityScreen() {
   const handleRequestPassword = async () => {
     Keyboard.dismiss();
     if (!oldPassword) {
-      Alert.alert('Eksik Bilgi', 'Lütfen mevcut şifrenizi girin.');
+      showToast({
+        tone: 'warning',
+        title: 'Eksik Bilgi',
+        message: 'Lütfen mevcut şifrenizi girin.',
+      });
       return;
     }
     if (newPassword.length < 6) {
-      Alert.alert('Şifre Zayıf', 'Yeni şifreniz en az 6 karakterden oluşmalıdır.');
+      showToast({
+        tone: 'warning',
+        title: 'Şifre Zayıf',
+        message: 'Yeni şifreniz en az 6 karakterden oluşmalıdır.',
+      });
       return;
     }
     if (oldPassword === newPassword) {
-      Alert.alert('Uyarı', 'Yeni şifreniz mevcut şifrenizle aynı olamaz.');
+      showToast({
+        tone: 'warning',
+        title: 'Geçersiz Şifre',
+        message: 'Yeni şifreniz mevcut şifrenizle aynı olamaz.',
+      });
       return;
     }
 
@@ -411,10 +484,16 @@ export default function SecurityScreen() {
       setPasswordOtpToken(res.token);
       setMaskedPasswordNotice(res.masked_email || user?.email || 'kayıtlı e-posta adresinize');
       setPasswordOtpCode('');
+      setOtpModalNotice(null);
       setPasswordOtpModalVisible(true);
       showToast('Doğrulama kodu gönderildi');
-    } catch (err: any) {
-      Alert.alert('Hata', err?.message || 'Şifre değiştirme talebi gerçekleştirilemedi.');
+    } catch (err: unknown) {
+      const info = getUserErrorInfo(
+        err,
+        'Şifre değiştirme talebi gerçekleştirilemedi.',
+        'Talep Gönderilemedi'
+      );
+      showToast({ tone: 'error', title: info.title, message: info.message });
     }
   };
 
@@ -422,7 +501,11 @@ export default function SecurityScreen() {
     Keyboard.dismiss();
     const trimmedCode = passwordOtpCode.trim();
     if (trimmedCode.length !== 6) {
-      Alert.alert('Geçersiz Kod', 'Lütfen e-postanıza gelen 6 haneli güvenlik kodunu girin.');
+      showToast({
+        tone: 'warning',
+        title: 'Geçersiz Kod',
+        message: 'Lütfen e-postanıza gelen 6 haneli güvenlik kodunu girin.',
+      });
       return;
     }
 
@@ -431,6 +514,7 @@ export default function SecurityScreen() {
         token: passwordOtpToken,
         code: trimmedCode,
       });
+      setOtpModalNotice(null);
       setPasswordOtpModalVisible(false);
       showToast('Şifreniz Başarıyla Değiştirilmiştir');
       setLocalPasswordChangedDate(res.password_changed_at || new Date().toISOString());
@@ -439,13 +523,24 @@ export default function SecurityScreen() {
       setPasswordOtpCode('');
       setPasswordOtpToken('');
       setMaskedPasswordNotice('');
-    } catch (err: any) {
-      Alert.alert('Hata', err?.message || 'Şifre onaylanamadı. Kod geçersiz veya süresi dolmuş.');
+    } catch (err: unknown) {
+      const info = getUserErrorInfo(
+        err,
+        'Şifre onaylanamadı. Kod geçersiz veya süresi dolmuş olabilir.',
+        'Şifre Değiştirilemedi'
+      );
+      setOtpModalNotice({
+        visible: true,
+        eyebrowText: info.reasonLabel,
+        title: 'Şifre Değiştirilemedi',
+        message: info.message,
+      });
     }
   };
 
   const handleCancelPassword = () => {
     Keyboard.dismiss();
+    setOtpModalNotice(null);
     setPasswordOtpModalVisible(false);
     setPasswordOtpCode('');
     setPasswordOtpToken('');
@@ -880,18 +975,32 @@ export default function SecurityScreen() {
 
             {/* Pano açıkken bile üst bildirim arka planda sönük kalmaz, en önde net görünür */}
             <TopNeonToast
-              visible={toastMessage !== null}
-              message={toastMessage ?? ''}
-              onDismiss={() => setToastMessage(null)}
+              visible={toastState.visible}
+              title={toastState.title}
+              message={toastState.message}
+              tone={toastState.tone}
+              onDismiss={dismissToast}
+            />
+
+            <AppNoticeModal
+              visible={Boolean(otpModalNotice?.visible)}
+              inlineOverlay
+              tone="error"
+              eyebrowText={otpModalNotice?.eyebrowText}
+              title={otpModalNotice?.title ?? ''}
+              message={otpModalNotice?.message ?? ''}
+              onClose={() => setOtpModalNotice(null)}
             />
           </View>
         </Modal>
       ) : null}
 
       <TopNeonToast
-        visible={toastMessage !== null && !passwordOtpModalVisible}
-        message={toastMessage ?? ''}
-        onDismiss={() => setToastMessage(null)}
+        visible={toastState.visible && !passwordOtpModalVisible}
+        title={toastState.title}
+        message={toastState.message}
+        tone={toastState.tone}
+        onDismiss={dismissToast}
       />
     </SafeAreaView>
   );

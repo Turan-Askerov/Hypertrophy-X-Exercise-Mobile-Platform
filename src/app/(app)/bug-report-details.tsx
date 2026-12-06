@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   Keyboard,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -23,6 +23,7 @@ import * as ImagePicker from 'expo-image-picker';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
 import { supportApi } from '@/api/support';
+import { useFeedback } from '@/providers/feedback-provider';
 
 // ─── Renk Sabitleri (Cyber Dark Tasarım Dili) ───
 const colors = {
@@ -140,6 +141,7 @@ function RadioOptionItem({
 export default function BugReportDetailsScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ description?: string }>();
+  const { showErrorToast, showNotice, showErrorNotice } = useFeedback();
 
   // Form State'leri (Görsellerdeki 5 Soru + Medya + Ek Bilgi)
   const [selectedMedia, setSelectedMedia] = useState<ImagePicker.ImagePickerAsset | null>(null);
@@ -183,10 +185,19 @@ export default function BugReportDetailsScreen() {
     try {
       const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
-        Alert.alert(
-          'İzin Gerekli',
-          'Ekran görüntüsü veya video ekleyebilmek için galeri erişim izni vermeniz gerekmektedir.'
-        );
+        showNotice({
+          tone: 'warning',
+          eyebrowText: 'İZİN GEREKLİ',
+          title: 'Galeri İzni Gerekli',
+          message:
+            'Ekran görüntüsü veya video ekleyebilmek için cihaz ayarlarından galeri erişim izni vermen gerekiyor.',
+          showCancel: true,
+          cancelLabel: 'Vazgeç',
+          actionLabel: 'Ayarları Aç',
+          onAction: () => {
+            Linking.openSettings().catch(() => {});
+          },
+        });
         return;
       }
 
@@ -200,8 +211,8 @@ export default function BugReportDetailsScreen() {
       if (!result.canceled && result.assets && result.assets.length > 0) {
         setSelectedMedia(result.assets[0]);
       }
-    } catch {
-      Alert.alert('Hata', 'Medya seçilirken bir sorun oluştu.');
+    } catch (err) {
+      showErrorToast(err, 'Medya seçilirken bir sorun oluştu.', 'Medya Hatası');
     }
   };
 
@@ -260,11 +271,11 @@ export default function BugReportDetailsScreen() {
       setSuccessModalVisible(true);
     } catch (err: unknown) {
       setSubmitting(false);
-      const errMsg =
-        err instanceof Error && err.message
-          ? err.message
-          : 'Rapor gönderilirken bir sorun oluştu. Lütfen tekrar deneyin.';
-      Alert.alert('Hata', errMsg);
+      showErrorNotice(err, {
+        title: 'Rapor Gönderilemedi',
+        fallbackMessage:
+          'Hata raporu gönderilirken bir sorun oluştu. Bağlantını kontrol edip tekrar dene.',
+      });
     }
   };
 
@@ -526,7 +537,7 @@ export default function BugReportDetailsScreen() {
               onPress={handleFinish}
               activeOpacity={0.8}
             >
-              <Text style={styles.successFinishBtnText}>Anladım, Kapat</Text>
+              <Text style={styles.successFinishBtnText}>Kapat</Text>
             </TouchableOpacity>
           </View>
         </View>
