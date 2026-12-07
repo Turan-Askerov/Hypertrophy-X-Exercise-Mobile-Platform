@@ -1304,71 +1304,114 @@ export default function DashboardScreen() {
   const isProgrammaticMonthScrollRef = useRef<boolean>(false);
   const [activeMonthIndex, setActiveMonthIndex] = useState<number>(11);
   // Gün kartı daima seçili kalır (varsayılan: bugün)
-  const [selectedMonthIso, setSelectedMonthIso] = useState<string>(todayIso);
-  const [displayedDetailIso, setDisplayedDetailIso] = useState<string>(todayIso);
-  const displayedDetailIsoRef = useRef<string>(displayedDetailIso);
+  const [detailTransition, setDetailTransition] = useState<{
+    seq: number;
+    currentIso: string;
+    exitingIso: string | null;
+    direction: 1 | -1;
+  }>(() => ({
+    seq: 0,
+    currentIso: todayIso,
+    exitingIso: null,
+    direction: 1,
+  }));
+  const selectedMonthIso = detailTransition.currentIso;
+  const exitingDetailIso = detailTransition.exitingIso;
+  const detailSlideDirection = detailTransition.direction;
+  const selectedMonthIsoRef = useRef<string>(todayIso);
 
-  useEffect(() => {
-    displayedDetailIsoRef.current = displayedDetailIso;
-  }, [displayedDetailIso]);
+  // Seçili gün detay kartı içeriği için yatay sayfa geçişiyle birebir kayma + ölçek animasyonu
+  const [monthDetailProgress] = useState(() => new Animated.Value(1));
 
-  // Seçili gün detay kartı içeriği için yavaş, yumuşak (soft cross-dissolve) geçiş animasyonu
-  const [monthDetailFadeAnim] = useState(() => new Animated.Value(1));
-  const [monthDetailDriftAnim] = useState(() => new Animated.Value(0));
-
-  useEffect(() => {
-    if (selectedMonthIso === displayedDetailIsoRef.current) {
-      return;
-    }
-    let cancelled = false;
-    monthDetailFadeAnim.stopAnimation();
-    monthDetailDriftAnim.stopAnimation();
-
-    // 1. Aşama: Mevcut içerik yumuşakça solar
-    Animated.parallel([
-      Animated.timing(monthDetailFadeAnim, {
-        toValue: 0,
-        duration: 190,
-        easing: Easing.out(Easing.ease),
-        useNativeDriver: Platform.OS !== 'web',
-      }),
-      Animated.timing(monthDetailDriftAnim, {
-        toValue: -6,
-        duration: 190,
-        easing: Easing.out(Easing.ease),
-        useNativeDriver: Platform.OS !== 'web',
-      }),
-    ]).start(({ finished }) => {
-      if (cancelled || !finished) return;
-      // 2. Aşama: İçerik görünmezken güncellenir ve uzun/yumuşak (540ms) süzülerek yüklenir
-      setDisplayedDetailIso(selectedMonthIso);
-      monthDetailDriftAnim.setValue(10);
-
-      Animated.parallel([
-        Animated.timing(monthDetailFadeAnim, {
-          toValue: 1,
-          duration: 540,
-          easing: Easing.inOut(Easing.quad),
-          useNativeDriver: Platform.OS !== 'web',
-        }),
-        Animated.timing(monthDetailDriftAnim, {
-          toValue: 0,
-          duration: 540,
-          easing: Easing.inOut(Easing.quad),
-          useNativeDriver: Platform.OS !== 'web',
-        }),
-      ]).start();
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedMonthIso, monthDetailFadeAnim, monthDetailDriftAnim]);
-
-  const handleSelectMonthDay = React.useCallback((cellIso: string) => {
-    // Aynı güne tekrar basıldığında detay kartını kapatma, seçili kalsın
-    setSelectedMonthIso((prev) => (prev === cellIso ? prev : cellIso));
+  const selectMonthIso = React.useCallback((nextIso: string) => {
+    const prevIso = selectedMonthIsoRef.current;
+    if (nextIso === prevIso) return;
+    const dir: 1 | -1 = nextIso > prevIso ? 1 : -1;
+    selectedMonthIsoRef.current = nextIso;
+    setDetailTransition((prev) => ({
+      seq: prev.seq + 1,
+      currentIso: nextIso,
+      exitingIso: prevIso,
+      direction: dir,
+    }));
   }, []);
+
+  useEffect(() => {
+    if (detailTransition.seq === 0) return;
+    let active = true;
+    const seq = detailTransition.seq;
+    monthDetailProgress.stopAnimation();
+    monthDetailProgress.setValue(0);
+    Animated.timing(monthDetailProgress, {
+      toValue: 1,
+      duration: 280,
+      easing: Easing.bezier(0.22, 1, 0.36, 1),
+      useNativeDriver: Platform.OS !== 'web',
+    }).start(({ finished }) => {
+      if (active && finished) {
+        setDetailTransition((prev) =>
+          prev.seq === seq ? { ...prev, exitingIso: null } : prev
+        );
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [detailTransition.seq, monthDetailProgress]);
+
+  const { enteringDetailStyle, exitingDetailStyle } = useMemo(
+    () => ({
+      enteringDetailStyle: {
+        opacity: monthDetailProgress.interpolate({
+          inputRange: [0, 0.35, 1],
+          outputRange: [0, 0.25, 1],
+        }),
+        transform: [
+          {
+            translateX: monthDetailProgress.interpolate({
+              inputRange: [0, 1],
+              outputRange: [detailSlideDirection * 56, 0],
+            }),
+          },
+          {
+            scale: monthDetailProgress.interpolate({
+              inputRange: [0, 1],
+              outputRange: [0.955, 1],
+            }),
+          },
+        ],
+      },
+      exitingDetailStyle: {
+        opacity: monthDetailProgress.interpolate({
+          inputRange: [0, 0.65, 1],
+          outputRange: [1, 0.25, 0],
+        }),
+        transform: [
+          {
+            translateX: monthDetailProgress.interpolate({
+              inputRange: [0, 1],
+              outputRange: [0, -detailSlideDirection * 56],
+            }),
+          },
+          {
+            scale: monthDetailProgress.interpolate({
+              inputRange: [0, 1],
+              outputRange: [1, 0.955],
+            }),
+          },
+        ],
+      },
+    }),
+    [monthDetailProgress, detailSlideDirection]
+  );
+
+  const handleSelectMonthDay = React.useCallback(
+    (cellIso: string) => {
+      // Aynı güne tekrar basıldığında detay kartını kapatma, seçili kalsın
+      selectMonthIso(cellIso);
+    },
+    [selectMonthIso]
+  );
 
   const activeWeekIndexRef = useRef(activeWeekIndex);
   const activeMonthIndexRef = useRef(activeMonthIndex);
@@ -2052,30 +2095,29 @@ export default function DashboardScreen() {
       setActiveMonthIndex(targetIdx);
       const targetMonthIso = allMonthsData[targetIdx]?.monthIso;
       if (!targetMonthIso) return;
-      setSelectedMonthIso((prev) => {
-        if (prev.startsWith(targetMonthIso)) {
-          return prev;
-        }
-        return getDefaultIsoForMonth(targetMonthIso, todayIso, prev);
-      });
+      const currentIso = selectedMonthIsoRef.current;
+      if (!currentIso.startsWith(targetMonthIso)) {
+        selectMonthIso(getDefaultIsoForMonth(targetMonthIso, todayIso, currentIso));
+      }
     },
-    [allMonthsData, todayIso]
+    [allMonthsData, todayIso, selectMonthIso]
   );
 
-  // Aylık yatay kaydırmada aktif ay başlığını ve gün seçimini canlı güncelle
+  // Aylık yatay kaydırmada aktif ay başlığını canlı güncelle (kart geçişi durduğunda tek sefer tetiklenir)
   useEffect(() => {
     const maxIndex = Math.max(0, allMonthsData.length - 1);
     const listenerId = monthScrollX.addListener(({ value }) => {
       if (isProgrammaticMonthScrollRef.current || monthGridWidth <= 0) return;
       const idx = Math.max(0, Math.min(maxIndex, Math.round(value / monthGridWidth)));
       if (idx !== activeMonthIndexRef.current) {
-        syncMonthIndexAndSelection(idx);
+        activeMonthIndexRef.current = idx;
+        setActiveMonthIndex(idx);
       }
     });
     return () => {
       monthScrollX.removeListener(listenerId);
     };
-  }, [allMonthsData.length, monthGridWidth, monthScrollX, syncMonthIndexAndSelection]);
+  }, [allMonthsData.length, monthGridWidth, monthScrollX]);
 
   const handlePrevMonth = () => {
     if (activeMonthIndex > 0) {
@@ -2095,136 +2137,206 @@ export default function DashboardScreen() {
     }
   };
 
-  // Seçili günün seans detay bilgileri (displayedDetailIso ile yumuşak cross-dissolve sonrası gösterilir)
-  const selectedDayInfo = useMemo(() => {
-    if (!displayedDetailIso) {
-      return null;
-    }
-    const realW = workoutDatesMap.get(displayedDetailIso);
-    const isToday = displayedDetailIso === todayIso;
-    const isFuture = displayedDetailIso > todayIso;
+  // Seçili günün seans detay bilgileri (anlık güncellenir, geç metin atlaması yapmaz)
+  const resolveMonthDayInfo = React.useCallback(
+    (targetIso: string) => {
+      if (!targetIso) {
+        return null;
+      }
+      const realW = workoutDatesMap.get(targetIso);
+      const isToday = targetIso === todayIso;
+      const isFuture = targetIso > todayIso;
 
-    // 1. Gerçek Yapılmış Antrenman
-    if (realW) {
-      const realSets =
-        realW.exercises?.reduce((sum, ex) => sum + (ex.sets_data?.length || 0), 0) || 0;
-      const setDisplay =
-        realSets > 0 ? `${realSets} Set` : `${realW.exercises?.length || 4} Egzersiz`;
+      // 1. Gerçek Yapılmış Antrenman
+      if (realW) {
+        const realSets =
+          realW.exercises?.reduce((sum, ex) => sum + (ex.sets_data?.length || 0), 0) || 0;
+        const setDisplay =
+          realSets > 0 ? `${realSets} Set` : `${realW.exercises?.length || 4} Egzersiz`;
 
-      const uniqueMuscles = Array.from(
-        new Set(realW.exercises?.map((e) => e.muscle_group).filter(Boolean))
-      );
-      const kind = getSessionKind(realW.session_type);
-      const muscles =
-        uniqueMuscles.length > 0
-          ? uniqueMuscles.join(' · ')
-          : (SESSION_DEFAULT_FOCUS[kind || 'other'] || 'Tüm Vücut');
+        const uniqueMuscles = Array.from(
+          new Set(realW.exercises?.map((e) => e.muscle_group).filter(Boolean))
+        );
+        const kind = getSessionKind(realW.session_type);
+        const muscles =
+          uniqueMuscles.length > 0
+            ? uniqueMuscles.join(' · ')
+            : (SESSION_DEFAULT_FOCUS[kind || 'other'] || 'Tüm Vücut');
 
-      const rawNote = realW.notes?.replace(/\s+/g, ' ').trim() || '';
-      const NOTE_MAX_CHARS = 42;
-      const truncatedNote = rawNote
-        ? rawNote.length > NOTE_MAX_CHARS
-          ? `${rawNote.slice(0, NOTE_MAX_CHARS - 3).trimEnd()}...`
-          : rawNote
-        : '';
+        const rawNote = realW.notes?.replace(/\s+/g, ' ').trim() || '';
+        const NOTE_MAX_CHARS = 42;
+        const truncatedNote = rawNote
+          ? rawNote.length > NOTE_MAX_CHARS
+            ? `${rawNote.slice(0, NOTE_MAX_CHARS - 3).trimEnd()}...`
+            : rawNote
+          : '';
 
-      return {
-        sessionType: formatSessionTitle(realW.session_type),
-        totalSets: setDisplay,
-        subtitleText: truncatedNote || muscles,
-        hasNote: Boolean(truncatedNote),
-        statusBadge: isToday ? 'Bugün Tamamlandı ✓' : 'Tamamlandı ✓',
-        statusType: 'done' as const,
-      };
-    }
+        return {
+          sessionType: formatSessionTitle(realW.session_type),
+          totalSets: setDisplay,
+          subtitleText: truncatedNote || muscles,
+          hasNote: Boolean(truncatedNote),
+          statusBadge: isToday ? 'Bugün Tamamlandı ✓' : 'Tamamlandı ✓',
+          statusType: 'done' as const,
+        };
+      }
 
-    // Seçilen günün haftalık plandaki karşılığını bul
-    const [y, m, d] = displayedDetailIso.split('-').map(Number);
-    const cellDate = new Date(y, m - 1, d);
-    const dayIdx = (cellDate.getDay() + 6) % 7;
-    const planned = baseProgram[dayIdx] || DEFAULT_WEEKLY_SCHEDULE[dayIdx];
-    const kind = getSessionKind(planned.type);
-    const focusMuscles =
-      planned.focus || SESSION_DEFAULT_FOCUS[kind || 'other'] || 'Genel Kuvvet & Hipertrofi';
+      // Seçilen günün haftalık plandaki karşılığını bul
+      const [y, m, d] = targetIso.split('-').map(Number);
+      const cellDate = new Date(y, m - 1, d);
+      const dayIdx = (cellDate.getDay() + 6) % 7;
+      const planned = baseProgram[dayIdx] || DEFAULT_WEEKLY_SCHEDULE[dayIdx];
+      const kind = getSessionKind(planned.type);
+      const focusMuscles =
+        planned.focus || SESSION_DEFAULT_FOCUS[kind || 'other'] || 'Genel Kuvvet & Hipertrofi';
 
-    // 2. Bugün (Henüz girilmemişse)
-    if (isToday) {
+      // 2. Bugün (Henüz girilmemişse)
+      if (isToday) {
+        if (planned.isRest) {
+          return {
+            sessionType: 'Dinlenme Günü',
+            totalSets: '0 Set',
+            subtitleText: 'Toparlanma ve Dinlenme',
+            hasNote: false,
+            statusBadge: 'Bugün Dinlenme ☾',
+            statusType: 'rest' as const,
+          };
+        }
+        const setsEst =
+          todayExercisesList.length > 0
+            ? `${todayExercisesList.length * 3} Set`
+            : '14 Set';
+        return {
+          sessionType: todayCard.title || formatSessionTitle(planned.type),
+          totalSets: setsEst,
+          subtitleText: todayCard.subtitle || focusMuscles,
+          hasNote: false,
+          statusBadge: 'Bugünün Planı 🔥',
+          statusType: 'today' as const,
+        };
+      }
+
+      // 3. Geçmiş Gün (Antrenman yapılmamış)
+      if (!isFuture) {
+        if (planned.isRest) {
+          return {
+            sessionType: 'Dinlenme Günü',
+            totalSets: '0 Set',
+            subtitleText: 'Toparlanma ve Dinlenme',
+            hasNote: false,
+            statusBadge: 'Dinlenme ☾',
+            statusType: 'rest' as const,
+          };
+        }
+        return {
+          sessionType: formatSessionTitle(planned.type),
+          totalSets: '0',
+          subtitleText: focusMuscles,
+          hasNote: false,
+          statusBadge: 'Kaçırıldı !',
+          statusType: 'missed' as const,
+        };
+      }
+
+      // 4. Gelecek Gün (Planlanan)
       if (planned.isRest) {
         return {
           sessionType: 'Dinlenme Günü',
           totalSets: '0 Set',
           subtitleText: 'Toparlanma ve Dinlenme',
           hasNote: false,
-          statusBadge: 'Bugün Dinlenme ☾',
+          statusBadge: 'Planlanan Dinlenme',
           statusType: 'rest' as const,
         };
       }
-      const setsEst =
-        todayExercisesList.length > 0
-          ? `${todayExercisesList.length * 3} Set`
-          : '14 Set';
-      return {
-        sessionType: todayCard.title || formatSessionTitle(planned.type),
-        totalSets: setsEst,
-        subtitleText: todayCard.subtitle || focusMuscles,
-        hasNote: false,
-        statusBadge: 'Bugünün Planı 🔥',
-        statusType: 'today' as const,
-      };
-    }
-
-    // 3. Geçmiş Gün (Antrenman yapılmamış)
-    if (!isFuture) {
-      if (planned.isRest) {
-        return {
-          sessionType: 'Dinlenme Günü',
-          totalSets: '0 Set',
-          subtitleText: 'Toparlanma ve Dinlenme',
-          hasNote: false,
-          statusBadge: 'Dinlenme ☾',
-          statusType: 'rest' as const,
-        };
-      }
+      const plannedSets = planned.exercises?.length
+        ? `${planned.exercises.length * 3} Set`
+        : '14 Set';
       return {
         sessionType: formatSessionTitle(planned.type),
-        totalSets: '0',
+        totalSets: plannedSets,
         subtitleText: focusMuscles,
         hasNote: false,
-        statusBadge: 'Kaçırıldı !',
-        statusType: 'missed' as const,
+        statusBadge: 'Planlandı',
+        statusType: 'planned' as const,
       };
-    }
+    },
+    [workoutDatesMap, todayIso, baseProgram, todayCard, todayExercisesList]
+  );
 
-    // 4. Gelecek Gün (Planlanan)
-    if (planned.isRest) {
-      return {
-        sessionType: 'Dinlenme Günü',
-        totalSets: '0 Set',
-        subtitleText: 'Toparlanma ve Dinlenme',
-        hasNote: false,
-        statusBadge: 'Planlanan Dinlenme',
-        statusType: 'rest' as const,
-      };
-    }
-    const plannedSets = planned.exercises?.length
-      ? `${planned.exercises.length * 3} Set`
-      : '14 Set';
-    return {
-      sessionType: formatSessionTitle(planned.type),
-      totalSets: plannedSets,
-      subtitleText: focusMuscles,
-      hasNote: false,
-      statusBadge: 'Planlandı',
-      statusType: 'planned' as const,
-    };
-  }, [
-    displayedDetailIso,
-    workoutDatesMap,
-    todayIso,
-    baseProgram,
-    todayCard,
-    todayExercisesList,
-  ]);
+  const selectedDayInfo = useMemo(
+    () => resolveMonthDayInfo(selectedMonthIso),
+    [resolveMonthDayInfo, selectedMonthIso]
+  );
+  const exitingDayInfo = useMemo(
+    () => (exitingDetailIso ? resolveMonthDayInfo(exitingDetailIso) : null),
+    [resolveMonthDayInfo, exitingDetailIso]
+  );
+
+  const renderMonthDetailContent = (
+    info: NonNullable<typeof selectedDayInfo>,
+    interactive: boolean
+  ) => (
+    <>
+      <View style={styles.detailLeftCol}>
+        <View style={styles.detailTypeWrap}>
+          <Text style={styles.detailSessionType} numberOfLines={1}>
+            {info.sessionType}
+          </Text>
+          <View
+            style={[
+              styles.detailStatusBadge,
+              info.statusType === 'done' && styles.detailBadgeDone,
+              info.statusType === 'today' && styles.detailBadgeToday,
+              info.statusType === 'rest' && styles.detailBadgeRest,
+              info.statusType === 'missed' && styles.detailBadgeMissed,
+            ]}
+          >
+            <Text
+              style={[
+                styles.detailStatusText,
+                info.statusType === 'done' && styles.detailTextDone,
+                info.statusType === 'today' && styles.detailTextToday,
+                info.statusType === 'rest' && styles.detailTextRest,
+                info.statusType === 'missed' && styles.detailTextMissed,
+              ]}
+            >
+              {info.statusBadge}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.detailMuscleRow}>
+          <Text
+            style={[
+              styles.detailMuscleVal,
+              info.hasNote && styles.detailNoteVal,
+            ]}
+            numberOfLines={1}
+            ellipsizeMode="tail"
+          >
+            {info.subtitleText}
+          </Text>
+        </View>
+      </View>
+
+      <View style={styles.detailSetBox}>
+        <View style={styles.detailSetRow}>
+          <Text style={styles.detailSetLabel}>TOPLAM SET</Text>
+          <Text style={styles.detailSetVal}>{info.totalSets}</Text>
+        </View>
+        <TouchableOpacity
+          style={styles.detailHistoryBtn}
+          activeOpacity={0.65}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          disabled={!interactive}
+          onPress={interactive ? () => router.push('/(app)/history') : undefined}
+        >
+          <Text style={styles.detailHistoryBtnText}>Detayları Gör →</Text>
+        </TouchableOpacity>
+      </View>
+    </>
+  );
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={styles.safeArea}>
@@ -2818,9 +2930,7 @@ export default function DashboardScreen() {
                       isProgrammaticMonthScrollRef.current = false;
                       const x = e.nativeEvent.contentOffset.x;
                       const idx = Math.max(0, Math.min(allMonthsData.length - 1, Math.round(x / monthGridWidth)));
-                      if (idx !== activeMonthIndexRef.current) {
-                        syncMonthIndexAndSelection(idx);
-                      }
+                      syncMonthIndexAndSelection(idx);
                     }}
                   >
                     {allMonthsData.map((mItem, mIndex) => (
@@ -2839,75 +2949,32 @@ export default function DashboardScreen() {
                   </Animated.ScrollView>
                 </View>
 
-                {/* Seçili Günün Seans Detayı (Sabit çerçeve, yavaş akıcı içerik geçişi) */}
+                {/* Seçili Günün Seans Detayı (2 sayfa arası yatay kayma + scale + opaklık geçişi) */}
                 {selectedDayInfo ? (
                   <View style={styles.monthDetailCard}>
-                    <Animated.View
-                      style={[
-                        styles.detailContentRow,
-                        {
-                          opacity: monthDetailFadeAnim,
-                          transform: [{ translateX: monthDetailDriftAnim }],
-                        },
-                      ]}
-                    >
-                      <View style={styles.detailLeftCol}>
-                        <View style={styles.detailTypeWrap}>
-                          <Text style={styles.detailSessionType} numberOfLines={1}>
-                            {selectedDayInfo.sessionType}
-                          </Text>
-                          <View
-                            style={[
-                              styles.detailStatusBadge,
-                              selectedDayInfo.statusType === 'done' && styles.detailBadgeDone,
-                              selectedDayInfo.statusType === 'today' && styles.detailBadgeToday,
-                              selectedDayInfo.statusType === 'rest' && styles.detailBadgeRest,
-                              selectedDayInfo.statusType === 'missed' && styles.detailBadgeMissed,
-                            ]}
-                          >
-                            <Text
-                              style={[
-                                styles.detailStatusText,
-                                selectedDayInfo.statusType === 'done' && styles.detailTextDone,
-                                selectedDayInfo.statusType === 'today' && styles.detailTextToday,
-                                selectedDayInfo.statusType === 'rest' && styles.detailTextRest,
-                                selectedDayInfo.statusType === 'missed' && styles.detailTextMissed,
-                              ]}
-                            >
-                              {selectedDayInfo.statusBadge}
-                            </Text>
-                          </View>
-                        </View>
-
-                        <View style={styles.detailMuscleRow}>
-                          <Text
-                            style={[
-                              styles.detailMuscleVal,
-                              selectedDayInfo.hasNote && styles.detailNoteVal,
-                            ]}
-                            numberOfLines={1}
-                            ellipsizeMode="tail"
-                          >
-                            {selectedDayInfo.subtitleText}
-                          </Text>
-                        </View>
-                      </View>
-
-                      <View style={styles.detailSetBox}>
-                        <View style={styles.detailSetRow}>
-                          <Text style={styles.detailSetLabel}>TOPLAM SET</Text>
-                          <Text style={styles.detailSetVal}>{selectedDayInfo.totalSets}</Text>
-                        </View>
-                        <TouchableOpacity
-                          style={styles.detailHistoryBtn}
-                          activeOpacity={0.65}
-                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                          onPress={() => router.push('/(app)/history')}
+                    <View style={{ position: 'relative' }}>
+                      {exitingDayInfo ? (
+                        <Animated.View
+                          pointerEvents="none"
+                          style={[
+                            StyleSheet.absoluteFill,
+                            styles.detailContentRow,
+                            exitingDetailStyle,
+                          ]}
                         >
-                          <Text style={styles.detailHistoryBtnText}>Detayları Gör →</Text>
-                        </TouchableOpacity>
-                      </View>
-                    </Animated.View>
+                          {renderMonthDetailContent(exitingDayInfo, false)}
+                        </Animated.View>
+                      ) : null}
+
+                      <Animated.View
+                        style={[
+                          styles.detailContentRow,
+                          enteringDetailStyle,
+                        ]}
+                      >
+                        {renderMonthDetailContent(selectedDayInfo, true)}
+                      </Animated.View>
+                    </View>
                   </View>
                 ) : null}
               </View>

@@ -17,12 +17,12 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import { EmptyState } from '@/components/ui/empty-state';
 import { getSupersetTheme } from '@/constants/superset';
 import { Radius, Spacing } from '@/constants/theme';
-import { workoutDraft } from '@/lib/workout-draft';
+import { getWorkoutDraftStore } from '@/lib/workout-draft';
 import type { ExerciseEntry } from '@/types/workout';
 
 // Kart yüksekliği (64) + Boşluk (10) = 74px
@@ -170,12 +170,13 @@ const ReorderCardItem = React.memo(function ReorderCardItem({
 // ─── ANA SAYFA BİLEŞENİ ───
 export default function ReorderExercisesScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ draftSlot?: string }>();
+  const draftStore = getWorkoutDraftStore(params.draftSlot);
+  const fallbackRoute =
+    params.draftSlot === 'edit' ? '/(app)/history' : '/(app)/(tabs)/workout';
 
-  // workoutDraft'ı reaktif olarak dinle
-  const draft = useSyncExternalStore(
-    workoutDraft.subscribe,
-    workoutDraft.getSnapshot
-  );
+  // Seçili taslak slotunu reaktif olarak dinle
+  const draft = useSyncExternalStore(draftStore.subscribe, draftStore.getSnapshot);
 
   const exercises = draft.exercises;
 
@@ -200,14 +201,14 @@ export default function ReorderExercisesScreen() {
     if (router.canGoBack()) {
       router.back();
     } else {
-      router.replace('/(app)/(tabs)/workout');
+      router.replace(fallbackRoute);
     }
   };
 
   // Silme onaylama
   const handleConfirmDelete = () => {
     if (deleteTarget !== null) {
-      workoutDraft.removeExercise(deleteTarget.index);
+      draftStore.removeExercise(deleteTarget.index);
       setDeleteTarget(null);
     }
   };
@@ -274,7 +275,7 @@ export default function ReorderExercisesScreen() {
           const next = [...exercises];
           const [moved] = next.splice(from, 1);
           next.splice(to, 0, moved);
-          workoutDraft.reorderExercises(next);
+          draftStore.reorderExercises(next);
         }
 
         dragY.setValue(0);
@@ -284,7 +285,7 @@ export default function ReorderExercisesScreen() {
 
       return current;
     });
-  }, [dragY, dragScale, exercises]);
+  }, [dragY, dragScale, exercises, draftStore]);
 
   const handleDeletePress = useCallback((index: number, name: string) => {
     setDeleteTarget({ index, name });

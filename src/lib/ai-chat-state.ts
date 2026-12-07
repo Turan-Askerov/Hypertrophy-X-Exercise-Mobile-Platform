@@ -13,6 +13,7 @@ export interface PersistedAIChatState {
   coachTone: AICoachTone;
   analysisRange: AIAnalysisRangeOption;
   includeHealthContext: boolean;
+  includeNutritionContext: boolean;
 }
 
 export interface SidebarChatItem {
@@ -27,6 +28,7 @@ export interface ChatMessageItem {
   role: 'user' | 'assistant';
   content: string;
   isError?: boolean;
+  memoryUpdates?: string[];
 }
 
 /**
@@ -113,6 +115,7 @@ function createInitialPersistedAIChatState(
     coachTone: 'scientific',
     analysisRange: '3months',
     includeHealthContext: true,
+    includeNutritionContext: true,
   };
 }
 

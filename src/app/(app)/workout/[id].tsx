@@ -1,28 +1,12 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
 
-import { ScreenContainer } from '@/components/ui/screen-container';
-import { Colors, Spacing, Typography } from '@/constants/theme';
+import { WorkoutEditorScreen } from '@/components/workout/workout-editor-screen';
 
-export default function Screen() {
-  return (
-    <ScreenContainer>
-      <View style={styles.center}>
-        <Text style={styles.title}>Antrenman Detayı</Text>
-      </View>
-    </ScreenContainer>
-  );
+export default function EditWorkoutScreen() {
+  const { id } = useLocalSearchParams<{ id?: string | string[] }>();
+  const rawId = Array.isArray(id) ? id[0] : id;
+  const parsed = rawId ? Number.parseInt(rawId, 10) : NaN;
+  const numericId = Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+
+  return <WorkoutEditorScreen mode="edit" initialEditWorkoutId={numericId} />;
 }
-
-const styles = StyleSheet.create({
-  center: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: Spacing.four,
-  },
-  title: {
-    fontSize: Typography.title,
-    fontWeight: '700',
-    color: Colors.dark.text,
-  },
-});

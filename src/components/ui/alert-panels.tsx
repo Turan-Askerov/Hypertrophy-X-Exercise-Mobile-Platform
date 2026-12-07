@@ -1480,6 +1480,7 @@ export type FinishWorkoutDialogProps = {
   note?: string;
   gymName?: string | null;
   onPressGym?: () => void;
+  isEditing?: boolean;
   isSaving: boolean;
   onConfirm: () => void;
   onCancel: () => void;
@@ -1503,6 +1504,7 @@ export function FinishWorkoutDialog({
   note,
   gymName,
   onPressGym,
+  isEditing = false,
   isSaving,
   onConfirm,
   onCancel,
@@ -1522,7 +1524,9 @@ export function FinishWorkoutDialog({
             <View style={finishDialogStyles.content}>
               {/* Başlık & Statik Tarih */}
               <View style={finishDialogStyles.header}>
-                <Text style={finishDialogStyles.title}>Antrenmanı Bitir</Text>
+                <Text style={finishDialogStyles.title}>
+                  {isEditing ? 'Antrenmanı Güncelle' : 'Antrenmanı Bitir'}
+                </Text>
                 <Text style={finishDialogStyles.subtitle}>{displayDate}</Text>
               </View>
 
@@ -1579,7 +1583,9 @@ export function FinishWorkoutDialog({
               </View>
 
               <Text style={finishDialogStyles.desc}>
-                Antrenmanı tamamlayıp kaydettikten sonra geçmiş sayfanız ve grafikleriniz otomatik olarak güncellenecektir.
+                {isEditing
+                  ? 'Yaptığınız değişiklikler kaydedilecek; geçmiş sayfanız, kişisel rekorlarınız ve grafikleriniz otomatik olarak güncellenecektir.'
+                  : 'Antrenmanı tamamlayıp kaydettikten sonra geçmiş sayfanız ve grafikleriniz otomatik olarak güncellenecektir.'}
               </Text>
 
               {/* Aksiyon Butonları (Neon Çerçeveli, İkonsuz) */}
@@ -1602,7 +1608,9 @@ export function FinishWorkoutDialog({
                   {isSaving ? (
                     <ActivityIndicator size="small" color="#34D399" />
                   ) : (
-                    <Text style={finishDialogStyles.confirmText}>Bitir ve Kaydet</Text>
+                    <Text style={finishDialogStyles.confirmText}>
+                      {isEditing ? 'Değişiklikleri Kaydet' : 'Bitir ve Kaydet'}
+                    </Text>
                   )}
                 </TouchableOpacity>
               </View>

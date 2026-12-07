@@ -21,12 +21,18 @@ import Reanimated, { SlideInLeft } from 'react-native-reanimated';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
 import { expertApi } from '@/api/expert';
+import { CoachThinkingPanel } from '@/components/expert/coach-thinking-panel';
+import { PersonalIntelligenceModal } from '@/components/expert/personal-intelligence-modal';
+import { RichCoachMessage } from '@/components/expert/rich-coach-message';
 import { ExpertPreferencesGateCard } from '@/components/expert/preferences-gate';
 import { TopNeonToast, type TopNeonToastTone } from '@/components/ui/top-neon-toast';
 import { useFeedback } from '@/providers/feedback-provider';
 import { getUserErrorInfo, getUserErrorMessage } from '@/lib/user-error';
 import { useAIChatSessionDetail, useAIChatSessions } from '@/hooks/use-ai-chats';
+import { useAIMemory } from '@/hooks/use-ai-memory';
 import { useExpertData } from '@/hooks/use-expert';
+import { useNutrition } from '@/hooks/use-nutrition';
+import { useBodyMeasurements, useUser } from '@/hooks/use-user';
 import { useWorkouts } from '@/hooks/use-workouts';
 import {
   computeSessionTitle,
@@ -42,17 +48,23 @@ import {
 import {
   AI_PROVIDER_META,
   getEnvGeminiApiKey,
+  isAbortError,
   loadAIConfig,
   resolveEffectiveCredentials,
   saveAIConfig,
-  sendCoachMessage,
+  sendCoachMessageStream,
   type AIConfigState,
   type AIKeySourceMode,
   type AIProviderId,
 } from '@/lib/ai-client';
 import {
+  extractCoachMemoryOperations,
+  formatMemoryBadgeLabel,
+} from '@/lib/ai-memory';
+import { parseCoachMessage } from '@/lib/ai-rich-message';
+import {
   buildUserTrainingContext,
-  formatTrainingContextJson,
+  formatTrainingContextForPrompt,
 } from '@/lib/ai-context-builder';
 import {
   buildCoachSystemPrompt,
@@ -92,13 +104,14 @@ const C = {
 };
 
 const QUICK_PROMPTS = [
-  'Son 4 haftamı analiz et',
+  'Hacim & MEV/MAV analizi çıkar',
   'Eksik kas gruplarım hangileri?',
-  'Deload zamanım geldi mi?',
-  'Sakatlığıma göre öneri ver',
+  'e1RM & plato trendimi grafikle',
+  'Beslenme ve hipertrofi uyumum nasıl?',
+  'Deload ve toparlanma durumum nedir?',
 ] as const;
 
-type WelcomeFeatureIconKey = 'volume' | 'plateau' | 'deload' | 'injury';
+type WelcomeFeatureIconKey = 'volume' | 'plateau' | 'deload' | 'nutrition';
 
 const WELCOME_FEATURES: readonly {
   id: string;
@@ -112,33 +125,37 @@ const WELCOME_FEATURES: readonly {
     label: 'Hacim & MEV Analizi',
     color: '#34D399',
     icon: 'volume',
-    prompt: 'Kas gruplarımın haftalık set hacmini MEV/MAV/MRV eşiklerine göre analiz et.',
+    prompt:
+      'Kas gruplarımın haftalık set hacmini MEV/MAV/MRV eşiklerine göre grafik ve tablo ile analiz et.',
   },
   {
     id: 'plateau',
-    label: 'Plato & 1RM Çözümü',
+    label: 'e1RM & Plato Trendi',
     color: '#38BDF8',
     icon: 'plateau',
-    prompt: 'Son 4 haftada plato yaşadığım hareketleri tespit et ve somut yükleme planı öner.',
+    prompt:
+      'Ana hareketlerimde e1RM ilerleme trendini grafikle göster, plato varsa somut yükleme planı öner.',
   },
   {
     id: 'deload',
-    label: 'Deload & Toparlanma',
+    label: 'Toparlanma & Deload',
     color: '#FBBF24',
     icon: 'deload',
-    prompt: 'RPE ve yorgunluk verilerime göre deload zamanım geldi mi?',
+    prompt:
+      'Haftalık hacim, RIR ve toparlanma verilerime göre deload gerekip gerekmediğini analiz et.',
   },
   {
-    id: 'injury',
-    label: 'Sakatlık Uyarlaması',
+    id: 'nutrition',
+    label: 'Beslenme & Kas Gelişimi',
     color: '#C084FC',
-    icon: 'injury',
-    prompt: 'Aktif sakatlıklarıma ve ekipman havuzuma göre güvenli hareket alternatifleri öner.',
+    icon: 'nutrition',
+    prompt:
+      'Günlük protein (g/kg), kalori ve vücut ağırlığı trendimin hipertrofi hedeflerimle uyumunu değerlendir.',
   },
 ];
 
 const QUICK_FULL_ANALYSIS_PROMPT =
-  'Son 4 haftalık antrenman geçmişimi hacim, progresyon ve toparlanma açısından kapsamlı analiz et.';
+  'Seçili dönemdeki antrenman hacmimi (MEV/MAV), e1RM progresyonumu, beslenme ve toparlanma uyumumu görsel grafikler ve net bir aksiyon planıyla analiz et.';
 
 const COACH_TONE_LABELS: Record<AICoachTone, string> = {
   scientific: 'Bilimsel',
@@ -152,11 +169,6 @@ const ANALYSIS_RANGE_LABELS: Record<AIAnalysisRangeOption, string> = {
   '3months': '3 Aylık',
   yearly: 'Yıllık',
   all: 'Genel',
-};
-const ANALYSIS_RANGE_FALLBACK_DAYS: Record<AIAnalysisRangeOption, number> = {
-  '3months': 90,
-  yearly: 365,
-  all: 3650,
 };
 
 function SidebarIcon({ color = C.text, size = 18 }: { color?: string; size?: number }) {
@@ -248,6 +260,14 @@ function SendIcon({ color = '#FFFFFF', size = 16 }: { color?: string; size?: num
   );
 }
 
+function StopIcon({ color = '#FFFFFF', size = 13 }: { color?: string; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill={color}>
+      <Rect x="5" y="5" width="14" height="14" rx="3" />
+    </Svg>
+  );
+}
+
 function FeatureChipIcon({
   icon,
   color,
@@ -285,9 +305,8 @@ function FeatureChipIcon({
         strokeLinecap="round"
         strokeLinejoin="round"
         strokeWidth={2}
-        d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"
+        d="M12 2L14.8 8.2L21 9L16.5 13.4L17.6 19.6L12 16.6L6.4 19.6L7.5 13.4L3 9L9.2 8.2L12 2Z"
       />
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6M12 9v6" />
     </Svg>
   );
 }
@@ -397,83 +416,43 @@ function ShieldCheckIcon({ color = C.emeraldLight, size = 16 }: { color?: string
   );
 }
 
-const StreamingAssistantText = React.memo(function StreamingAssistantText({
-  text,
-  animate,
-  onTick,
-  onDone,
-}: {
-  text: string;
-  animate: boolean;
-  onTick?: () => void;
-  onDone?: () => void;
-}) {
-  const [visibleCount, setVisibleCount] = useState(() => (animate ? 0 : text.length));
-  const onTickRef = useRef(onTick);
-  const onDoneRef = useRef(onDone);
-
-  useEffect(() => {
-    onTickRef.current = onTick;
-    onDoneRef.current = onDone;
-  }, [onTick, onDone]);
-
-  useEffect(() => {
-    if (!animate) {
-      return;
-    }
-
-    const total = text.length;
-    if (total === 0) {
-      onDoneRef.current?.();
-      return;
-    }
-
-    // Uzun yanıtlarda da akıcı ve dengeli hızda (harf/kelime akışı) tamamlanması için uyarlanabilir adım
-    const charsPerTick = total > 650 ? 4 : total > 300 ? 3 : 2;
-    let current = 0;
-    let tickNum = 0;
-
-    const timer = setInterval(() => {
-      current = Math.min(total, current + charsPerTick);
-      tickNum += 1;
-      setVisibleCount(current);
-
-      if (tickNum % 6 === 0 || current === total) {
-        onTickRef.current?.();
-      }
-
-      if (current >= total) {
-        clearInterval(timer);
-        onDoneRef.current?.();
-      }
-    }, 18);
-
-    return () => {
-      clearInterval(timer);
-    };
-  }, [text, animate]);
-
-  const isTyping = animate && visibleCount < text.length;
-  const displayed = isTyping ? text.slice(0, visibleCount) : text;
-
+function NutritionToggleIcon({ color = C.emeraldLight, size = 16 }: { color?: string; size?: number }) {
   return (
-    <Text style={styles.bubbleText}>
-      {displayed}
-      {isTyping ? <Text style={styles.streamCursor}>▍</Text> : null}
-    </Text>
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
+      <Path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={1.9}
+        d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"
+      />
+    </Svg>
   );
-});
+}
 
 export default function ExpertAnalysisScreen() {
   const router = useRouter();
   const { expertData, isLoading: expertLoading } = useExpertData();
   const { workouts } = useWorkouts();
+  const { user } = useUser();
+  const { history: nutritionHistory, todayLog } = useNutrition();
+  const { data: bodyMeasurements } = useBodyMeasurements(365);
   const {
     sessions: savedSessions,
     appendMessagesMutation,
     deleteSessionMutation,
     updateSessionMutation,
   } = useAIChatSessions();
+  const {
+    settings: memorySettings,
+    memories,
+    isLoadingMemory,
+    updateSettingsMutation: updateMemorySettingsMutation,
+    createMemoryMutation,
+    updateMemoryMutation,
+    deleteMemoryMutation,
+    clearMemoriesMutation,
+    syncMemoryMutation,
+  } = useAIMemory();
 
   const chatScrollRef = useRef<ScrollViewInstance | null>(null);
   const currentUserId = expertData?.user?.id ?? null;
@@ -491,6 +470,19 @@ export default function ExpertAnalysisScreen() {
   const [inputText, setInputText] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [animatingMessageId, setAnimatingMessageId] = useState<string | null>(null);
+  const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
+  const [thinkingPrompt, setThinkingPrompt] = useState('');
+  const [hasLiveThought, setHasLiveThought] = useState(false);
+
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const streamRunIdRef = useRef(0);
+  const userAbortedRunIdRef = useRef(0);
+  const streamRafRef = useRef<number | null>(null);
+  const streamTargetTextRef = useRef('');
+  const streamDisplayedTextRef = useRef('');
+  const streamDoneRef = useRef(false);
+  const streamDrainResolveRef = useRef<(() => void) | null>(null);
+  const isNearBottomRef = useRef(true);
 
   // Modallar & Kenar Çubuğu Arama / 3 Nokta & Alt Ayar Menüsü
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -504,6 +496,7 @@ export default function ExpertAnalysisScreen() {
   const [renameText, setRenameText] = useState('');
   const [chatToDelete, setChatToDelete] = useState<SidebarChatItem | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [personalIntelOpen, setPersonalIntelOpen] = useState(false);
   const { showErrorNotice } = useFeedback();
   const [toastState, setToastState] = useState<{
     visible: boolean;
@@ -581,6 +574,9 @@ export default function ExpertAnalysisScreen() {
   const [includeHealthContext, setIncludeHealthContext] = useState<boolean>(
     () => getPersistedAIChatState().includeHealthContext
   );
+  const [includeNutritionContext, setIncludeNutritionContext] = useState<boolean>(
+    () => getPersistedAIChatState().includeNutritionContext
+  );
   const [trackedOwnerId, setTrackedOwnerId] = useState<number | string | null>(
     () => getPersistedAIChatState(currentUserId).ownerUserId
   );
@@ -605,6 +601,7 @@ export default function ExpertAnalysisScreen() {
       coachTone,
       analysisRange,
       includeHealthContext,
+      includeNutritionContext,
     }));
   }, [
     currentUserId,
@@ -614,6 +611,7 @@ export default function ExpertAnalysisScreen() {
     coachTone,
     analysisRange,
     includeHealthContext,
+    includeNutritionContext,
   ]);
 
   useEffect(() => {
@@ -666,13 +664,34 @@ export default function ExpertAnalysisScreen() {
   const trainingContext = useMemo(
     () =>
       buildUserTrainingContext(expertData, workouts, {
-        days: ANALYSIS_RANGE_FALLBACK_DAYS[analysisRange],
+        range: analysisRange,
         includeHealth: includeHealthContext,
+        includeNutrition: includeNutritionContext,
+        memoryEnabled: memorySettings.memory_enabled,
+        personalProfileNotes: memorySettings.personal_profile_notes,
+        memories,
+        user,
+        nutritionHistory,
+        todayNutrition: todayLog,
+        bodyMeasurements,
       }),
-    [analysisRange, expertData, includeHealthContext, workouts]
+    [
+      analysisRange,
+      bodyMeasurements,
+      expertData,
+      includeHealthContext,
+      includeNutritionContext,
+      memories,
+      memorySettings.memory_enabled,
+      memorySettings.personal_profile_notes,
+      nutritionHistory,
+      todayLog,
+      user,
+      workouts,
+    ]
   );
-  const contextJson = useMemo(
-    () => formatTrainingContextJson(trainingContext),
+  const contextPromptText = useMemo(
+    () => formatTrainingContextForPrompt(trainingContext),
     [trainingContext]
   );
 
@@ -694,6 +713,33 @@ export default function ExpertAnalysisScreen() {
       chatScrollRef.current?.scrollToEnd({ animated });
     }, 40);
   }, []);
+
+  const cancelActiveStream = useCallback((markUserAborted = false) => {
+    const activeRunId = streamRunIdRef.current;
+    streamRunIdRef.current += 1;
+    if (markUserAborted) {
+      userAbortedRunIdRef.current = activeRunId;
+    }
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    if (streamRafRef.current !== null) {
+      cancelAnimationFrame(streamRafRef.current);
+      streamRafRef.current = null;
+    }
+    if (streamDrainResolveRef.current) {
+      const resolve = streamDrainResolveRef.current;
+      streamDrainResolveRef.current = null;
+      resolve();
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      cancelActiveStream(false);
+    };
+  }, [cancelActiveStream]);
 
   const handleOpenSettings = useCallback(() => {
     setDraftKeyMode(aiConfig.keyMode);
@@ -734,15 +780,25 @@ export default function ExpertAnalysisScreen() {
   }, []);
 
   const handleCreateNewChat = useCallback(() => {
+    cancelActiveStream(false);
+    setIsSending(false);
+    setStreamingMessageId(null);
+    setHasLiveThought(false);
     setAnimatingMessageId(null);
     setPendingSession(null);
     setActiveSessionId(null);
     setMenuTarget(null);
     setDrawerOpen(false);
-  }, []);
+  }, [cancelActiveStream]);
 
   const handleDeleteChat = useCallback(
     (id: string) => {
+      if (activeSessionId === id) {
+        cancelActiveStream(false);
+        setIsSending(false);
+        setStreamingMessageId(null);
+        setHasLiveThought(false);
+      }
       if (savedSessions.some((s) => s.id === id)) {
         deleteSessionMutation.mutate(id, {
           onSuccess: () => {
@@ -772,7 +828,7 @@ export default function ExpertAnalysisScreen() {
         setActiveSessionId(null);
       }
     },
-    [activeSessionId, deleteSessionMutation, savedSessions, showToast]
+    [activeSessionId, cancelActiveStream, deleteSessionMutation, savedSessions, showToast]
   );
 
   const handleTogglePinChat = useCallback(
@@ -890,6 +946,41 @@ export default function ExpertAnalysisScreen() {
     [localMessagesBySession, savedSessions, showToast]
   );
 
+  const upsertStreamingMessage = useCallback(
+    (
+      sessionId: string,
+      baseAfterUser: ChatMessageItem[],
+      aiMsgId: string,
+      content: string
+    ) => {
+      setLocalMessagesBySession((prev) => {
+        const current = prev[sessionId] ?? baseAfterUser;
+        const idx = current.findIndex((m) => m.id === aiMsgId);
+        if (idx === -1) {
+          return {
+            ...prev,
+            [sessionId]: [...current, { id: aiMsgId, role: 'assistant', content }],
+          };
+        }
+        if (current[idx].content === content) {
+          return prev;
+        }
+        const next = [...current];
+        next[idx] = { ...next[idx], content };
+        return {
+          ...prev,
+          [sessionId]: next,
+        };
+      });
+    },
+    []
+  );
+
+  const handleStopGeneration = useCallback(() => {
+    if (!isSending) return;
+    cancelActiveStream(true);
+  }, [cancelActiveStream, isSending]);
+
   const handleSend = useCallback(
     async (overrideText?: string) => {
       const text = (overrideText ?? inputText).trim();
@@ -939,43 +1030,202 @@ export default function ExpertAnalysisScreen() {
           [targetSessionId]: nextMessagesAfterUser,
         },
       }));
-      scrollToBottom();
+      isNearBottomRef.current = true;
+      scrollToBottom(true);
 
+      const aiMsgId = `a-${Date.now()}`;
+      const runId = streamRunIdRef.current + 1;
+      streamRunIdRef.current = runId;
+
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+      streamTargetTextRef.current = '';
+      streamDisplayedTextRef.current = '';
+      streamDoneRef.current = false;
+      streamDrainResolveRef.current = null;
+
+      setThinkingPrompt(text);
+      setHasLiveThought(false);
+      setStreamingMessageId(aiMsgId);
       setIsSending(true);
+
+      const computeNextRevealLength = (target: string, displayedLen: number): number => {
+        const backlog = target.length - displayedLen;
+        if (backlog <= 0) return displayedLen;
+        if (streamDoneRef.current && backlog <= 48) {
+          return target.length;
+        }
+        if (backlog <= 14) {
+          return target.length;
+        }
+
+        // Flush faster while inside an active hx-block JSON fence so visual card pops in crisply
+        const soFar = target.slice(0, displayedLen);
+        const fenceMatches = soFar.match(/```/g);
+        const insideFence = fenceMatches ? fenceMatches.length % 2 === 1 : false;
+
+        const baseStep = insideFence
+          ? Math.min(backlog, Math.max(36, Math.ceil(backlog * 0.45)))
+          : Math.max(7, Math.ceil(backlog * 0.24));
+
+        let nextLen = Math.min(target.length, displayedLen + baseStep);
+        if (!insideFence && nextLen < target.length) {
+          // Snap slightly forward to word boundary so prose flows cleanly
+          for (let k = nextLen; k < Math.min(target.length, nextLen + 5); k += 1) {
+            const ch = target[k];
+            if (ch === ' ' || ch === '\n') {
+              nextLen = k + 1;
+              break;
+            }
+          }
+        }
+        return nextLen;
+      };
+
+      const stepStreamFrame = () => {
+        streamRafRef.current = null;
+        if (streamRunIdRef.current !== runId) {
+          if (streamDrainResolveRef.current) {
+            const resolve = streamDrainResolveRef.current;
+            streamDrainResolveRef.current = null;
+            resolve();
+          }
+          return;
+        }
+
+        const target = streamTargetTextRef.current;
+        const displayedLen = streamDisplayedTextRef.current.length;
+
+        if (displayedLen < target.length) {
+          const nextLen = computeNextRevealLength(target, displayedLen);
+          const nextText = target.slice(0, nextLen);
+          streamDisplayedTextRef.current = nextText;
+          upsertStreamingMessage(targetSessionId, nextMessagesAfterUser, aiMsgId, nextText);
+        }
+
+        if (streamDisplayedTextRef.current.length < streamTargetTextRef.current.length) {
+          streamRafRef.current = requestAnimationFrame(stepStreamFrame);
+        } else if (streamDoneRef.current && streamDrainResolveRef.current) {
+          const resolve = streamDrainResolveRef.current;
+          streamDrainResolveRef.current = null;
+          resolve();
+        }
+      };
+
+      const kickStreamLoop = () => {
+        if (streamRunIdRef.current !== runId) return;
+        if (streamRafRef.current === null) {
+          streamRafRef.current = requestAnimationFrame(stepStreamFrame);
+        }
+      };
+
       try {
         const systemPrompt = buildCoachSystemPrompt({
-          userContextJson: contextJson,
+          userContextText: contextPromptText,
           coachTone,
+          includeHealth: includeHealthContext,
+          includeNutrition: includeNutritionContext,
+          memoryEnabled: memorySettings.memory_enabled,
+          coachInstructions: memorySettings.coach_instructions,
         });
 
-        const reply = await sendCoachMessage({
+        const finalReply = await sendCoachMessageStream({
           provider: effectiveCreds.provider,
           apiKey: effectiveCreds.apiKey,
           systemPrompt,
           messages: [...previousHistory, { role: 'user', content: text }],
+          signal: controller.signal,
+          onThought: () => {
+            if (streamRunIdRef.current !== runId) return;
+            setHasLiveThought(true);
+          },
+          onDelta: (_delta, fullText) => {
+            if (streamRunIdRef.current !== runId) return;
+            streamTargetTextRef.current = fullText;
+            kickStreamLoop();
+          },
         });
 
+        if (streamRunIdRef.current !== runId) return;
+
+        streamTargetTextRef.current = finalReply;
+        streamDoneRef.current = true;
+
+        if (streamDisplayedTextRef.current.length < finalReply.length) {
+          await new Promise<void>((resolve) => {
+            streamDrainResolveRef.current = resolve;
+            kickStreamLoop();
+          });
+        }
+
+        if (streamRunIdRef.current !== runId) return;
+
+        const { cleanedContent, operations } = extractCoachMemoryOperations(finalReply);
+        const visibleReply = cleanedContent || finalReply;
+
         const aiMsg: ChatMessageItem = {
-          id: `a-${Date.now()}`,
+          id: aiMsgId,
           role: 'assistant',
-          content: reply,
+          content: visibleReply,
         };
 
-        setAnimatingMessageId(aiMsg.id);
-        setLocalMessagesBySession((prev) => ({
-          ...prev,
-          [targetSessionId]: [...(prev[targetSessionId] ?? nextMessagesAfterUser), aiMsg],
-        }));
-        updatePersistedAIChatState((prev) => ({
-          ...prev,
-          localMessagesBySession: {
-            ...prev.localMessagesBySession,
-            [targetSessionId]: [
-              ...(prev.localMessagesBySession[targetSessionId] ?? nextMessagesAfterUser),
-              aiMsg,
-            ],
-          },
-        }));
+        setStreamingMessageId(null);
+        upsertStreamingMessage(targetSessionId, nextMessagesAfterUser, aiMsgId, visibleReply);
+        updatePersistedAIChatState((prev) => {
+          const existing = prev.localMessagesBySession[targetSessionId] ?? nextMessagesAfterUser;
+          const idx = existing.findIndex((m) => m.id === aiMsgId);
+          const merged =
+            idx === -1
+              ? [...existing, aiMsg]
+              : existing.map((m, i) => (i === idx ? aiMsg : m));
+          return {
+            ...prev,
+            localMessagesBySession: {
+              ...prev.localMessagesBySession,
+              [targetSessionId]: merged,
+            },
+          };
+        });
+
+        if (memorySettings.memory_enabled && operations.length > 0) {
+          void syncMemoryMutation
+            .mutateAsync({
+              session_id: targetSessionId,
+              operations,
+            })
+            .then((syncRes) => {
+              if (!syncRes.applied || syncRes.applied.length === 0) return;
+              const badges = syncRes.applied.map((entry) =>
+                formatMemoryBadgeLabel(entry.memory)
+              );
+              setLocalMessagesBySession((prev) => {
+                const current = prev[targetSessionId];
+                if (!current) return prev;
+                return {
+                  ...prev,
+                  [targetSessionId]: current.map((m) =>
+                    m.id === aiMsgId ? { ...m, memoryUpdates: badges } : m
+                  ),
+                };
+              });
+              updatePersistedAIChatState((prev) => {
+                const current = prev.localMessagesBySession[targetSessionId];
+                if (!current) return prev;
+                return {
+                  ...prev,
+                  localMessagesBySession: {
+                    ...prev.localMessagesBySession,
+                    [targetSessionId]: current.map((m) =>
+                      m.id === aiMsgId ? { ...m, memoryUpdates: badges } : m
+                    ),
+                  },
+                };
+              });
+            })
+            .catch(() => {
+              // Arka plan hafıza eşitleme hatası kullanıcı akışını bozmaz
+            });
+        }
 
         // Arka planda veritabanına (SQLite / PostgreSQL) kalıcı olarak kaydet
         void appendMessagesMutation
@@ -987,7 +1237,7 @@ export default function ExpertAnalysisScreen() {
               model: effectiveCreds.model,
               messages: [
                 { role: 'user', content: text },
-                { role: 'assistant', content: reply },
+                { role: 'assistant', content: visibleReply },
               ],
             },
           })
@@ -1008,6 +1258,44 @@ export default function ExpertAnalysisScreen() {
             });
           });
       } catch (err: unknown) {
+        const stoppedByUser =
+          userAbortedRunIdRef.current === runId || isAbortError(err);
+
+        if (stoppedByUser) {
+          const rawPartial = (
+            streamTargetTextRef.current || streamDisplayedTextRef.current
+          ).trim();
+          const partialContent = extractCoachMemoryOperations(rawPartial).cleanedContent || rawPartial;
+          setStreamingMessageId(null);
+          if (partialContent) {
+            const partialMsg: ChatMessageItem = {
+              id: aiMsgId,
+              role: 'assistant',
+              content: partialContent,
+            };
+            upsertStreamingMessage(targetSessionId, nextMessagesAfterUser, aiMsgId, partialContent);
+            updatePersistedAIChatState((prev) => {
+              const existing =
+                prev.localMessagesBySession[targetSessionId] ?? nextMessagesAfterUser;
+              const idx = existing.findIndex((m) => m.id === aiMsgId);
+              const merged =
+                idx === -1
+                  ? [...existing, partialMsg]
+                  : existing.map((m, i) => (i === idx ? partialMsg : m));
+              return {
+                ...prev,
+                localMessagesBySession: {
+                  ...prev.localMessagesBySession,
+                  [targetSessionId]: merged,
+                },
+              };
+            });
+          }
+          return;
+        }
+
+        if (streamRunIdRef.current !== runId) return;
+
         const msg = getUserErrorMessage(
           err,
           'Yapay zeka yanıt verirken bir hata oluştu. Bağlantını kontrol edip tekrar dene.'
@@ -1018,23 +1306,44 @@ export default function ExpertAnalysisScreen() {
           content: msg,
           isError: true,
         };
-        setLocalMessagesBySession((prev) => ({
-          ...prev,
-          [targetSessionId]: [...(prev[targetSessionId] ?? nextMessagesAfterUser), errMsg],
-        }));
-        updatePersistedAIChatState((prev) => ({
-          ...prev,
-          localMessagesBySession: {
-            ...prev.localMessagesBySession,
-            [targetSessionId]: [
-              ...(prev.localMessagesBySession[targetSessionId] ?? nextMessagesAfterUser),
-              errMsg,
-            ],
-          },
-        }));
+        setStreamingMessageId(null);
+        setLocalMessagesBySession((prev) => {
+          const filtered = (prev[targetSessionId] ?? nextMessagesAfterUser).filter(
+            (m) => m.id !== aiMsgId
+          );
+          return {
+            ...prev,
+            [targetSessionId]: [...filtered, errMsg],
+          };
+        });
+        updatePersistedAIChatState((prev) => {
+          const filtered = (
+            prev.localMessagesBySession[targetSessionId] ?? nextMessagesAfterUser
+          ).filter((m) => m.id !== aiMsgId);
+          return {
+            ...prev,
+            localMessagesBySession: {
+              ...prev.localMessagesBySession,
+              [targetSessionId]: [...filtered, errMsg],
+            },
+          };
+        });
       } finally {
-        setIsSending(false);
-        scrollToBottom();
+        if (abortControllerRef.current === controller) {
+          abortControllerRef.current = null;
+        }
+        if (streamRafRef.current !== null) {
+          cancelAnimationFrame(streamRafRef.current);
+          streamRafRef.current = null;
+        }
+        if (streamRunIdRef.current === runId || userAbortedRunIdRef.current === runId) {
+          setIsSending(false);
+          setStreamingMessageId(null);
+          setHasLiveThought(false);
+        }
+        if (isNearBottomRef.current) {
+          scrollToBottom(true);
+        }
       }
     },
     [
@@ -1043,14 +1352,20 @@ export default function ExpertAnalysisScreen() {
       activeSessionId,
       appendMessagesMutation,
       coachTone,
-      contextJson,
+      contextPromptText,
       effectiveCreds.apiKey,
       effectiveCreds.model,
       effectiveCreds.provider,
+      includeHealthContext,
+      includeNutritionContext,
       inputText,
       isSending,
+      memorySettings.coach_instructions,
+      memorySettings.memory_enabled,
       scrollToBottom,
       showErrorNotice,
+      syncMemoryMutation,
+      upsertStreamingMessage,
     ]
   );
 
@@ -1227,78 +1542,123 @@ export default function ExpertAnalysisScreen() {
           ) : (
             <>
               {/* ─── Sohbet Mesaj Alanı ─── */}
-              <ScrollView
-                ref={chatScrollRef}
-                style={styles.flexOne}
-                contentContainerStyle={styles.chatContent}
-                showsVerticalScrollIndicator={false}
-                keyboardShouldPersistTaps="handled"
-              >
-                {activeMessages.map((msg) => {
-                  const isUser = msg.role === 'user';
-                  return (
-                    <View
-                      key={msg.id}
-                      style={[styles.msgRow, isUser ? styles.msgRowUser : styles.msgRowAi]}
-                    >
-                      {!isUser ? (
+              {(() => {
+                const streamingMsg = streamingMessageId
+                  ? activeMessages.find((m) => m.id === streamingMessageId)
+                  : undefined;
+                const streamingHasVisibleBlocks = streamingMsg
+                  ? parseCoachMessage(streamingMsg.content, { isStreaming: true }).length > 0
+                  : false;
+
+                return (
+                  <ScrollView
+                    ref={chatScrollRef}
+                    style={styles.flexOne}
+                    contentContainerStyle={styles.chatContent}
+                    showsVerticalScrollIndicator={false}
+                    keyboardShouldPersistTaps="handled"
+                    scrollEventThrottle={32}
+                    onScroll={(e) => {
+                      const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+                      const distanceFromBottom =
+                        contentSize.height - (contentOffset.y + layoutMeasurement.height);
+                      isNearBottomRef.current = distanceFromBottom < 90;
+                    }}
+                    onContentSizeChange={() => {
+                      if (isSending && isNearBottomRef.current) {
+                        chatScrollRef.current?.scrollToEnd({ animated: false });
+                      }
+                    }}
+                  >
+                    {activeMessages.map((msg) => {
+                      if (msg.id === streamingMessageId && !streamingHasVisibleBlocks) {
+                        return null;
+                      }
+                      const isUser = msg.role === 'user';
+                      const isMsgStreaming = msg.id === streamingMessageId && isSending;
+                      return (
+                        <View
+                          key={msg.id}
+                          style={[styles.msgRow, isUser ? styles.msgRowUser : styles.msgRowAi]}
+                        >
+                          {!isUser ? (
+                            <View style={styles.aiSenderRow}>
+                              <View style={styles.aiAvatar}>
+                                <Text style={styles.aiAvatarText}>✦</Text>
+                              </View>
+                              <Text style={styles.aiSenderLabel}>Hypertrophy AI Koç</Text>
+                            </View>
+                          ) : null}
+
+                          <View
+                            style={[
+                              styles.bubble,
+                              isUser
+                                ? styles.bubbleUser
+                                : msg.isError
+                                  ? styles.bubbleError
+                                  : [styles.bubbleAi, styles.bubbleAiRich],
+                            ]}
+                          >
+                            {!isUser && !msg.isError ? (
+                              <RichCoachMessage
+                                content={msg.content}
+                                isStreaming={isMsgStreaming}
+                                animate={msg.id === animatingMessageId}
+                                onDone={() =>
+                                  setAnimatingMessageId((curr) =>
+                                    curr === msg.id ? null : curr
+                                  )
+                                }
+                              />
+                            ) : (
+                              <Text
+                                style={[
+                                  styles.bubbleText,
+                                  msg.isError ? styles.bubbleTextError : null,
+                                ]}
+                              >
+                                {msg.content}
+                              </Text>
+                            )}
+                          </View>
+
+                          {!isUser && !msg.isError && msg.memoryUpdates && msg.memoryUpdates.length > 0 ? (
+                            <TouchableOpacity
+                              style={styles.memoryUpdatedPill}
+                              activeOpacity={0.78}
+                              onPress={() => setPersonalIntelOpen(true)}
+                            >
+                              <SparkleIcon size={12} color={C.purpleLight} />
+                              <Text style={styles.memoryUpdatedText} numberOfLines={1}>
+                                Hafıza güncellendi · {msg.memoryUpdates.join(', ')}
+                              </Text>
+                            </TouchableOpacity>
+                          ) : null}
+                        </View>
+                      );
+                    })}
+
+                    {isSending && !streamingHasVisibleBlocks ? (
+                      <View style={[styles.msgRow, styles.msgRowAi]}>
                         <View style={styles.aiSenderRow}>
                           <View style={styles.aiAvatar}>
                             <Text style={styles.aiAvatarText}>✦</Text>
                           </View>
                           <Text style={styles.aiSenderLabel}>Hypertrophy AI Koç</Text>
                         </View>
-                      ) : null}
-
-                      <View
-                        style={[
-                          styles.bubble,
-                          isUser
-                            ? styles.bubbleUser
-                            : msg.isError
-                              ? styles.bubbleError
-                              : styles.bubbleAi,
-                        ]}
-                      >
-                        {!isUser && !msg.isError ? (
-                          <StreamingAssistantText
-                            text={msg.content}
-                            animate={msg.id === animatingMessageId}
-                            onTick={() => scrollToBottom(false)}
-                            onDone={() =>
-                              setAnimatingMessageId((curr) => (curr === msg.id ? null : curr))
-                            }
-                          />
-                        ) : (
-                          <Text
-                            style={[
-                              styles.bubbleText,
-                              msg.isError ? styles.bubbleTextError : null,
-                            ]}
-                          >
-                            {msg.content}
-                          </Text>
-                        )}
+                        <CoachThinkingPanel
+                          prompt={thinkingPrompt}
+                          analysisRange={analysisRange}
+                          includeHealth={includeHealthContext}
+                          includeNutrition={includeNutritionContext}
+                          hasLiveThought={hasLiveThought}
+                        />
                       </View>
-                    </View>
-                  );
-                })}
-
-                {isSending ? (
-                  <View style={[styles.msgRow, styles.msgRowAi]}>
-                    <View style={styles.aiSenderRow}>
-                      <View style={styles.aiAvatar}>
-                        <Text style={styles.aiAvatarText}>✦</Text>
-                      </View>
-                      <Text style={styles.aiSenderLabel}>Hypertrophy AI Koç</Text>
-                    </View>
-                    <View style={[styles.bubble, styles.bubbleAi, styles.typingBubble]}>
-                      <ActivityIndicator size="small" color={C.purpleLight} />
-                      <Text style={styles.typingText}>Verilerin analiz ediliyor...</Text>
-                    </View>
-                  </View>
-                ) : null}
-              </ScrollView>
+                    ) : null}
+                  </ScrollView>
+                );
+              })()}
 
               {/* ─── Hazır Soru Çipleri ─── */}
               <ScrollView
@@ -1344,18 +1704,29 @@ export default function ExpertAnalysisScreen() {
                     selectionColor={C.purple}
                   />
 
-                  <TouchableOpacity
-                    style={[
-                      styles.composerSendBtn,
-                      (!inputText.trim() || isSending) && styles.composerSendBtnDisabled,
-                    ]}
-                    activeOpacity={0.8}
-                    disabled={!inputText.trim() || isSending}
-                    onPress={() => void handleSend()}
-                    accessibilityLabel="Gönder"
-                  >
-                    <SendIcon size={16} color="#FFFFFF" />
-                  </TouchableOpacity>
+                  {isSending ? (
+                    <TouchableOpacity
+                      style={[styles.composerSendBtn, styles.composerStopBtn]}
+                      activeOpacity={0.8}
+                      onPress={handleStopGeneration}
+                      accessibilityLabel="Yanıtı durdur"
+                    >
+                      <StopIcon size={13} color="#FFFFFF" />
+                    </TouchableOpacity>
+                  ) : (
+                    <TouchableOpacity
+                      style={[
+                        styles.composerSendBtn,
+                        !inputText.trim() && styles.composerSendBtnDisabled,
+                      ]}
+                      activeOpacity={0.8}
+                      disabled={!inputText.trim()}
+                      onPress={() => void handleSend()}
+                      accessibilityLabel="Gönder"
+                    >
+                      <SendIcon size={16} color="#FFFFFF" />
+                    </TouchableOpacity>
+                  )}
                 </View>
               </View>
             </>
@@ -1457,6 +1828,10 @@ export default function ExpertAnalysisScreen() {
                     style={[styles.chatHistoryItem, isActive && styles.chatHistoryItemActive]}
                     activeOpacity={0.72}
                     onPress={() => {
+                      cancelActiveStream(false);
+                      setIsSending(false);
+                      setStreamingMessageId(null);
+                      setHasLiveThought(false);
                       setAnimatingMessageId(null);
                       setActiveSessionId(session.id);
                       setMenuTarget(null);
@@ -1549,8 +1924,34 @@ export default function ExpertAnalysisScreen() {
                 onPress={() => setDrawerSettingsOpen(false)}
               />
               <View style={styles.drawerSettingsCard}>
-                {/* Grup 1: AI Bağlantısı */}
-                <Text style={styles.drawerSettingsSection}>AI Bağlantısı</Text>
+                {/* Grup 1: Kişisel Zeka & AI Bağlantısı */}
+                <Text style={styles.drawerSettingsSection}>Kişisel Zeka & AI</Text>
+                <TouchableOpacity
+                  style={styles.drawerSettingsRow}
+                  activeOpacity={0.72}
+                  onPress={() => {
+                    setDrawerSettingsOpen(false);
+                    setDrawerOpen(false);
+                    setPersonalIntelOpen(true);
+                  }}
+                >
+                  <SparkleIcon size={16} color={C.purpleLight} />
+                  <Text style={styles.drawerSettingsLabel}>Kişisel Zeka & Hafıza</Text>
+                  <Text
+                    style={[
+                      styles.drawerSettingsValue,
+                      memorySettings.memory_enabled
+                        ? styles.drawerSettingsValueActive
+                        : styles.drawerSettingsValueMuted,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {memorySettings.memory_enabled
+                      ? `Açık (${memories.length})`
+                      : 'Kapalı'}
+                  </Text>
+                </TouchableOpacity>
+
                 <TouchableOpacity
                   style={styles.drawerSettingsRow}
                   activeOpacity={0.72}
@@ -1618,6 +2019,28 @@ export default function ExpertAnalysisScreen() {
                     ]}
                   >
                     {includeHealthContext ? 'Açık' : 'Kapalı'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.drawerSettingsRow}
+                  activeOpacity={0.72}
+                  onPress={() => setIncludeNutritionContext((prev) => !prev)}
+                >
+                  <NutritionToggleIcon
+                    size={16}
+                    color={includeNutritionContext ? C.emeraldLight : C.dim}
+                  />
+                  <Text style={styles.drawerSettingsLabel}>Beslenme Verisi</Text>
+                  <Text
+                    style={[
+                      styles.drawerSettingsValue,
+                      includeNutritionContext
+                        ? styles.drawerSettingsValueActive
+                        : styles.drawerSettingsValueMuted,
+                    ]}
+                  >
+                    {includeNutritionContext ? 'Açık' : 'Kapalı'}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -1940,8 +2363,42 @@ export default function ExpertAnalysisScreen() {
         </View>
       </Modal>
 
+      <PersonalIntelligenceModal
+        visible={personalIntelOpen}
+        onClose={() => setPersonalIntelOpen(false)}
+        settings={memorySettings}
+        memories={memories}
+        isLoading={isLoadingMemory}
+        includeHealth={includeHealthContext}
+        onToggleHealth={() => setIncludeHealthContext((prev) => !prev)}
+        includeNutrition={includeNutritionContext}
+        onToggleNutrition={() => setIncludeNutritionContext((prev) => !prev)}
+        analysisRangeLabel={ANALYSIS_RANGE_LABELS[analysisRange]}
+        onCycleAnalysisRange={handleCycleAnalysisRange}
+        onSaveSettings={async (patch) => {
+          await updateMemorySettingsMutation.mutateAsync(patch);
+        }}
+        onCreateMemory={async (data) => {
+          await createMemoryMutation.mutateAsync(data);
+        }}
+        onUpdateMemory={async (memoryId, data) => {
+          await updateMemoryMutation.mutateAsync({ memoryId, data });
+        }}
+        onDeleteMemory={async (memoryId) => {
+          await deleteMemoryMutation.mutateAsync(memoryId);
+        }}
+        onClearAllMemories={async () => {
+          await clearMemoriesMutation.mutateAsync();
+        }}
+        onShowNotice={(msg, tone = 'success') => {
+          showToast({ message: msg, tone });
+        }}
+        toast={toastState}
+        onDismissToast={dismissToast}
+      />
+
       <TopNeonToast
-        visible={toastState.visible && !drawerOpen && !settingsOpen}
+        visible={toastState.visible && !drawerOpen && !settingsOpen && !personalIntelOpen}
         title={toastState.title}
         message={toastState.message}
         tone={toastState.tone}
@@ -2181,7 +2638,7 @@ const styles = StyleSheet.create({
     color: C.purpleLight,
   },
   chatContent: {
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     paddingTop: 8,
     paddingBottom: 14,
     gap: 14,
@@ -2195,9 +2652,9 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
   },
   msgRowAi: {
-    alignSelf: 'flex-start',
+    alignSelf: 'stretch',
     alignItems: 'flex-start',
-    maxWidth: '96%',
+    maxWidth: '100%',
   },
   aiSenderRow: {
     flexDirection: 'row',
@@ -2241,6 +2698,31 @@ const styles = StyleSheet.create({
     borderColor: C.border,
     borderTopLeftRadius: 5,
   },
+  bubbleAiRich: {
+    alignSelf: 'stretch',
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    overflow: 'hidden',
+  },
+  memoryUpdatedPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 6,
+    marginTop: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: C.purpleBg,
+    borderWidth: 1,
+    borderColor: C.purpleBorder,
+  },
+  memoryUpdatedText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: C.purpleLight,
+    maxWidth: 280,
+  },
   bubbleError: {
     backgroundColor: C.dangerBg,
     borderWidth: 1,
@@ -2254,20 +2736,6 @@ const styles = StyleSheet.create({
   },
   bubbleTextError: {
     color: C.dangerLight,
-  },
-  streamCursor: {
-    color: C.purpleLight,
-    fontWeight: '800',
-  },
-  typingBubble: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  typingText: {
-    fontSize: 12.5,
-    color: C.muted,
-    fontWeight: '600',
   },
   chipsScroll: {
     flexGrow: 0,
@@ -2340,6 +2808,11 @@ const styles = StyleSheet.create({
   },
   composerSendBtnDisabled: {
     opacity: 0.4,
+  },
+  composerStopBtn: {
+    backgroundColor: 'rgba(139, 92, 246, 0.28)',
+    borderWidth: 1,
+    borderColor: C.purpleBorder,
   },
 
   // ─── Sol Kenar Çubuğu (Gemini Stili) ───

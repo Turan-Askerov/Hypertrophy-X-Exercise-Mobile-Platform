@@ -6,6 +6,16 @@ import type {
   AIChatListResponse,
   AIChatUpdateSessionRequest,
   AIChatUpdateSessionResponse,
+  AIMemoryClearResponse,
+  AIMemoryDeleteResponse,
+  AIMemoryItemCreateRequest,
+  AIMemoryItemResponse,
+  AIMemoryItemUpdateRequest,
+  AIMemorySettingsResponse,
+  AIMemorySettingsUpdateRequest,
+  AIMemoryStateResponse,
+  AIMemorySyncRequest,
+  AIMemorySyncResponse,
   ExerciseAlternativesResponse,
   ExpertDataState,
   GenerateRecommendationRequest,
@@ -240,6 +250,72 @@ export function createExpertApi(client: ApiCaller) {
     );
   }
 
+  function getAIMemory(): Promise<AIMemoryStateResponse> {
+    return client.call<AIMemoryStateResponse>('/api/expert-data/ai-memory', {
+      method: 'GET',
+      auth: true,
+    });
+  }
+
+  function updateAIMemorySettings(
+    data: AIMemorySettingsUpdateRequest
+  ): Promise<AIMemorySettingsResponse> {
+    return client.call<AIMemorySettingsResponse>('/api/expert-data/ai-memory/settings', {
+      method: 'PUT',
+      body: data,
+      auth: true,
+    });
+  }
+
+  function createAIMemoryItem(
+    data: AIMemoryItemCreateRequest
+  ): Promise<AIMemoryItemResponse> {
+    return client.call<AIMemoryItemResponse>('/api/expert-data/ai-memory/items', {
+      method: 'POST',
+      body: data,
+      auth: true,
+    });
+  }
+
+  function updateAIMemoryItem(
+    memoryId: string,
+    data: AIMemoryItemUpdateRequest
+  ): Promise<AIMemoryItemResponse> {
+    return client.call<AIMemoryItemResponse>(
+      `/api/expert-data/ai-memory/items/${encodeURIComponent(memoryId)}`,
+      {
+        method: 'PATCH',
+        body: data,
+        auth: true,
+      }
+    );
+  }
+
+  function deleteAIMemoryItem(memoryId: string): Promise<AIMemoryDeleteResponse> {
+    return client.call<AIMemoryDeleteResponse>(
+      `/api/expert-data/ai-memory/items/${encodeURIComponent(memoryId)}`,
+      {
+        method: 'DELETE',
+        auth: true,
+      }
+    );
+  }
+
+  function clearAIMemoryItems(): Promise<AIMemoryClearResponse> {
+    return client.call<AIMemoryClearResponse>('/api/expert-data/ai-memory/items', {
+      method: 'DELETE',
+      auth: true,
+    });
+  }
+
+  function syncAIMemory(data: AIMemorySyncRequest): Promise<AIMemorySyncResponse> {
+    return client.call<AIMemorySyncResponse>('/api/expert-data/ai-memory/sync', {
+      method: 'POST',
+      body: data,
+      auth: true,
+    });
+  }
+
   return {
     getExpertData,
     createGym,
@@ -263,6 +339,13 @@ export function createExpertApi(client: ApiCaller) {
     appendAIChatMessages,
     deleteAIChatSession,
     updateAIChatSession,
+    getAIMemory,
+    updateAIMemorySettings,
+    createAIMemoryItem,
+    updateAIMemoryItem,
+    deleteAIMemoryItem,
+    clearAIMemoryItems,
+    syncAIMemory,
   };
 }
 

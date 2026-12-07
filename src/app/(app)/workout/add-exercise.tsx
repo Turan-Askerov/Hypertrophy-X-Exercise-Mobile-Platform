@@ -28,13 +28,20 @@ import { Colors, Radius, Spacing, Typography } from '@/constants/theme';
 import { useExercises } from '@/hooks/use-exercises';
 import { useFeedback } from '@/providers/feedback-provider';
 import { getUserErrorMessage } from '@/lib/user-error';
-import { workoutDraft } from '@/lib/workout-draft';
+import { getWorkoutDraftStore } from '@/lib/workout-draft';
 import type { Exercise } from '@/types/exercise';
 
 export default function AddExerciseScreen() {
   const router = useRouter();
   const { showToast } = useFeedback();
-  const params = useLocalSearchParams<{ mode?: string; replaceIndex?: string }>();
+  const params = useLocalSearchParams<{
+    mode?: string;
+    replaceIndex?: string;
+    draftSlot?: string;
+  }>();
+  const draftStore = getWorkoutDraftStore(params.draftSlot);
+  const fallbackRoute =
+    params.draftSlot === 'edit' ? '/(app)/history' : '/(app)/(tabs)/workout';
   const isReplaceMode = params.mode === 'replace';
   const replaceIndex = params.replaceIndex ? parseInt(params.replaceIndex, 10) : -1;
 
@@ -89,7 +96,7 @@ export default function AddExerciseScreen() {
   });
 
   const isExerciseAlreadyInDraft = (exercise: Exercise, excludeIndex = -1) => {
-    const current = workoutDraft.getSnapshot().exercises;
+    const current = draftStore.getSnapshot().exercises;
     return current.some((e, idx) => {
       if (excludeIndex >= 0 && idx === excludeIndex) return false;
       return (
@@ -123,12 +130,12 @@ export default function AddExerciseScreen() {
         return;
       }
       if (replaceIndex >= 0) {
-        workoutDraft.replaceExercise(replaceIndex, item);
+        draftStore.replaceExercise(replaceIndex, item);
       }
       if (router.canGoBack()) {
         router.back();
       } else {
-        router.replace('/(app)/(tabs)/workout');
+        router.replace(fallbackRoute);
       }
       return;
     }
@@ -147,11 +154,11 @@ export default function AddExerciseScreen() {
 
   const handleConfirmSelection = () => {
     if (selectedExercises.length === 0) return;
-    workoutDraft.addExercises(selectedExercises);
+    draftStore.addExercises(selectedExercises);
     if (router.canGoBack()) {
       router.back();
     } else {
-      router.replace('/(app)/(tabs)/workout');
+      router.replace(fallbackRoute);
     }
   };
 
@@ -162,7 +169,7 @@ export default function AddExerciseScreen() {
         <View style={styles.header}>
           <TouchableOpacity
             style={styles.backBtn}
-            onPress={() => (router.canGoBack() ? router.back() : router.replace('/(app)/(tabs)/workout'))}
+            onPress={() => (router.canGoBack() ? router.back() : router.replace(fallbackRoute))}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
             <Text style={styles.backBtnText}>Geri</Text>

@@ -5,10 +5,12 @@ import Animated, { Easing, LinearTransition } from 'react-native-reanimated';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ExerciseCard } from '@/components/workout/exercise-card';
 import { Spacing } from '@/constants/theme';
+import type { WorkoutDraftSlot } from '@/lib/workout-draft';
 import type { ExerciseEntry } from '@/types/workout';
 
 export type ExerciseListProps = {
   exercises: ExerciseEntry[];
+  draftSlot?: WorkoutDraftSlot;
   onUpdateExercise: (index: number, updated: ExerciseEntry) => void;
   onRemoveExercise: (index: number) => void;
   onMoveUpExercise?: (index: number) => void;
@@ -19,6 +21,7 @@ export type ExerciseListProps = {
 
 export const ExerciseList = React.memo(function ExerciseList({
   exercises,
+  draftSlot = 'create',
   onUpdateExercise,
   onRemoveExercise,
   onMoveUpExercise,
@@ -51,6 +54,7 @@ export const ExerciseList = React.memo(function ExerciseList({
           index={index}
           totalExercises={exercises.length}
           allExercises={exercises}
+          draftSlot={draftSlot}
           onUpdate={(updated) => onUpdateExercise(index, updated)}
           onRemove={() => onRemoveExercise(index)}
           onMoveUp={onMoveUpExercise ? () => onMoveUpExercise(index) : undefined}

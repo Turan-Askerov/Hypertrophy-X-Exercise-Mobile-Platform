@@ -10,11 +10,9 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
-  type StyleProp,
   StyleSheet,
   Text,
   TextInput,
-  type TextStyle,
   View,
 } from 'react-native';
 import Animated, {
@@ -40,9 +38,8 @@ import {
   formatWeekdayShortTR,
   MONTHS_TR,
 } from '@/lib/history-groups';
-import { parseSetRepsInput, parseSetWeightInput } from '@/lib/number';
-import { workoutDraft } from '@/lib/workout-draft';
-import type { ExerciseEntry, Workout } from '@/types/workout';
+import { editWorkoutDraft } from '@/lib/workout-draft';
+import type { Workout } from '@/types/workout';
 
 // Önceden önbelleğe alınmış giriş animasyonları (her kart için ayrı Keyframe allocate etmez)
 const SLIDE_DOWN_KEYFRAMES = Array.from({ length: 9 }, (_, i) =>
@@ -143,6 +140,7 @@ type PressableScaleProps = {
   hitSlop?: any;
   disabled?: boolean;
   unstable_pressDelay?: number;
+  accessibilityLabel?: string;
 };
 
 function PressableScale({
@@ -153,6 +151,7 @@ function PressableScale({
   hitSlop,
   disabled,
   unstable_pressDelay = 0,
+  accessibilityLabel,
 }: PressableScaleProps) {
   return (
     <Pressable
@@ -160,6 +159,7 @@ function PressableScale({
       hitSlop={hitSlop}
       disabled={disabled}
       unstable_pressDelay={unstable_pressDelay}
+      accessibilityLabel={accessibilityLabel}
       style={({ pressed }) => [
         style,
         pressed && !disabled && { transform: [{ scale: activeScale }], opacity: 0.84 },
@@ -213,26 +213,6 @@ const PencilEditIcon = React.memo(function PencilEditIcon({
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
       <Path
         d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
-        stroke={color}
-        strokeWidth={2}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </Svg>
-  );
-});
-
-const TuneSlidersIcon = React.memo(function TuneSlidersIcon({
-  size = 14,
-  color = colors.cyanAction,
-}: {
-  size?: number;
-  color?: string;
-}) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Path
-        d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"
         stroke={color}
         strokeWidth={2}
         strokeLinecap="round"
@@ -817,55 +797,6 @@ function DeleteWorkoutConfirmModal({
   );
 }
 
-function HistoryNumberInput({
-  value,
-  mode,
-  style,
-  placeholder = '0',
-  onChangeText,
-}: {
-  value?: number;
-  mode: 'weight' | 'reps';
-  style: StyleProp<TextStyle>;
-  placeholder?: string;
-  onChangeText: (text: string) => void;
-}) {
-  const [text, setText] = useState<string>(() =>
-    value !== undefined && Number.isFinite(value) ? String(value) : ''
-  );
-  const [prevValue, setPrevValue] = useState(value);
-
-  if (prevValue !== value) {
-    setPrevValue(value);
-    const currentNum =
-      mode === 'weight'
-        ? parseFloat(text.replace(',', '.')) || 0
-        : parseInt(text, 10) || 0;
-    const incoming = value ?? 0;
-    if (incoming !== currentNum) {
-      setText(value !== undefined && Number.isFinite(value) ? String(value) : '');
-    }
-  }
-
-  const handleChange = (raw: string) => {
-    const parsed =
-      mode === 'weight' ? parseSetWeightInput(raw) : parseSetRepsInput(raw);
-    setText(parsed.text);
-    onChangeText(parsed.text);
-  };
-
-  return (
-    <TextInput
-      style={style}
-      value={text}
-      onChangeText={handleChange}
-      keyboardType={mode === 'weight' ? 'decimal-pad' : 'number-pad'}
-      placeholder={placeholder}
-      placeholderTextColor={colors.textDim}
-    />
-  );
-}
-
 // ─── Seans Kartı Bileşeni (React.memo ile Yüksek Performanslı, Tetikleme Gecikmesiz) ───
 
 type SessionCardItemProps = {
@@ -874,22 +805,10 @@ type SessionCardItemProps = {
   disableEntering?: boolean;
   isSummaryOpen: boolean;
   isFullOpen: boolean;
-  isEditing: boolean;
-  isSaving: boolean;
-  editingExercises?: ExerciseEntry[];
   onToggleSummary: (workoutId: number) => void;
   onToggleFull: (workoutId: number) => void;
-  onToggleEdit: (workout: Workout) => void;
-  onLoadToDraft: (workout: Workout) => void;
+  onEditWorkout: (workout: Workout) => void;
   onDelete: (workout: Workout) => void;
-  onSetChange: (
-    workoutId: number,
-    exIdx: number,
-    setIdx: number,
-    field: 'weight_kg' | 'reps' | 'rir',
-    rawText: string
-  ) => void;
-  onSaveEdit: (workoutId: number) => void;
 };
 
 const SessionCardItem = React.memo(function SessionCardItem({
@@ -898,19 +817,12 @@ const SessionCardItem = React.memo(function SessionCardItem({
   disableEntering = false,
   isSummaryOpen,
   isFullOpen,
-  isEditing,
-  isSaving,
-  editingExercises,
   onToggleSummary,
   onToggleFull,
-  onToggleEdit,
-  onLoadToDraft,
+  onEditWorkout,
   onDelete,
-  onSetChange,
-  onSaveEdit,
 }: SessionCardItemProps) {
   const exercises = workout.exercises || [];
-  const currentExercises = isEditing && editingExercises ? editingExercises : exercises;
 
   const cardBody = (
     <>
@@ -952,28 +864,18 @@ const SessionCardItem = React.memo(function SessionCardItem({
           </View>
         </PressableScale>
 
-        {/* Sağ Kısım: Sadece 3 Aksiyon Butonu */}
+        {/* Sağ Kısım: Düzenle ve Sil Butonları */}
         <View style={styles.cardHeaderRight}>
-          {/* Setleri Düzenle Butonu (Kalem) */}
+          {/* Antrenmanı Düzenle Butonu */}
           <PressableScale
             style={[styles.headerActionBtn, styles.editActionBtn]}
             activeScale={0.88}
-            onPress={() => onToggleEdit(workout)}
+            onPress={() => onEditWorkout(workout)}
             hitSlop={6}
             unstable_pressDelay={0}
+            accessibilityLabel="Antrenmanı düzenle"
           >
             <PencilEditIcon size={14} color={colors.purple} />
-          </PressableScale>
-
-          {/* Genel Düzenle / Seansı Aç Butonu (Sliders) */}
-          <PressableScale
-            style={[styles.headerActionBtn, styles.tuneActionBtn]}
-            activeScale={0.88}
-            onPress={() => onLoadToDraft(workout)}
-            hitSlop={6}
-            unstable_pressDelay={0}
-          >
-            <TuneSlidersIcon size={14} color={colors.cyanAction} />
           </PressableScale>
 
           {/* Sil Butonu (Çöp Kutusu - Bulanık Arka Planlı Panoyu Açar) */}
@@ -983,6 +885,7 @@ const SessionCardItem = React.memo(function SessionCardItem({
             onPress={() => onDelete(workout)}
             hitSlop={6}
             unstable_pressDelay={0}
+            accessibilityLabel="Antrenmanı sil"
           >
             <TrashIcon size={14} color={colors.danger} />
           </PressableScale>
@@ -1067,25 +970,10 @@ const SessionCardItem = React.memo(function SessionCardItem({
               <Text style={styles.fullDetailsTitle}>
                 ⚡ DETAYLI SET & TEKRAR VERİLERİ
               </Text>
-              {isEditing && (
-                <PressableScale
-                  style={[styles.saveInlineBtn, isSaving && { opacity: 0.6 }]}
-                  onPress={() => onSaveEdit(workout.id)}
-                  disabled={isSaving}
-                  activeScale={0.92}
-                  unstable_pressDelay={0}
-                >
-                  {isSaving ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                  ) : (
-                    <Text style={styles.saveInlineBtnText}>Kaydet</Text>
-                  )}
-                </PressableScale>
-              )}
             </View>
 
             {/* Her Egzersiz İçin Tablo Kartı */}
-            {currentExercises.map((ex, exIdx) => {
+            {exercises.map((ex, exIdx) => {
               const sets = ex.sets_data || [];
 
               return (
@@ -1110,75 +998,27 @@ const SessionCardItem = React.memo(function SessionCardItem({
                         <Text style={styles.colSetText} numberOfLines={1}>{sIdx + 1}. Set</Text>
 
                         <View style={styles.colWeightContainer}>
-                          {isEditing ? (
-                            <View style={styles.editInputBox}>
-                              <HistoryNumberInput
-                                style={styles.editTextInput}
-                                value={set.weight_kg}
-                                mode="weight"
-                                onChangeText={(txt) =>
-                                  onSetChange(workout.id, exIdx, sIdx, 'weight_kg', txt)
-                                }
-                              />
-                              <Text style={styles.editUnitLabel}>kg</Text>
-                            </View>
-                          ) : (
-                            <View style={styles.weightBadge}>
-                              <Text style={styles.weightBadgeText} numberOfLines={1}>
-                                {isBw ? 'V. Ağ.' : `${wKg} kg`}
-                              </Text>
-                            </View>
-                          )}
+                          <View style={styles.weightBadge}>
+                            <Text style={styles.weightBadgeText} numberOfLines={1}>
+                              {isBw ? 'V. Ağ.' : `${wKg} kg`}
+                            </Text>
+                          </View>
                         </View>
 
                         <View style={styles.colRepsContainer}>
-                          {isEditing ? (
-                            <View style={styles.editInputBox}>
-                              <HistoryNumberInput
-                                style={styles.editTextInput}
-                                value={set.reps}
-                                mode="reps"
-                                onChangeText={(txt) =>
-                                  onSetChange(workout.id, exIdx, sIdx, 'reps', txt)
-                                }
-                              />
-                              <Text style={styles.editUnitLabel}>Tkr</Text>
-                            </View>
-                          ) : (
-                            <View style={styles.repsBadge}>
-                              <Text style={styles.repsBadgeText} numberOfLines={1}>
-                                {set.reps || 0} Tekrar
-                              </Text>
-                            </View>
-                          )}
+                          <View style={styles.repsBadge}>
+                            <Text style={styles.repsBadgeText} numberOfLines={1}>
+                              {set.reps || 0} Tekrar
+                            </Text>
+                          </View>
                         </View>
 
                         <View style={styles.colRirContainer}>
-                          {isEditing ? (
-                            <View style={[styles.editInputBox, styles.editRirInputBox]}>
-                              <TextInput
-                                style={[styles.editTextInput, styles.editRirTextInput]}
-                                value={
-                                  set.rir !== undefined && set.rir !== null
-                                    ? String(set.rir)
-                                    : ''
-                                }
-                                onChangeText={(txt) =>
-                                  onSetChange(workout.id, exIdx, sIdx, 'rir', txt)
-                                }
-                                keyboardType="numeric"
-                                placeholder="—"
-                                placeholderTextColor={colors.textDim}
-                              />
-                              <Text style={styles.editRirUnitLabel}>RIR</Text>
-                            </View>
-                          ) : (
-                            <View style={styles.rirBadge}>
-                              <Text style={styles.rirBadgeText} numberOfLines={1}>
-                                {set.rir === 0 || set.rir ? `${set.rir} RIR` : '—'}
-                              </Text>
-                            </View>
-                          )}
+                          <View style={styles.rirBadge}>
+                            <Text style={styles.rirBadgeText} numberOfLines={1}>
+                              {set.rir === 0 || set.rir ? `${set.rir} RIR` : '—'}
+                            </Text>
+                          </View>
                         </View>
                       </View>
                     );
@@ -1293,7 +1133,7 @@ const RestDayStripCard = React.memo(function RestDayStripCard({
 export default function HistoryScreen() {
   const router = useRouter();
   const { showErrorToast } = useFeedback();
-  const { workouts, loading, refetch, updateWorkout, deleteWorkout } = useWorkouts();
+  const { workouts, loading, refetch, deleteWorkout } = useWorkouts();
 
   // Sayfaya her girildiğinde kartların webdeki gibi yukardan aşağı sıralı süzülmesini tetikleyen anahtar
   const [animKey, setAnimKey] = useState(0);
@@ -1421,15 +1261,6 @@ export default function HistoryScreen() {
   const [openSummaries, setOpenSummaries] = useState<Record<number, boolean>>({});
   const [openFullDetails, setOpenFullDetails] = useState<Record<number, boolean>>({});
 
-  // Düzenleme Modu Durumları: Record<workoutId, boolean>
-  const [editModes, setEditModes] = useState<Record<number, boolean>>({});
-  const [editingData, setEditingData] = useState<Record<number, ExerciseEntry[]>>({});
-  const editingDataRef = useRef(editingData);
-  useEffect(() => {
-    editingDataRef.current = editingData;
-  }, [editingData]);
-  const [savingWorkoutIds, setSavingWorkoutIds] = useState<Record<number, boolean>>({});
-
   // Antrenman tarihlerinin Set'i (Arama filtresi varsa sadece aranan seans/hareket günlerini yeşil noktayla işaretler)
   const workoutDatesSet = useMemo(() => {
     const set = new Set<string>();
@@ -1499,79 +1330,6 @@ export default function HistoryScreen() {
     });
   }, []);
 
-  // Düzenleme Modunu Açma / Kapatma (Kalem İkonu)
-  const toggleEdit = useCallback((workout: Workout) => {
-    const wId = workout.id;
-    setEditModes((prev) => {
-      const next = !prev[wId];
-      if (next) {
-        setOpenSummaries((sPrev) => ({ ...sPrev, [wId]: true }));
-        setOpenFullDetails((fPrev) => ({ ...fPrev, [wId]: true }));
-        setEditingData((dPrev) => ({
-          ...dPrev,
-          [wId]: JSON.parse(JSON.stringify(workout.exercises || [])),
-        }));
-      }
-      return { ...prev, [wId]: next };
-    });
-  }, []);
-
-  // Set Değeri Değiştirme (Düzenleme Modunda)
-  const handleSetChange = useCallback((
-    workoutId: number,
-    exIdx: number,
-    setIdx: number,
-    field: 'weight_kg' | 'reps' | 'rir',
-    rawText: string
-  ) => {
-    let nextValue: number | null;
-    if (field === 'weight_kg') {
-      nextValue = parseSetWeightInput(rawText).value;
-    } else if (field === 'reps') {
-      nextValue = parseSetRepsInput(rawText).value;
-    } else if (rawText === '') {
-      nextValue = null;
-    } else {
-      const parsedRir = Number(rawText.replace(',', '.'));
-      nextValue = Number.isFinite(parsedRir) ? Math.max(0, Math.trunc(parsedRir)) : 0;
-    }
-
-    setEditingData((prev) => {
-      const wExs: ExerciseEntry[] = prev[workoutId] ? JSON.parse(JSON.stringify(prev[workoutId])) : [];
-      if (!wExs[exIdx] || !wExs[exIdx].sets_data[setIdx]) return prev;
-
-      wExs[exIdx].sets_data[setIdx] = {
-        ...wExs[exIdx].sets_data[setIdx],
-        [field]: nextValue,
-      };
-
-      return { ...prev, [workoutId]: wExs };
-    });
-  }, []);
-
-  // Düzenlenen Seansı Kaydet
-  const handleSaveEdit = useCallback(async (workoutId: number) => {
-    const currentExercises = editingDataRef.current[workoutId];
-    if (!currentExercises) return;
-
-    setSavingWorkoutIds((prev) => ({ ...prev, [workoutId]: true }));
-    try {
-      await updateWorkout({
-        id: workoutId,
-        data: {
-          exercises: currentExercises,
-        },
-      });
-
-      setEditModes((prev) => ({ ...prev, [workoutId]: false }));
-      showToast('Antrenman seansı güncellendi');
-    } catch (err: unknown) {
-      showErrorToast(err, 'Seans güncellenirken bir sorun oluştu.', 'Güncelleme Hatası');
-    } finally {
-      setSavingWorkoutIds((prev) => ({ ...prev, [workoutId]: false }));
-    }
-  }, [showErrorToast, showToast, updateWorkout]);
-
   // Silme Onay Panosu Durumu
   const [workoutToDelete, setWorkoutToDelete] = useState<Workout | null>(null);
   const [isDeletingWorkout, setIsDeletingWorkout] = useState<boolean>(false);
@@ -1613,10 +1371,13 @@ export default function HistoryScreen() {
     setWorkoutToDelete(workout);
   }, []);
 
-  // Antrenman Sekmesine Yükle (Tune İkonu)
-  const handleLoadToDraft = useCallback((workout: Workout) => {
-    workoutDraft.loadWorkout(workout);
-    router.push('/(app)/(tabs)/workout');
+  // Antrenman Düzenle Ekranını Aç (Ayrı Stack Sayfası)
+  const handleEditWorkout = useCallback((workout: Workout) => {
+    editWorkoutDraft.loadWorkout(workout);
+    router.push({
+      pathname: '/(app)/workout/[id]',
+      params: { id: String(workout.id) },
+    });
   }, [router]);
 
   return (
@@ -1795,16 +1556,10 @@ export default function HistoryScreen() {
                   disableEntering={index >= 10}
                   isSummaryOpen={!!openSummaries[w.id]}
                   isFullOpen={!!openFullDetails[w.id]}
-                  isEditing={!!editModes[w.id]}
-                  isSaving={!!savingWorkoutIds[w.id]}
-                  editingExercises={editingData[w.id]}
                   onToggleSummary={toggleSummary}
                   onToggleFull={toggleFull}
-                  onToggleEdit={toggleEdit}
-                  onLoadToDraft={handleLoadToDraft}
+                  onEditWorkout={handleEditWorkout}
                   onDelete={handleDelete}
-                  onSetChange={handleSetChange}
-                  onSaveEdit={handleSaveEdit}
                 />
               ))
             )
@@ -1892,16 +1647,10 @@ export default function HistoryScreen() {
                               disableEntering
                               isSummaryOpen={!!openSummaries[w.id]}
                               isFullOpen={!!openFullDetails[w.id]}
-                              isEditing={!!editModes[w.id]}
-                              isSaving={!!savingWorkoutIds[w.id]}
-                              editingExercises={editingData[w.id]}
                               onToggleSummary={toggleSummary}
                               onToggleFull={toggleFull}
-                              onToggleEdit={toggleEdit}
-                              onLoadToDraft={handleLoadToDraft}
+                              onEditWorkout={handleEditWorkout}
                               onDelete={handleDelete}
-                              onSetChange={handleSetChange}
-                              onSaveEdit={handleSaveEdit}
                             />
                           ));
                         })}
@@ -2363,10 +2112,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(139, 92, 246, 0.12)',
     borderColor: 'rgba(139, 92, 246, 0.3)',
   },
-  tuneActionBtn: {
-    backgroundColor: colors.cyanActionBg,
-    borderColor: colors.cyanActionBorder,
-  },
   deleteActionBtn: {
     backgroundColor: colors.dangerBg,
     borderColor: colors.dangerBorder,
@@ -2492,17 +2237,6 @@ const styles = StyleSheet.create({
     color: colors.purple,
     letterSpacing: 0.5,
   },
-  saveInlineBtn: {
-    backgroundColor: '#059669',
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 8,
-  },
-  saveInlineBtnText: {
-    fontSize: 11.5,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
 
   /* Egzersiz Tablosu Kartı */
   exerciseSetsCard: {
@@ -2620,43 +2354,6 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '700',
     color: colors.rirAmber,
-  },
-
-  /* Düzenleme Modu Girdileri */
-  editInputBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.inputBg,
-    borderWidth: 1,
-    borderColor: colors.inputBorder,
-    borderRadius: 7,
-    paddingHorizontal: 6,
-    height: 28,
-  },
-  editRirInputBox: {
-    width: 44,
-    paddingHorizontal: 4,
-  },
-  editTextInput: {
-    color: colors.text,
-    fontSize: 12,
-    fontWeight: '700',
-    paddingVertical: 0,
-    minWidth: 24,
-    textAlign: 'center',
-  },
-  editRirTextInput: {
-    minWidth: 20,
-  },
-  editUnitLabel: {
-    fontSize: 10,
-    color: colors.textDim,
-    marginLeft: 2,
-  },
-  editRirUnitLabel: {
-    fontSize: 9,
-    color: colors.textDim,
-    marginLeft: 1,
   },
 
   /* İskelet ve Boş Durum */

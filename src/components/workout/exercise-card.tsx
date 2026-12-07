@@ -14,7 +14,11 @@ import { SupersetPickerSheet } from '@/components/workout/superset-picker-sheet'
 import { getSupersetTheme } from '@/constants/superset';
 import { AppColors, Radius, Spacing } from '@/constants/theme';
 import { formatVolume, exerciseVolume } from '@/lib/volume';
-import { generateSetId, workoutDraft } from '@/lib/workout-draft';
+import {
+  generateSetId,
+  getWorkoutDraftStore,
+  type WorkoutDraftSlot,
+} from '@/lib/workout-draft';
 import type { ExerciseEntry, SetData } from '@/types/workout';
 
 export type ExerciseCardProps = {
@@ -22,6 +26,7 @@ export type ExerciseCardProps = {
   index: number;
   totalExercises: number;
   allExercises?: ExerciseEntry[];
+  draftSlot?: WorkoutDraftSlot;
   onUpdate: (updated: ExerciseEntry) => void;
   onRemove: () => void;
   onMoveUp?: () => void;
@@ -34,11 +39,13 @@ export const ExerciseCard = React.memo(function ExerciseCard({
   index,
   totalExercises,
   allExercises,
+  draftSlot = 'create',
   onUpdate,
   onRemove,
   onTriggerRestTimer,
 }: ExerciseCardProps) {
   const router = useRouter();
+  const draftStore = getWorkoutDraftStore(draftSlot);
   const [optionsSheetVisible, setOptionsSheetVisible] = useState(false);
   const [supersetSheetVisible, setSupersetSheetVisible] = useState(false);
 
@@ -105,26 +112,29 @@ export const ExerciseCard = React.memo(function ExerciseCard({
   };
 
   const totalVolume = exerciseVolume(sets, entry.is_bodyweight);
-  const exerciseList = allExercises ?? workoutDraft.getSnapshot().exercises;
+  const exerciseList = allExercises ?? draftStore.getSnapshot().exercises;
   const supersetTheme = getSupersetTheme(entry.superset_id);
 
   const handleReorder = () => {
-    router.push('/workout/reorder');
+    router.push({
+      pathname: '/(app)/workout/reorder',
+      params: { draftSlot },
+    });
   };
 
   const handleReplace = () => {
     router.push({
-      pathname: '/workout/add-exercise',
-      params: { mode: 'replace', replaceIndex: String(index) },
+      pathname: '/(app)/workout/add-exercise',
+      params: { mode: 'replace', replaceIndex: String(index), draftSlot },
     });
   };
 
   const handleLinkSuperset = (targetIndex: number) => {
-    workoutDraft.linkSuperset(index, targetIndex);
+    draftStore.linkSuperset(index, targetIndex);
   };
 
   const handleUnlinkSuperset = () => {
-    workoutDraft.unlinkSuperset(index);
+    draftStore.unlinkSuperset(index);
   };
 
   return (

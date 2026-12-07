@@ -285,3 +285,109 @@ export interface SaveInjuryRequest {
   is_active: boolean;
   notes?: string;
 }
+
+export type AIMemoryCategory =
+  | 'form_reset'
+  | 'technique_note'
+  | 'preference'
+  | 'recovery_pattern'
+  | 'injury_context'
+  | 'equipment_note';
+
+export interface AIMemorySettings {
+  memory_enabled: boolean;
+  personal_profile_notes: string;
+  coach_instructions: string;
+  updated_at?: string;
+}
+
+export interface AIMemoryItem {
+  id: string;
+  category: AIMemoryCategory;
+  exercise_name: string;
+  muscle_group: string;
+  summary: string;
+  effective_from: string;
+  source: 'auto' | 'manual';
+  source_session_id?: string | null;
+  status: 'active' | 'archived';
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AIMemoryStateResponse {
+  success: boolean;
+  settings: AIMemorySettings;
+  memories: AIMemoryItem[];
+}
+
+export interface AIMemorySettingsUpdateRequest {
+  memory_enabled?: boolean;
+  personal_profile_notes?: string;
+  coach_instructions?: string;
+}
+
+export interface AIMemorySettingsResponse {
+  success: boolean;
+  settings: AIMemorySettings;
+}
+
+export interface AIMemoryItemCreateRequest {
+  category: AIMemoryCategory;
+  summary: string;
+  exercise_name?: string;
+  muscle_group?: string;
+  effective_from?: string;
+  source?: 'auto' | 'manual';
+  source_session_id?: string;
+}
+
+export interface AIMemoryItemUpdateRequest {
+  category?: AIMemoryCategory;
+  summary?: string;
+  exercise_name?: string;
+  muscle_group?: string;
+  effective_from?: string;
+  status?: 'active' | 'archived';
+}
+
+export interface AIMemoryItemResponse {
+  success: boolean;
+  memory: AIMemoryItem;
+}
+
+export interface AIMemoryDeleteResponse {
+  success: boolean;
+  deleted_id: string;
+}
+
+export interface AIMemoryClearResponse {
+  success: boolean;
+  deleted_count: number;
+}
+
+export interface AIMemorySyncOperation {
+  action: 'upsert' | 'archive';
+  category: AIMemoryCategory;
+  summary?: string;
+  exercise_name?: string;
+  muscle_group?: string;
+  effective_from?: string;
+  target_id?: string;
+}
+
+export interface AIMemorySyncRequest {
+  session_id?: string;
+  operations: AIMemorySyncOperation[];
+}
+
+export interface AIMemoryAppliedChange {
+  action: 'created' | 'updated' | 'archived';
+  memory: AIMemoryItem;
+}
+
+export interface AIMemorySyncResponse {
+  success: boolean;
+  applied: AIMemoryAppliedChange[];
+  memories: AIMemoryItem[];
+}
