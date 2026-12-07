@@ -1,6 +1,19 @@
 import type { AIChatSessionSummary } from '../types/expert.ts';
+import type { AICoachTone } from './ai-skills.ts';
 
 export const DEFAULT_CHAT_TITLE = 'Yeni Antrenman Analizi';
+
+export type AIAnalysisRangeOption = '3months' | 'yearly' | 'all';
+
+export interface PersistedAIChatState {
+  ownerUserId: number | string | null;
+  activeSessionId: string | null;
+  pendingSession: SidebarChatItem | null;
+  localMessagesBySession: Record<string, ChatMessageItem[]>;
+  coachTone: AICoachTone;
+  analysisRange: AIAnalysisRangeOption;
+  includeHealthContext: boolean;
+}
 
 export interface SidebarChatItem {
   id: string;
@@ -87,4 +100,71 @@ export function dedupeMessages(messages: readonly ChatMessageItem[]): ChatMessag
     result.push(msg);
   }
   return result;
+}
+
+function createInitialPersistedAIChatState(
+  ownerUserId: number | string | null = null
+): PersistedAIChatState {
+  return {
+    ownerUserId,
+    activeSessionId: null,
+    pendingSession: null,
+    localMessagesBySession: {},
+    coachTone: 'scientific',
+    analysisRange: '3months',
+    includeHealthContext: true,
+  };
+}
+
+let persistedAIChatState: PersistedAIChatState = createInitialPersistedAIChatState();
+
+/**
+ * Sayfa değişimlerinde aktif AI sohbet oturumunu ve tercihleri bellekte korur;
+ * farklı bir kullanıcıyla oturum açılırsa önceki kullanıcı verilerini sıfırlar.
+ */
+export function getPersistedAIChatState(
+  currentUserId?: number | string | null
+): PersistedAIChatState {
+  if (currentUserId != null) {
+    if (
+      persistedAIChatState.ownerUserId != null &&
+      persistedAIChatState.ownerUserId !== currentUserId
+    ) {
+      persistedAIChatState = createInitialPersistedAIChatState(currentUserId);
+    } else if (persistedAIChatState.ownerUserId == null) {
+      persistedAIChatState = {
+        ...persistedAIChatState,
+        ownerUserId: currentUserId,
+      };
+    }
+  }
+  return persistedAIChatState;
+}
+
+/**
+ * Bellek içi AI sohbet oturumu durumunu kısmi veya fonksiyonel olarak günceller.
+ */
+export function updatePersistedAIChatState(
+  patch:
+    | Partial<PersistedAIChatState>
+    | ((prev: PersistedAIChatState) => PersistedAIChatState)
+): PersistedAIChatState {
+  persistedAIChatState =
+    typeof patch === 'function'
+      ? patch(persistedAIChatState)
+      : {
+          ...persistedAIChatState,
+          ...patch,
+        };
+  return persistedAIChatState;
+}
+
+/**
+ * Bellek içi AI sohbet oturumunu varsayılanlara döndürür.
+ */
+export function resetPersistedAIChatState(
+  ownerUserId: number | string | null = null
+): PersistedAIChatState {
+  persistedAIChatState = createInitialPersistedAIChatState(ownerUserId);
+  return persistedAIChatState;
 }

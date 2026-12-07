@@ -31,8 +31,11 @@ import { useWorkouts } from '@/hooks/use-workouts';
 import {
   computeSessionTitle,
   DEFAULT_CHAT_TITLE,
+  getPersistedAIChatState,
   mergeSidebarSessions,
   resolveActiveSession,
+  updatePersistedAIChatState,
+  type AIAnalysisRangeOption,
   type ChatMessageItem,
   type SidebarChatItem,
 } from '@/lib/ai-chat-state';
@@ -52,11 +55,8 @@ import {
   formatTrainingContextJson,
 } from '@/lib/ai-context-builder';
 import {
-  BUILTIN_AI_SKILLS,
   buildCoachSystemPrompt,
-  getDefaultEnabledSkillIds,
   type AICoachTone,
-  type AISkillId,
 } from '@/lib/ai-skills';
 import { hasRequiredExpertPreferences } from '@/lib/expert-recommendation';
 
@@ -143,19 +143,21 @@ const QUICK_FULL_ANALYSIS_PROMPT =
 const COACH_TONE_LABELS: Record<AICoachTone, string> = {
   scientific: 'Bilimsel',
   concise: 'Kısa & Net',
-  strict: 'Sert',
+  strict: 'Motivasyonlu',
 };
 
 const COACH_TONE_ORDER: readonly AICoachTone[] = ['scientific', 'concise', 'strict'];
-const ANALYSIS_DAYS_ORDER: readonly number[] = [14, 28, 90];
-
-function BackIcon({ color = C.text, size = 20 }: { color?: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M15 19l-7-7 7-7" />
-    </Svg>
-  );
-}
+const ANALYSIS_RANGE_ORDER: readonly AIAnalysisRangeOption[] = ['3months', 'yearly', 'all'];
+const ANALYSIS_RANGE_LABELS: Record<AIAnalysisRangeOption, string> = {
+  '3months': '3 Aylık',
+  yearly: 'Yıllık',
+  all: 'Genel',
+};
+const ANALYSIS_RANGE_FALLBACK_DAYS: Record<AIAnalysisRangeOption, number> = {
+  '3months': 90,
+  yearly: 365,
+  all: 3650,
+};
 
 function SidebarIcon({ color = C.text, size = 18 }: { color?: string; size?: number }) {
   return (
@@ -206,19 +208,6 @@ function SparkleIcon({ color = C.purpleLight, size = 17 }: { color?: string; siz
         strokeLinejoin="round"
         strokeWidth={1.9}
         d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2L12 3z"
-      />
-    </Svg>
-  );
-}
-
-function ExportIcon({ color = C.text, size = 17 }: { color?: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth={1.9}
-        d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"
       />
     </Svg>
   );
@@ -487,13 +476,18 @@ export default function ExpertAnalysisScreen() {
   } = useAIChatSessions();
 
   const chatScrollRef = useRef<ScrollViewInstance | null>(null);
+  const currentUserId = expertData?.user?.id ?? null;
 
-  // Sohbet oturumları (activeSessionId null = Hoş geldiniz boş durumu; yalnızca mesaj atılınca kayıt açılır)
-  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
-  const [pendingSession, setPendingSession] = useState<SidebarChatItem | null>(null);
+  // Sohbet oturumları (sayfadan çıkıp geri dönülse bile aktif sohbet bellekte korunur)
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(
+    () => getPersistedAIChatState().activeSessionId
+  );
+  const [pendingSession, setPendingSession] = useState<SidebarChatItem | null>(
+    () => getPersistedAIChatState().pendingSession
+  );
   const [localMessagesBySession, setLocalMessagesBySession] = useState<
     Record<string, ChatMessageItem[]>
-  >({});
+  >(() => getPersistedAIChatState().localMessagesBySession);
   const [inputText, setInputText] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [animatingMessageId, setAnimatingMessageId] = useState<string | null>(null);
@@ -510,7 +504,6 @@ export default function ExpertAnalysisScreen() {
   const [renameText, setRenameText] = useState('');
   const [chatToDelete, setChatToDelete] = useState<SidebarChatItem | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [skillsModalOpen, setSkillsModalOpen] = useState(false);
   const { showErrorNotice } = useFeedback();
   const [toastState, setToastState] = useState<{
     visible: boolean;
@@ -569,7 +562,7 @@ export default function ExpertAnalysisScreen() {
     []
   );
 
-  // AI Yapılandırma, Skills & Koç Tercihleri
+  // AI Yapılandırma & Koç Tercihleri
   const [aiConfig, setAiConfig] = useState<AIConfigState>({
     keyMode: 'app_default',
     provider: 'gemini',
@@ -579,12 +572,49 @@ export default function ExpertAnalysisScreen() {
   const [draftProvider, setDraftProvider] = useState<AIProviderId>('gemini');
   const [draftApiKey, setDraftApiKey] = useState('');
   const [showApiKey, setShowApiKey] = useState(false);
-  const [enabledSkills, setEnabledSkills] = useState<AISkillId[]>(() =>
-    getDefaultEnabledSkillIds()
+  const [coachTone, setCoachTone] = useState<AICoachTone>(
+    () => getPersistedAIChatState().coachTone
   );
-  const [coachTone, setCoachTone] = useState<AICoachTone>('scientific');
-  const [analysisDays, setAnalysisDays] = useState<number>(28);
-  const [includeHealthContext, setIncludeHealthContext] = useState<boolean>(true);
+  const [analysisRange, setAnalysisRange] = useState<AIAnalysisRangeOption>(
+    () => getPersistedAIChatState().analysisRange
+  );
+  const [includeHealthContext, setIncludeHealthContext] = useState<boolean>(
+    () => getPersistedAIChatState().includeHealthContext
+  );
+  const [trackedOwnerId, setTrackedOwnerId] = useState<number | string | null>(
+    () => getPersistedAIChatState(currentUserId).ownerUserId
+  );
+
+  if (currentUserId != null && currentUserId !== trackedOwnerId) {
+    setTrackedOwnerId(currentUserId);
+    if (trackedOwnerId != null) {
+      setActiveSessionId(null);
+      setPendingSession(null);
+      setLocalMessagesBySession({});
+      setAnimatingMessageId(null);
+    }
+  }
+
+  useEffect(() => {
+    updatePersistedAIChatState((prev) => ({
+      ...prev,
+      ownerUserId: currentUserId ?? prev.ownerUserId,
+      activeSessionId,
+      pendingSession,
+      localMessagesBySession,
+      coachTone,
+      analysisRange,
+      includeHealthContext,
+    }));
+  }, [
+    currentUserId,
+    activeSessionId,
+    pendingSession,
+    localMessagesBySession,
+    coachTone,
+    analysisRange,
+    includeHealthContext,
+  ]);
 
   useEffect(() => {
     let mounted = true;
@@ -636,18 +666,14 @@ export default function ExpertAnalysisScreen() {
   const trainingContext = useMemo(
     () =>
       buildUserTrainingContext(expertData, workouts, {
-        days: analysisDays,
+        days: ANALYSIS_RANGE_FALLBACK_DAYS[analysisRange],
         includeHealth: includeHealthContext,
       }),
-    [analysisDays, expertData, includeHealthContext, workouts]
+    [analysisRange, expertData, includeHealthContext, workouts]
   );
   const contextJson = useMemo(
     () => formatTrainingContextJson(trainingContext),
     [trainingContext]
-  );
-  const contextSizeKb = useMemo(
-    () => Math.max(1, Math.round(contextJson.length / 1024)),
-    [contextJson]
   );
 
   const effectiveCreds = useMemo(() => resolveEffectiveCredentials(aiConfig), [aiConfig]);
@@ -693,25 +719,6 @@ export default function ExpertAnalysisScreen() {
     }
   }, [draftApiKey, draftKeyMode, draftProvider, showToast]);
 
-  const handleShareJson = useCallback(async () => {
-    try {
-      await Share.share({
-        title: 'hypertrophy-training-context.json',
-        message: contextJson,
-      });
-    } catch (err: unknown) {
-      const info = getUserErrorInfo(err, 'JSON verisi paylaşılamadı.', 'Paylaşım Hatası');
-      showToast({ tone: 'error', title: info.title, message: info.message });
-    }
-  }, [contextJson, showToast]);
-
-  const handleToggleSkill = useCallback((skillId: AISkillId, locked: boolean) => {
-    if (locked) return;
-    setEnabledSkills((prev) =>
-      prev.includes(skillId) ? prev.filter((id) => id !== skillId) : [...prev, skillId]
-    );
-  }, []);
-
   const handleCycleCoachTone = useCallback(() => {
     setCoachTone((curr) => {
       const idx = COACH_TONE_ORDER.indexOf(curr);
@@ -719,10 +726,10 @@ export default function ExpertAnalysisScreen() {
     });
   }, []);
 
-  const handleCycleAnalysisDays = useCallback(() => {
-    setAnalysisDays((curr) => {
-      const idx = ANALYSIS_DAYS_ORDER.indexOf(curr);
-      return ANALYSIS_DAYS_ORDER[(idx + 1) % ANALYSIS_DAYS_ORDER.length];
+  const handleCycleAnalysisRange = useCallback(() => {
+    setAnalysisRange((curr) => {
+      const idx = ANALYSIS_RANGE_ORDER.indexOf(curr);
+      return ANALYSIS_RANGE_ORDER[(idx + 1) % ANALYSIS_RANGE_ORDER.length];
     });
   }, []);
 
@@ -903,28 +910,40 @@ export default function ExpertAnalysisScreen() {
 
       const currentTitle = activeSession?.title ?? DEFAULT_CHAT_TITLE;
       const nextTitle = computeSessionTitle(currentTitle, text);
+      const optimisticPending: SidebarChatItem | null = isBrandNewSession
+        ? {
+            id: targetSessionId,
+            title: nextTitle,
+            updatedAt: new Date().toISOString(),
+            isPinned: false,
+          }
+        : null;
+      const nextMessagesAfterUser = [...baseMessages, userMsg];
 
       setInputText('');
-      if (isBrandNewSession) {
+      if (isBrandNewSession && optimisticPending) {
         setActiveSessionId(targetSessionId);
-        setPendingSession({
-          id: targetSessionId,
-          title: nextTitle,
-          updatedAt: new Date().toISOString(),
-          isPinned: false,
-        });
+        setPendingSession(optimisticPending);
       }
 
       setLocalMessagesBySession((prev) => ({
         ...prev,
-        [targetSessionId]: [...baseMessages, userMsg],
+        [targetSessionId]: nextMessagesAfterUser,
+      }));
+      updatePersistedAIChatState((prev) => ({
+        ...prev,
+        activeSessionId: targetSessionId,
+        pendingSession: optimisticPending ?? prev.pendingSession,
+        localMessagesBySession: {
+          ...prev.localMessagesBySession,
+          [targetSessionId]: nextMessagesAfterUser,
+        },
       }));
       scrollToBottom();
 
       setIsSending(true);
       try {
         const systemPrompt = buildCoachSystemPrompt({
-          enabledSkillIds: enabledSkills,
           userContextJson: contextJson,
           coachTone,
         });
@@ -945,7 +964,17 @@ export default function ExpertAnalysisScreen() {
         setAnimatingMessageId(aiMsg.id);
         setLocalMessagesBySession((prev) => ({
           ...prev,
-          [targetSessionId]: [...(prev[targetSessionId] ?? [...baseMessages, userMsg]), aiMsg],
+          [targetSessionId]: [...(prev[targetSessionId] ?? nextMessagesAfterUser), aiMsg],
+        }));
+        updatePersistedAIChatState((prev) => ({
+          ...prev,
+          localMessagesBySession: {
+            ...prev.localMessagesBySession,
+            [targetSessionId]: [
+              ...(prev.localMessagesBySession[targetSessionId] ?? nextMessagesAfterUser),
+              aiMsg,
+            ],
+          },
         }));
 
         // Arka planda veritabanına (SQLite / PostgreSQL) kalıcı olarak kaydet
@@ -964,6 +993,11 @@ export default function ExpertAnalysisScreen() {
           })
           .then(() => {
             setPendingSession((curr) => (curr?.id === targetSessionId ? null : curr));
+            updatePersistedAIChatState((prev) =>
+              prev.pendingSession?.id === targetSessionId
+                ? { ...prev, pendingSession: null }
+                : prev
+            );
           })
           .catch((syncErr: unknown) => {
             showErrorNotice(syncErr, {
@@ -986,7 +1020,17 @@ export default function ExpertAnalysisScreen() {
         };
         setLocalMessagesBySession((prev) => ({
           ...prev,
-          [targetSessionId]: [...(prev[targetSessionId] ?? [...baseMessages, userMsg]), errMsg],
+          [targetSessionId]: [...(prev[targetSessionId] ?? nextMessagesAfterUser), errMsg],
+        }));
+        updatePersistedAIChatState((prev) => ({
+          ...prev,
+          localMessagesBySession: {
+            ...prev.localMessagesBySession,
+            [targetSessionId]: [
+              ...(prev.localMessagesBySession[targetSessionId] ?? nextMessagesAfterUser),
+              errMsg,
+            ],
+          },
         }));
       } finally {
         setIsSending(false);
@@ -1003,7 +1047,6 @@ export default function ExpertAnalysisScreen() {
       effectiveCreds.apiKey,
       effectiveCreds.model,
       effectiveCreds.provider,
-      enabledSkills,
       inputText,
       isSending,
       scrollToBottom,
@@ -1017,12 +1060,12 @@ export default function ExpertAnalysisScreen() {
       <View style={styles.headerRow}>
         <View style={styles.headerLeft}>
           <TouchableOpacity
-            onPress={() => router.back()}
+            onPress={() => setDrawerOpen(true)}
             style={styles.iconBtn}
-            activeOpacity={0.7}
-            accessibilityLabel="Geri dön"
+            activeOpacity={0.75}
+            accessibilityLabel="Kenar çubuğunu aç"
           >
-            <BackIcon size={20} color={C.text} />
+            <SidebarIcon size={18} color={C.text} />
           </TouchableOpacity>
 
           <View style={styles.headerTitleCol}>
@@ -1066,18 +1109,6 @@ export default function ExpertAnalysisScreen() {
           style={styles.flexOne}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-          {/* ─── Geri Butonunun Altındaki Kenar Çubuğu Açma Butonu ─── */}
-          <View style={styles.sidebarToggleRow}>
-            <TouchableOpacity
-              onPress={() => setDrawerOpen(true)}
-              style={styles.sidebarToggleBtn}
-              activeOpacity={0.75}
-              accessibilityLabel="Kenar çubuğunu aç"
-            >
-              <SidebarIcon size={18} color={C.text} />
-            </TouchableOpacity>
-          </View>
-
           {/* ─── API Anahtarı Yoksa Hızlı Yönlendirme Kartı ─── */}
           {!hasApiKeyReady ? (
             <View style={styles.apiWarningBanner}>
@@ -1134,7 +1165,7 @@ export default function ExpertAnalysisScreen() {
                     style={styles.heroPlusBtn}
                     activeOpacity={0.75}
                     onPress={handleOpenSettings}
-                    accessibilityLabel="JSON ve API ayarları"
+                    accessibilityLabel="API ayarları"
                   >
                     <PlusIcon size={16} color={C.muted} />
                   </TouchableOpacity>
@@ -1143,9 +1174,11 @@ export default function ExpertAnalysisScreen() {
                     <TouchableOpacity
                       style={styles.heroModePill}
                       activeOpacity={0.75}
-                      onPress={() => setSkillsModalOpen(true)}
+                      onPress={handleCycleCoachTone}
                     >
-                      <Text style={styles.heroModePillText}>Koç Modu ▾</Text>
+                      <Text style={styles.heroModePillText}>
+                        {COACH_TONE_LABELS[coachTone]} ▾
+                      </Text>
                     </TouchableOpacity>
 
                     {inputText.trim().length > 0 ? (
@@ -1295,7 +1328,7 @@ export default function ExpertAnalysisScreen() {
                     style={styles.composerPlusBtn}
                     activeOpacity={0.75}
                     onPress={handleOpenSettings}
-                    accessibilityLabel="JSON ve API ayarları"
+                    accessibilityLabel="API ayarları"
                   >
                     <PlusIcon size={17} color={C.muted} />
                   </TouchableOpacity>
@@ -1403,31 +1436,6 @@ export default function ExpertAnalysisScreen() {
               >
                 <EditComposeIcon size={17} color={C.text} />
                 <Text style={styles.drawerActionText}>Yeni sohbet</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.drawerActionRow}
-                activeOpacity={0.7}
-                onPress={() => {
-                  setDrawerOpen(false);
-                  setSkillsModalOpen(true);
-                }}
-              >
-                <SparkleIcon size={17} color={C.purpleLight} />
-                <Text style={styles.drawerActionText}>Bilimsel Skills</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.drawerActionRow}
-                activeOpacity={0.7}
-                onPress={() => {
-                  setDrawerOpen(false);
-                  void handleShareJson();
-                }}
-              >
-                <ExportIcon size={17} color={C.text} />
-                <Text style={styles.drawerActionText}>JSON Veri Paketi</Text>
-                <Text style={styles.drawerActionMeta}>{contextSizeKb} KB</Text>
               </TouchableOpacity>
             </View>
 
@@ -1568,22 +1576,6 @@ export default function ExpertAnalysisScreen() {
                 <TouchableOpacity
                   style={styles.drawerSettingsRow}
                   activeOpacity={0.72}
-                  onPress={() => {
-                    setDrawerSettingsOpen(false);
-                    setDrawerOpen(false);
-                    setSkillsModalOpen(true);
-                  }}
-                >
-                  <SparkleIcon size={16} color={C.purpleLight} />
-                  <Text style={styles.drawerSettingsLabel}>Bilimsel Skills</Text>
-                  <Text style={styles.drawerSettingsValue}>
-                    {enabledSkills.length}/{BUILTIN_AI_SKILLS.length}
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={styles.drawerSettingsRow}
-                  activeOpacity={0.72}
                   onPress={handleCycleCoachTone}
                 >
                   <SlidersInlineIcon size={16} color={C.text} />
@@ -1594,31 +1586,19 @@ export default function ExpertAnalysisScreen() {
                 <TouchableOpacity
                   style={styles.drawerSettingsRow}
                   activeOpacity={0.72}
-                  onPress={handleCycleAnalysisDays}
+                  onPress={handleCycleAnalysisRange}
                 >
                   <ClockIcon size={16} color={C.text} />
                   <Text style={styles.drawerSettingsLabel}>Analiz Aralığı</Text>
-                  <Text style={styles.drawerSettingsValue}>{analysisDays} Gün</Text>
+                  <Text style={styles.drawerSettingsValue}>
+                    {ANALYSIS_RANGE_LABELS[analysisRange]}
+                  </Text>
                 </TouchableOpacity>
 
                 <View style={styles.drawerSettingsDivider} />
 
                 {/* Grup 3: Veriler ve Gizlilik */}
                 <Text style={styles.drawerSettingsSection}>Veriler ve Gizlilik</Text>
-                <TouchableOpacity
-                  style={styles.drawerSettingsRow}
-                  activeOpacity={0.72}
-                  onPress={() => {
-                    setDrawerSettingsOpen(false);
-                    setDrawerOpen(false);
-                    void handleShareJson();
-                  }}
-                >
-                  <ExportIcon size={16} color={C.text} />
-                  <Text style={styles.drawerSettingsLabel}>JSON İndir / Paylaş</Text>
-                  <Text style={styles.drawerSettingsValue}>{contextSizeKb} KB</Text>
-                </TouchableOpacity>
-
                 <TouchableOpacity
                   style={styles.drawerSettingsRow}
                   activeOpacity={0.72}
@@ -1960,77 +1940,6 @@ export default function ExpertAnalysisScreen() {
         </View>
       </Modal>
 
-      {/* ─── GÖMÜLÜ BİLİMSEL SKILLS ORTALANMIŞ PANO ─── */}
-      <Modal
-        visible={skillsModalOpen}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => setSkillsModalOpen(false)}
-      >
-        <View style={styles.centerModalBackdrop}>
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setSkillsModalOpen(false)}
-          />
-          <View style={styles.centerModalCard}>
-            <View style={styles.sheetHead}>
-              <Text style={styles.sheetTitle}>Bilimsel Skills</Text>
-            </View>
-
-            <Text style={styles.skillsDesc}>
-              Yapay zekanın antrenman verilerini yorumlarken kullandığı bilimsel analiz
-              modüllerini açıp kapatabilirsin.
-            </Text>
-
-            <View style={styles.skillsWrap}>
-              {BUILTIN_AI_SKILLS.map((skill) => {
-                const isActive = skill.locked || enabledSkills.includes(skill.id);
-                return (
-                  <TouchableOpacity
-                    key={skill.id}
-                    style={[
-                      styles.skillChip,
-                      skill.locked
-                        ? styles.skillChipLocked
-                        : isActive
-                          ? styles.skillChipActive
-                          : styles.skillChipOff,
-                    ]}
-                    activeOpacity={skill.locked ? 1 : 0.75}
-                    onPress={() => handleToggleSkill(skill.id, skill.locked)}
-                  >
-                    <Text
-                      style={[
-                        styles.skillChipText,
-                        skill.locked
-                          ? styles.skillChipTextLocked
-                          : isActive
-                            ? styles.skillChipTextActive
-                            : styles.skillChipTextOff,
-                      ]}
-                    >
-                      {skill.locked ? '🔒 ' : isActive ? '✓ ' : '+ '}
-                      {skill.shortLabel}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-
-            <View style={styles.settingsFooterRow}>
-              <TouchableOpacity
-                style={styles.settingsCloseBtn}
-                activeOpacity={0.75}
-                onPress={() => setSkillsModalOpen(false)}
-              >
-                <Text style={styles.settingsCloseBtnText}>Kapat</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
-
       <TopNeonToast
         visible={toastState.visible && !drawerOpen && !settingsOpen}
         title={toastState.title}
@@ -2119,23 +2028,6 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     paddingHorizontal: 20,
-  },
-  sidebarToggleRow: {
-    paddingHorizontal: 14,
-    paddingTop: 10,
-    paddingBottom: 4,
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  sidebarToggleBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 11,
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    borderWidth: 1,
-    borderColor: C.border,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 
   // ─── Boş Durum: Ortalanmış "Hoş geldiniz" Karşılama Alanı ───
@@ -2543,11 +2435,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: C.text,
   },
-  drawerActionMeta: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: C.dim,
-  },
   drawerDivider: {
     height: 1,
     backgroundColor: 'rgba(255, 255, 255, 0.06)',
@@ -2773,7 +2660,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     color: C.purpleLight,
-    maxWidth: 88,
+    maxWidth: 108,
   },
   drawerSettingsValueActive: {
     color: C.emeraldLight,
@@ -2973,48 +2860,6 @@ const styles = StyleSheet.create({
     color: C.dim,
     marginTop: 6,
     lineHeight: 16,
-  },
-  skillsWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 7,
-  },
-  skillChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 9,
-    borderWidth: 1,
-  },
-  skillChipLocked: {
-    backgroundColor: C.purpleBg,
-    borderColor: C.purpleBorder,
-  },
-  skillChipActive: {
-    backgroundColor: C.emeraldBg,
-    borderColor: C.emeraldBorder,
-  },
-  skillChipOff: {
-    backgroundColor: C.cardInner,
-    borderColor: C.border,
-  },
-  skillChipText: {
-    fontSize: 11.5,
-    fontWeight: '700',
-  },
-  skillChipTextLocked: {
-    color: C.purpleLight,
-  },
-  skillChipTextActive: {
-    color: C.emeraldLight,
-  },
-  skillChipTextOff: {
-    color: C.dim,
-  },
-  skillsDesc: {
-    fontSize: 12.5,
-    color: C.muted,
-    lineHeight: 18,
-    marginBottom: 14,
   },
   settingsFooterRow: {
     flexDirection: 'row',

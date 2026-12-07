@@ -4,8 +4,11 @@ import {
   computeSessionTitle,
   DEFAULT_CHAT_TITLE,
   dedupeMessages,
+  getPersistedAIChatState,
   mergeSidebarSessions,
+  resetPersistedAIChatState,
   resolveActiveSession,
+  updatePersistedAIChatState,
   type ChatMessageItem,
   type SidebarChatItem,
 } from '../src/lib/ai-chat-state.ts';
@@ -94,5 +97,48 @@ const sampleMsgs: ChatMessageItem[] = [
   { id: 'm2', role: 'assistant', content: 'Cevap 1 (tekrar)' },
 ];
 assert.equal(dedupeMessages(sampleMsgs).length, 2);
+
+// 7. Sayfa değişimlerinde aktif sohbet oturumu bellekte korunmalı
+resetPersistedAIChatState();
+const sessionToPersist: SidebarChatItem = {
+  id: 'chat-202',
+  title: 'Sırt Hacim Analizi',
+  updatedAt: '2026-12-07T03:15:00Z',
+  isPinned: false,
+};
+updatePersistedAIChatState({
+  ownerUserId: 7,
+  activeSessionId: 'chat-202',
+  pendingSession: sessionToPersist,
+  localMessagesBySession: {
+    'chat-202': [
+      { id: 'u-1', role: 'user', content: 'Sırt hacmim nasıl?' },
+      { id: 'a-1', role: 'assistant', content: 'Haftalık 14 set ile iyi seviyede.' },
+    ],
+  },
+  coachTone: 'strict',
+  analysisRange: 'yearly',
+});
+
+const restoredSameUser = getPersistedAIChatState(7);
+assert.equal(restoredSameUser.activeSessionId, 'chat-202');
+assert.equal(restoredSameUser.pendingSession?.id, 'chat-202');
+assert.equal(restoredSameUser.localMessagesBySession['chat-202']?.length, 2);
+assert.equal(restoredSameUser.coachTone, 'strict');
+assert.equal(restoredSameUser.analysisRange, 'yearly');
+
+// 8. Farklı kullanıcıya geçildiğinde önceki kullanıcının aktif sohbeti sıfırlanmalı
+const switchedUserState = getPersistedAIChatState(99);
+assert.equal(switchedUserState.ownerUserId, 99);
+assert.equal(switchedUserState.activeSessionId, null);
+assert.equal(switchedUserState.pendingSession, null);
+assert.deepEqual(switchedUserState.localMessagesBySession, {});
+
+// 9. Reset fonksiyonu tüm ayarları ve aktif oturumu varsayılana döndürmeli
+const resetState = resetPersistedAIChatState();
+assert.equal(resetState.ownerUserId, null);
+assert.equal(resetState.activeSessionId, null);
+assert.equal(resetState.analysisRange, '3months');
+assert.equal(resetState.coachTone, 'scientific');
 
 console.log('ai-chat-state testleri geçti ✅');
