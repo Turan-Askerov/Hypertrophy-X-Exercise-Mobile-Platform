@@ -7,6 +7,7 @@ import { expertApi } from '@/api/expert';
 import { AI_CHAT_SESSIONS_QUERY_KEY } from '@/hooks/use-ai-chats';
 import { EXERCISES_QUERY_KEY } from '@/hooks/use-exercises';
 import { EXPERT_DATA_QUERY_KEY } from '@/hooks/use-expert';
+import { prefetchNutritionRecentWeeks } from '@/hooks/use-nutrition';
 
 export default function AppLayout() {
   const queryClient = useQueryClient();
@@ -28,6 +29,7 @@ export default function AppLayout() {
       queryFn: () => exercisesApi.listExercises(),
       staleTime: 1000 * 60 * 60,
     });
+    void prefetchNutritionRecentWeeks(queryClient);
   }, [queryClient]);
 
   return (

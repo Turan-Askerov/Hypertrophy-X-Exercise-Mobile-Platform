@@ -120,10 +120,14 @@ export function useProgress(
     personalRecords: progressQuery.data?.personal_records ?? [],
     chartData: chartQuery.data,
     isLoading: progressQuery.isLoading,
+    isFetching: progressQuery.isFetching,
     isChartLoading: chartQuery.isLoading,
+    isChartFetching: chartQuery.isFetching,
     isError: progressQuery.isError || chartQuery.isError,
     isProgressError: progressQuery.isError,
     isChartError: chartQuery.isError,
+    progressError: progressQuery.error,
+    chartError: chartQuery.error,
     refetch: () => {
       progressQuery.refetch();
       chartQuery.refetch();

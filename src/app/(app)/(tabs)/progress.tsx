@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Animated,
   Easing,
-  FlatList,
   LayoutAnimation,
   Modal,
   PanResponder,
@@ -43,7 +42,15 @@ import { useExercises } from '@/hooks/use-exercises';
 import { getLatestWorkoutFirstExercise, PROGRESS_KEY, useProgress } from '@/hooks/use-progress';
 import { WORKOUTS_QUERY_KEY, useWorkouts } from '@/hooks/use-workouts';
 import { buildPersonalRecordGroups, type PrGroupData } from '@/lib/personal-records';
-import { buildWeightAxisTicks, weightToChartY } from '@/lib/progress-chart';
+import {
+  buildImprovementGroups,
+  buildWeightAxisTicks,
+  filterChartPointsByPeriod,
+  getProgressPeriodLabel,
+  PROGRESS_PERIOD_OPTIONS,
+  weightToChartY,
+} from '@/lib/progress-chart';
+import { getUserErrorInfo } from '@/lib/user-error';
 import type { ProgressChartResponse, ProgressMetric, ProgressPeriod, ProgressResponse } from '@/types/progress';
 import type { Workout } from '@/types/workout';
 
@@ -76,9 +83,11 @@ type ImprovementCardData = {
   muscle: string;
   from: string;
   to: string;
+  valueRange: string;
   change: string;
   startDate: string;
   endDate: string;
+  dateRange: string;
 };
 
 type SetDetailItem = {
@@ -111,9 +120,11 @@ function AlertCircleIcon({ size = 20, color = '#F87171' }: { size?: number; colo
 }
 
 function ConnectionErrorNotice({
-  message = 'Veriler yüklenirken hata oluştu, lütfen bağlantınızı kontrol edin',
+  title,
+  message = 'Veriler yüklenirken bir sorun oluştu. Bağlantınızı kontrol edip tekrar deneyin.',
   onRetry,
 }: {
+  title?: string;
   message?: string;
   onRetry?: () => void;
 }) {
@@ -122,6 +133,7 @@ function ConnectionErrorNotice({
       <View style={styles.errorNoticeIconWrap}>
         <AlertCircleIcon size={20} color="#F87171" />
       </View>
+      {Boolean(title) && <Text style={styles.errorNoticeTitle}>{title}</Text>}
       <Text style={styles.errorNoticeText}>{message}</Text>
       {onRetry && (
         <TouchableOpacity
@@ -132,6 +144,24 @@ function ConnectionErrorNotice({
           <Text style={styles.errorNoticeRetryText}>Tekrar Dene</Text>
         </TouchableOpacity>
       )}
+    </View>
+  );
+}
+
+function EmptySessionsCard({
+  title = 'Kayıtlı Seans Bulunamadı',
+  subtitle,
+}: {
+  title?: string;
+  subtitle: string;
+}) {
+  return (
+    <View style={styles.emptySessionsCard}>
+      <View style={styles.chartEmptyIconWrap}>
+        <DumbbellIcon size={24} color="#C084FC" />
+      </View>
+      <Text style={styles.chartEmptyTitle}>{title}</Text>
+      <Text style={styles.chartEmptySubtitle}>{subtitle}</Text>
     </View>
   );
 }
@@ -251,22 +281,14 @@ function TrendingUpIcon({ size = 15, color = '#2DD4BF' }: { size?: number; color
   );
 }
 
-function PullUpIcon({ size = 20, color = '#C084FC' }: { size?: number; color?: string }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path strokeLinecap="round" strokeWidth="2" d="M3 4h18" />
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M7 4v3.5l3 3.5" />
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 4v3.5l-3 3.5" />
-      <Circle cx="12" cy="7.5" r="2" fill={color} />
-      <Path strokeLinecap="round" strokeWidth="2" d="M12 9.5v5.5" />
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9.5 20l2.5-5 2.5 5" />
-    </Svg>
-  );
-}
-
 const TURKISH_MONTHS = [
   'Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran',
   'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık',
+];
+
+const TURKISH_SHORT_MONTHS = [
+  'Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz',
+  'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara',
 ];
 
 function parseDateStrToDate(dStr: string): Date | null {
@@ -309,6 +331,26 @@ function formatFullDateStr(rawStr?: string | null, fallback = ''): string {
   const month = String(d.getMonth() + 1).padStart(2, '0');
   const year = d.getFullYear();
   return `${day}.${month}.${year}`;
+}
+
+function formatCompactDateRange(startRaw?: string | null, endRaw?: string | null): string {
+  const s = startRaw ? parseDateStrToDate(startRaw) : null;
+  const e = endRaw ? parseDateStrToDate(endRaw) : null;
+
+  const formatSingle = (d: Date, includeYear: boolean) => {
+    const day = String(d.getDate()).padStart(2, '0');
+    const month = TURKISH_SHORT_MONTHS[d.getMonth()] || '';
+    if (!includeYear) return `${day} ${month}`;
+    return `${day} ${month} ${String(d.getFullYear()).slice(-2)}`;
+  };
+
+  if (s && e) {
+    const differentYear = s.getFullYear() !== e.getFullYear();
+    return `${formatSingle(s, differentYear)} → ${formatSingle(e, differentYear)}`;
+  }
+  if (e) return formatSingle(e, true);
+  if (s) return formatSingle(s, true);
+  return '';
 }
 
 // ─── PostgreSQL Veri Tabanından Gelen Grafik Verilerini Dinamik Çözümleme Fonksiyonları ───
@@ -496,273 +538,91 @@ function generateAreaPath(points: { x: number; y: number }[], bottomY: number): 
   return `${curve} L ${last.x.toFixed(1)} ${bottomY.toFixed(1)} L ${first.x.toFixed(1)} ${bottomY.toFixed(1)} Z`;
 }
 
-// ─── Tekil İlerleme Kartı Bileşeni (Görseldeki Birebir Modern Neon Sparkline Tasarımı) ───
-function ImprovementCard({
+// ─── Tek Konteyner İnce Liste Satırı & Liste Bileşeni (Alternatif B) ───
+function ImprovementCompactRow({
   item,
-  onPressGraph,
+  isLast,
+  onPress,
 }: {
   item: ImprovementCardData;
-  onPressGraph?: () => void;
+  isLast: boolean;
+  onPress?: () => void;
 }) {
-  const isPullUp =
-    item.name.toLowerCase().includes('pull') ||
-    item.name.toLowerCase().includes('barfiks') ||
-    item.name.toLowerCase().includes('chin') ||
-    item.name.toLowerCase().includes('lat');
-
-  const cleanId = item.name.replace(/[^a-zA-Z0-9]/g, '');
-
   return (
     <Pressable
-      style={styles.improvementCardModern}
-      onPress={onPressGraph}
-      android_ripple={{ color: 'rgba(139, 92, 246, 0.15)' }}
+      style={({ pressed }) => [
+        styles.impCompactRow,
+        pressed && styles.impCompactRowPressed,
+        isLast && { borderBottomWidth: 0 },
+      ]}
+      onPress={onPress}
+      android_ripple={{ color: 'rgba(139, 92, 246, 0.14)' }}
     >
-      {/* Üst Satır: Egzersiz İkonu, Başlık ve Kas Grubu Rozeti */}
-      <View style={styles.impCardTopRow}>
-        <View style={styles.impCardIconWrap}>
-          {isPullUp ? (
-            <PullUpIcon size={14} color="#C084FC" />
-          ) : (
-            <DumbbellIcon size={14} color="#C084FC" />
-          )}
-        </View>
-        <Text numberOfLines={2} style={styles.impCardExerciseTitle}>
+      <View style={styles.impCompactLeft}>
+        <Text numberOfLines={1} style={styles.impCompactName}>
           {item.name}
         </Text>
-        <View style={styles.impCardMuscleBadge}>
-          <Text style={styles.impCardMuscleBadgeText}>{item.muscle}</Text>
-        </View>
+        <Text numberOfLines={1} style={styles.impCompactMeta}>
+          {item.dateRange ? `${item.muscle} · ${item.dateRange}` : item.muscle}
+        </Text>
       </View>
 
-      {/* Orta Satır: Önceki Değer → Yeni Değer & +% Artış Rozeti (Asla Alt Satıra Taşmaz) */}
-      <View style={styles.impCardMetricRow}>
-        <Text numberOfLines={1} style={styles.impCardValueText}>
-          {item.from}
+      <View style={styles.impCompactRight}>
+        <Text numberOfLines={1} style={styles.impCompactRange}>
+          {item.valueRange}
         </Text>
-        <Text style={styles.impCardArrow}>→</Text>
-        <Text numberOfLines={1} style={styles.impCardValueText}>
-          {item.to}
-        </Text>
-        <View style={styles.impCardChangePill}>
-          <Text numberOfLines={1} style={styles.impCardChangePillText}>
+        <View style={styles.impCompactPctPill}>
+          <Text numberOfLines={1} style={styles.impCompactPctText}>
             {item.change}
           </Text>
         </View>
-      </View>
-
-      {/* Mini Sparkline Dalga Grafiği (Modern Neon Dolgu & Uç Noktaları) */}
-      <View style={styles.impCardSparklineWrap}>
-        <Svg width="100%" height={28} viewBox="0 0 140 28" preserveAspectRatio="none">
-          <Defs>
-            <LinearGradient id={`sparkArea-${cleanId}`} x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0%" stopColor="#38BDF8" stopOpacity="0.4" />
-              <Stop offset="60%" stopColor="#6366F1" stopOpacity="0.12" />
-              <Stop offset="100%" stopColor="#0E1426" stopOpacity="0.0" />
-            </LinearGradient>
-            <LinearGradient id={`sparkStroke-${cleanId}`} x1="0" y1="0" x2="1" y2="0">
-              <Stop offset="0%" stopColor="#A855F7" />
-              <Stop offset="65%" stopColor="#6366F1" />
-              <Stop offset="100%" stopColor="#22D3EE" />
-            </LinearGradient>
-          </Defs>
-
-          {/* Alan Dolgusu */}
-          <Path
-            d="M 5 20 C 22 20, 32 14, 46 14 C 58 14, 64 17, 76 17 C 90 17, 100 9, 114 9 C 122 9, 130 5, 135 5 L 135 28 L 5 28 Z"
-            fill={`url(#sparkArea-${cleanId})`}
-          />
-
-          {/* Dalga Çizgisi */}
-          <Path
-            d="M 5 20 C 22 20, 32 14, 46 14 C 58 14, 64 17, 76 17 C 90 17, 100 9, 114 9 C 122 9, 130 5, 135 5"
-            stroke={`url(#sparkStroke-${cleanId})`}
-            strokeWidth={2}
-            strokeLinecap="round"
-            fill="none"
-          />
-
-          {/* Sağ Uçtaki Fading Düşüş Çizgisi */}
-          <Line
-            x1={135}
-            y1={5}
-            x2={135}
-            y2={28}
-            stroke="#22D3EE"
-            strokeWidth={1}
-            strokeDasharray="2 2"
-            opacity={0.5}
-          />
-
-          {/* Başlangıç Mor Noktası */}
-          <Circle cx={5} cy={20} r={2.8} fill="#A855F7" stroke="#FFFFFF" strokeWidth={1.2} />
-
-          {/* Bitiş Parlayan Cyan Noktası */}
-          <Circle cx={135} cy={5} r={2.8} fill="#22D3EE" stroke="#FFFFFF" strokeWidth={1.2} />
-        </Svg>
-      </View>
-
-      {/* Alt Satır: Tarih Aralığı (Yıl Bilgisini Eksiksiz Gösterir) */}
-      <View style={styles.impCardBottomRow}>
-        <Text
-          numberOfLines={1}
-          adjustsFontSizeToFit={true}
-          minimumFontScale={0.78}
-          style={styles.impCardDatesText}
-        >
-          {item.startDate} → {item.endDate}
-        </Text>
       </View>
     </Pressable>
   );
 }
 
-// ─── 2'li Gruplar Halinde Sağa Kaydırılabilir Ultra Akıcı Carousel Bileşeni ───
-function ImprovementCarousel({
+function ImprovementCompactList({
   items,
-  pageWidth,
+  maxVisible = 3,
   onPressGraph,
-  onPressViewAll,
 }: {
   items: ImprovementCardData[];
-  pageWidth: number;
+  maxVisible?: number;
   onPressGraph: (name: string) => void;
-  onPressViewAll?: () => void;
 }) {
-  const [activePage, setActivePage] = useState(0);
-  const flatListRef = useRef<FlatList>(null);
-
-  // Son 6 kartı 2'şerli sayfalara böl
-  const pages = useMemo(() => {
-    const sixItems = items.slice(0, 6);
-    const result: ImprovementCardData[][] = [];
-    for (let i = 0; i < sixItems.length; i += 2) {
-      result.push(sixItems.slice(i, i + 2));
-    }
-    return result;
-  }, [items]);
-
-  // Sayfa kaydıkça gerçek zamanlı (60/120fps) aktif nokta güncellemesi
-  const handleScroll = useCallback(
-    (e: any) => {
-      const offset = e.nativeEvent.contentOffset.x;
-      if (pageWidth > 0) {
-        const newIdx = Math.min(
-          pages.length - 1,
-          Math.max(0, Math.round(offset / pageWidth))
-        );
-        if (newIdx !== activePage) {
-          setActivePage(newIdx);
-        }
-      }
-    },
-    [activePage, pages.length, pageWidth]
-  );
+  const visibleItems = items.slice(0, maxVisible);
 
   return (
-    <View style={{ marginBottom: 12 }}>
-      <FlatList
-        ref={flatListRef}
-        data={pages}
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        snapToInterval={pageWidth}
-        snapToAlignment="start"
-        decelerationRate="fast"
-        disableIntervalMomentum={true}
-        scrollEventThrottle={16}
-        nestedScrollEnabled={true}
-        directionalLockEnabled={true}
-        bounces={true}
-        overScrollMode="always"
-        getItemLayout={(_, index) => ({
-          length: pageWidth,
-          offset: pageWidth * index,
-          index,
-        })}
-        onScroll={handleScroll}
-        onMomentumScrollEnd={(e) => {
-          const offset = e.nativeEvent.contentOffset.x;
-          if (pageWidth > 0) {
-            const newIdx = Math.min(
-              pages.length - 1,
-              Math.max(0, Math.round(offset / pageWidth))
-            );
-            setActivePage(newIdx);
-          }
-        }}
-        keyExtractor={(_, i) => String(i)}
-        renderItem={({ item }) => (
-          <View style={[styles.carouselPage, { width: pageWidth }]}>
-            <View style={styles.carouselCol}>
-              <ImprovementCard
-                item={item[0]}
-                onPressGraph={() => onPressGraph(item[0].name)}
-              />
-            </View>
-            <View style={styles.carouselCol}>
-              {item[1] ? (
-                <ImprovementCard
-                  item={item[1]}
-                  onPressGraph={() => onPressGraph(item[1].name)}
-                />
-              ) : (
-                <View style={{ flex: 1 }} />
-              )}
-            </View>
-          </View>
-        )}
-      />
-
-      {/* Sayfa Noktaları ve Sağ Taraftaki "Tümünü gör • 20 >" Bağlantısı */}
-      <View style={styles.carouselFooterRow}>
-        <View style={styles.carouselDotsCenterWrapper}>
-          {pages.map((_, idx) => (
-            <Pressable
-              key={idx}
-              onPress={() => {
-                flatListRef.current?.scrollToIndex({ index: idx, animated: true });
-                setActivePage(idx);
-              }}
-              hitSlop={6}
-            >
-              <View
-                style={[
-                  styles.carouselDot,
-                  idx === activePage && styles.carouselDotActive,
-                ]}
-              />
-            </Pressable>
-          ))}
-        </View>
-
-        {onPressViewAll && (
-          <Pressable
-            style={({ pressed }) => [
-              styles.carouselViewAllLink,
-              pressed && { opacity: 0.7, transform: [{ scale: 0.96 }] },
-            ]}
-            onPress={onPressViewAll}
-            hitSlop={8}
-          >
-            <Text style={styles.carouselViewAllText}>
-              Tümünü gör • {items.length}
-            </Text>
-            <ChevronRightIcon size={14} color="#38BDF8" />
-          </Pressable>
-        )}
-      </View>
+    <View style={styles.impCompactListCard}>
+      {visibleItems.map((item, idx) => (
+        <ImprovementCompactRow
+          key={`${item.name}-${idx}`}
+          item={item}
+          isLast={idx === visibleItems.length - 1}
+          onPress={() => onPressGraph(item.name)}
+        />
+      ))}
     </View>
   );
 }
 
 // ─── Instagram Explore Reels Stili Gri Işıltılı Shimmer Yükleme Kartları ───
-function InstagramShimmerCards({ pageWidth }: { pageWidth: number }) {
-  const [shimmerAnim] = useState(() => new Animated.Value(0));
+function InstagramShimmerCards({
+  pageWidth,
+  shimmerAnim: externalShimmerAnim,
+  showStatusRow = true,
+}: {
+  pageWidth: number;
+  shimmerAnim?: Animated.Value;
+  showStatusRow?: boolean;
+}) {
+  const [internalShimmerAnim] = useState(() => new Animated.Value(0));
+  const activeShimmerAnim = externalShimmerAnim ?? internalShimmerAnim;
 
   useEffect(() => {
+    if (externalShimmerAnim) return;
     const anim = Animated.loop(
-      Animated.timing(shimmerAnim, {
+      Animated.timing(internalShimmerAnim, {
         toValue: 1,
         duration: 1400,
         easing: Easing.linear,
@@ -771,48 +631,32 @@ function InstagramShimmerCards({ pageWidth }: { pageWidth: number }) {
     );
     anim.start();
     return () => anim.stop();
-  }, [shimmerAnim]);
+  }, [externalShimmerAnim, internalShimmerAnim]);
 
-  const shimmerTranslateX = shimmerAnim.interpolate({
+  const shimmerTranslateX = activeShimmerAnim.interpolate({
     inputRange: [0, 1],
     outputRange: [-180, pageWidth + 180],
   });
 
   return (
     <View style={{ marginBottom: 12 }}>
-      {/* 2'li Yan Yana İskelet Kartlar */}
-      <View style={[styles.carouselPage, { width: pageWidth, overflow: 'hidden', position: 'relative' }]}>
-        {/* 1. İskelet Kart */}
-        <View style={[styles.carouselCol, styles.shimmerCardContainer]}>
-          <View style={styles.shimmerTopRow}>
-            <View style={styles.shimmerMusclePill} />
-            <View style={styles.shimmerTitleBar} />
+      {/* Tek Konteyner 3 Satırlı İnce Liste İskeleti */}
+      <View style={[styles.impCompactListCard, { overflow: 'hidden', position: 'relative' }]}>
+        {[0, 1, 2].map((rowIdx) => (
+          <View
+            key={`imp-shimmer-${rowIdx}`}
+            style={[styles.impShimmerRow, rowIdx === 2 && { borderBottomWidth: 0 }]}
+          >
+            <View style={{ flex: 1, gap: 6 }}>
+              <View style={{ width: rowIdx === 1 ? '48%' : '58%', height: 13, borderRadius: 4, backgroundColor: 'rgba(255, 255, 255, 0.08)' }} />
+              <View style={{ width: rowIdx === 2 ? '36%' : '44%', height: 10, borderRadius: 4, backgroundColor: 'rgba(255, 255, 255, 0.05)' }} />
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <View style={{ width: 56, height: 12, borderRadius: 4, backgroundColor: 'rgba(255, 255, 255, 0.06)' }} />
+              <View style={{ width: 42, height: 22, borderRadius: 6, backgroundColor: 'rgba(255, 255, 255, 0.06)' }} />
+            </View>
           </View>
-          <View style={styles.shimmerValuesRow}>
-            <View style={styles.shimmerValueBlock} />
-            <Text style={styles.shimmerArrow}>→</Text>
-            <View style={styles.shimmerValueBlock} />
-            <View style={styles.shimmerChangePill} />
-          </View>
-          <View style={styles.shimmerWavePlaceholder} />
-          <View style={styles.shimmerDateBar} />
-        </View>
-
-        {/* 2. İskelet Kart */}
-        <View style={[styles.carouselCol, styles.shimmerCardContainer]}>
-          <View style={styles.shimmerTopRow}>
-            <View style={styles.shimmerMusclePill} />
-            <View style={styles.shimmerTitleBar} />
-          </View>
-          <View style={styles.shimmerValuesRow}>
-            <View style={styles.shimmerValueBlock} />
-            <Text style={styles.shimmerArrow}>→</Text>
-            <View style={styles.shimmerValueBlock} />
-            <View style={styles.shimmerChangePill} />
-          </View>
-          <View style={styles.shimmerWavePlaceholder} />
-          <View style={styles.shimmerDateBar} />
-        </View>
+        ))}
 
         {/* Soldan Sağa Kayan Gri-Gümüş Işıltı (Instagram Sheen Effect) */}
         <Animated.View
@@ -840,10 +684,120 @@ function InstagramShimmerCards({ pageWidth }: { pageWidth: number }) {
       </View>
 
       {/* Yükleniyor Bildirimi ve Dönen İndikatör */}
-      <View style={styles.shimmerStatusRow}>
-        <ActivityIndicator size="small" color="#38BDF8" />
-        <Text style={styles.shimmerStatusText}>Veriler yükleniyor...</Text>
+      {showStatusRow && (
+        <View style={styles.shimmerStatusRow}>
+          <ActivityIndicator size="small" color="#38BDF8" />
+          <Text style={styles.shimmerStatusText}>Veriler yükleniyor...</Text>
+        </View>
+      )}
+    </View>
+  );
+}
+
+// ─── Egzersiz İlerleme Analizi Grafiği İçin Eşzamanlı Gri-Gümüş Shimmer Yükleme İskeleti ───
+function ChartAnalysisShimmer({
+  pageWidth,
+  shimmerAnim: externalShimmerAnim,
+  showStatusRow = true,
+}: {
+  pageWidth: number;
+  shimmerAnim?: Animated.Value;
+  showStatusRow?: boolean;
+}) {
+  const [internalShimmerAnim] = useState(() => new Animated.Value(0));
+  const activeShimmerAnim = externalShimmerAnim ?? internalShimmerAnim;
+
+  useEffect(() => {
+    if (externalShimmerAnim) return;
+    const anim = Animated.loop(
+      Animated.timing(internalShimmerAnim, {
+        toValue: 1,
+        duration: 1400,
+        easing: Easing.linear,
+        useNativeDriver: false,
+      })
+    );
+    anim.start();
+    return () => anim.stop();
+  }, [externalShimmerAnim, internalShimmerAnim]);
+
+  const shimmerTranslateX = activeShimmerAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [-180, pageWidth + 180],
+  });
+
+  return (
+    <View style={styles.chartShimmerWrapper}>
+      <View style={styles.chartShimmerSurface}>
+        {/* Gösterge / Legend İskelet Satırı */}
+        <View style={styles.chartShimmerLegendRow}>
+          <View style={styles.chartShimmerLegendItem}>
+            <View style={styles.chartShimmerLegendDot} />
+            <View style={[styles.chartShimmerLegendBar, { width: 112 }]} />
+          </View>
+          <View style={styles.chartShimmerLegendItem}>
+            <View style={styles.chartShimmerLegendDot} />
+            <View style={[styles.chartShimmerLegendBar, { width: 88 }]} />
+          </View>
+        </View>
+
+        {/* Grafik Çizim Alanı İskeleti */}
+        <View style={styles.chartShimmerPlotArea}>
+          {[0, 1, 2, 3].map((idx) => (
+            <View key={`guide-${idx}`} style={styles.chartShimmerGuideRow}>
+              <View style={styles.chartShimmerYTick} />
+              <View style={styles.chartShimmerGuideLine} />
+            </View>
+          ))}
+
+          {/* Örnek Yükselen Eğri / Çubuk İskeleti */}
+          <View style={styles.chartShimmerWaveRow} pointerEvents="none">
+            <View style={[styles.chartShimmerBar, { height: 28 }]} />
+            <View style={[styles.chartShimmerBar, { height: 42 }]} />
+            <View style={[styles.chartShimmerBar, { height: 36 }]} />
+            <View style={[styles.chartShimmerBar, { height: 56 }]} />
+            <View style={[styles.chartShimmerBar, { height: 68 }]} />
+          </View>
+        </View>
+
+        {/* X Ekseni Tarih İskeleti */}
+        <View style={styles.chartShimmerXAxisRow}>
+          {[0, 1, 2, 3].map((idx) => (
+            <View key={`xtick-${idx}`} style={styles.chartShimmerXTick} />
+          ))}
+        </View>
+
+        {/* Soldan Sağa Kayan Gri-Gümüş Işıltı (En İyi İlerlemeler ile Birebir Aynı Referans) */}
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.shimmerLightBeam,
+            {
+              transform: [{ translateX: shimmerTranslateX }, { skewX: '-20deg' }],
+            },
+          ]}
+        >
+          <Svg width="160" height="100%" viewBox="0 0 160 160" preserveAspectRatio="none">
+            <Defs>
+              <LinearGradient id="chartShimmerBeam" x1="0" y1="0" x2="1" y2="0">
+                <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0" />
+                <Stop offset="35%" stopColor="#FFFFFF" stopOpacity="0.04" />
+                <Stop offset="50%" stopColor="#FFFFFF" stopOpacity="0.22" />
+                <Stop offset="65%" stopColor="#FFFFFF" stopOpacity="0.04" />
+                <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+              </LinearGradient>
+            </Defs>
+            <Rect x="0" y="0" width="160" height="160" fill="url(#chartShimmerBeam)" />
+          </Svg>
+        </Animated.View>
       </View>
+
+      {showStatusRow && (
+        <View style={styles.shimmerStatusRow}>
+          <ActivityIndicator size="small" color="#38BDF8" />
+          <Text style={styles.shimmerStatusText}>Veriler yükleniyor...</Text>
+        </View>
+      )}
     </View>
   );
 }
@@ -928,17 +882,23 @@ function PersonalRecordsShimmer() {
 function AllImprovementsBottomSheetModal({
   visible,
   onClose,
-  pairedImprovements,
+  items,
   onPressGraph,
   onRetry,
-  timedOut,
+  isLoading,
+  isError,
+  errorTitle,
+  errorMessage,
 }: {
   visible: boolean;
   onClose: () => void;
-  pairedImprovements: ImprovementCardData[][];
+  items: ImprovementCardData[];
   onPressGraph: (name: string) => void;
   onRetry: () => void;
-  timedOut?: boolean;
+  isLoading?: boolean;
+  isError?: boolean;
+  errorTitle?: string;
+  errorMessage?: string;
 }) {
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const estimatedSheetHeight = Math.max(500, Math.round(windowHeight * 0.74));
@@ -1075,6 +1035,8 @@ function AllImprovementsBottomSheetModal({
     [closeSheet, onPressGraph]
   );
 
+  const groupedItems = useMemo(() => buildImprovementGroups(items), [items]);
+
   if (!visible) return null;
 
   return (
@@ -1129,37 +1091,56 @@ function AllImprovementsBottomSheetModal({
             </View>
           </View>
 
-          {/* 2'li Gruplar Halinde Alt Alta Sıralanmış Liste */}
+          {/* İnce Liste Olarak Sıralanmış Tüm İlerlemeler */}
           <ScrollView
             style={{ flex: 1 }}
             contentContainerStyle={styles.modalScrollContent}
             showsVerticalScrollIndicator={true}
             bounces={true}
           >
-            {pairedImprovements.length === 0 ? (
-              !timedOut ? (
+            {groupedItems.length === 0 ? (
+              isLoading ? (
                 <InstagramShimmerCards pageWidth={windowWidth - 32} />
+              ) : isError ? (
+                <ConnectionErrorNotice
+                  title={errorTitle}
+                  message={errorMessage}
+                  onRetry={onRetry}
+                />
               ) : (
-                <ConnectionErrorNotice onRetry={onRetry} />
+                <EmptySessionsCard
+                  title="Kayıtlı Seans Bulunamadı"
+                  subtitle="Güç artışlarını görebilmek için henüz yeterli kayıtlı seans bulunmuyor. Antrenmanlarını kaydettikçe en iyi ilerlemelerin burada otomatik olarak listelenecektir."
+                />
               )
             ) : (
-              pairedImprovements.map((pair, rowIndex) => (
-                <View key={rowIndex} style={styles.modalCardRow}>
-                  <View style={styles.modalCardCol}>
-                    <ImprovementCard
-                      item={pair[0]}
-                      onPressGraph={() => handleCardPress(pair[0].name)}
-                    />
+              groupedItems.map((group, groupIndex) => (
+                <View
+                  key={group.id}
+                  style={[
+                    styles.modalImpGroupSection,
+                    groupIndex === groupedItems.length - 1 && { marginBottom: 0 },
+                  ]}
+                >
+                  <View style={styles.modalImpGroupHeader}>
+                    <View style={styles.modalImpGroupHeaderLeft}>
+                      <View style={[styles.prGroupDot, { backgroundColor: group.dotColor }]} />
+                      <Text numberOfLines={1} style={styles.modalImpGroupTitle}>
+                        {group.title}
+                      </Text>
+                    </View>
+                    <Text style={styles.modalImpGroupCount}>{group.items.length}</Text>
                   </View>
-                  <View style={styles.modalCardCol}>
-                    {pair[1] ? (
-                      <ImprovementCard
-                        item={pair[1]}
-                        onPressGraph={() => handleCardPress(pair[1].name)}
+
+                  <View style={styles.impCompactListCard}>
+                    {group.items.map((item, idx) => (
+                      <ImprovementCompactRow
+                        key={`${group.id}-${item.name}-${idx}`}
+                        item={item}
+                        isLast={idx === group.items.length - 1}
+                        onPress={() => handleCardPress(item.name)}
                       />
-                    ) : (
-                      <View style={{ flex: 1 }} />
-                    )}
+                    ))}
                   </View>
                 </View>
               ))
@@ -1305,9 +1286,9 @@ export default function ProgressScreen() {
     opacity: 0.58 + 0.42 * tabScrollProgress.value,
   }));
 
-  // Grafik Seçici State'leri (Aylık, Yıllık, Genel & Ağırlık / Ağırlık+Tekrar)
+  // Grafik Seçici State'leri (3 Aylık, Yıllık, Genel & Ağırlık / Ağırlık+Tekrar)
   const [metric, setMetric] = useState<ProgressMetric>('weight');
-  const [period, setPeriod] = useState<ProgressPeriod>('monthly');
+  const [period, setPeriod] = useState<ProgressPeriod>('3months');
   const [userSelectedExercise, setUserSelectedExercise] = useState<{ id?: string; name: string } | null>(null);
 
   // Dönem Menüsü Açılış/Kapanış Yumuşak Yay & Süzülme Animasyonu
@@ -1348,7 +1329,7 @@ export default function ProgressScreen() {
 
   const [selectedPointIndex, setSelectedPointIndex] = useState<number | null>(null);
 
-  const periodBadgeLabel = period === 'monthly' ? 'Aylık' : period === 'yearly' ? 'Yıllık' : 'Genel';
+  const periodBadgeLabel = getProgressPeriodLabel(period);
 
   const chartScrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
 
@@ -1445,12 +1426,15 @@ export default function ProgressScreen() {
   );
 
   // Kişisel Rekorlar Başlık Açıp/Kapatma (Accordion) State'i
-  const [collapsedPrGroups, setCollapsedPrGroups] = useState<Record<string, boolean>>({});
+  // Varsayılan olarak yalnızca BİLEŞİK HAREKETLER ('compound') açık, diğer tüm gruplar kapalıdır
+  const [expandedPrGroups, setExpandedPrGroups] = useState<Record<string, boolean>>({
+    compound: true,
+  });
 
-  const togglePrGroup = useCallback((title: string) => {
-    setCollapsedPrGroups((prev) => ({
+  const togglePrGroup = useCallback((groupId: string) => {
+    setExpandedPrGroups((prev) => ({
       ...prev,
-      [title]: !prev[title],
+      [groupId]: !prev[groupId],
     }));
   }, []);
 
@@ -1533,11 +1517,14 @@ export default function ProgressScreen() {
   // ─── Backend API Hook Entegrasyonu (Egzersiz Havuzu, PR'lar, Workouts) ───
   const {
     exercises: catalogExercises,
+    loading: isExercisesLoading,
+    error: exercisesError,
     isError: isExercisesError,
     refetch: refetchExercises,
   } = useExercises();
   const {
     workouts,
+    loading: isWorkoutsLoading,
     refetch: refetchWorkouts,
   } = useWorkouts();
 
@@ -1557,79 +1544,91 @@ export default function ProgressScreen() {
     topProgress,
     personalRecords,
     chartData: rawChartData,
+    isLoading: isProgressLoading,
+    isFetching: isProgressFetching,
     isChartLoading,
-    isError: isProgressError,
+    isChartFetching,
+    isProgressError,
+    isChartError,
+    progressError,
+    chartError,
     refetch: refetchProgress,
   } = useProgress(selectedExercise, selectedExerciseId);
+
+  const [hasHydratedInitialSync, setHasHydratedInitialSync] = useState(false);
+  const [sharedShimmerAnim] = useState(() => new Animated.Value(0));
+
+  const showProgressLoading = isProgressLoading || (isProgressError && isProgressFetching);
+  const showChartLoading = isChartLoading || (isChartError && isChartFetching);
+  const anyInitialLoading = isWorkoutsLoading || showProgressLoading || showChartLoading;
+  if (!hasHydratedInitialSync && !anyInitialLoading) {
+    setHasHydratedInitialSync(true);
+  }
+  const isSyncLoading = !hasHydratedInitialSync && anyInitialLoading;
+  const isImprovementsLoading = isSyncLoading || showProgressLoading;
+
+  const progressErrorInfo = useMemo(
+    () =>
+      getUserErrorInfo(
+        progressError,
+        'İlerleme verileri yüklenirken bir sorun oluştu. Bağlantınızı kontrol edip tekrar deneyin.',
+        'Veriler Yüklenemedi'
+      ),
+    [progressError]
+  );
+
+  const chartErrorInfo = useMemo(
+    () =>
+      getUserErrorInfo(
+        chartError,
+        'Grafik verileri yüklenirken bir sorun oluştu. Bağlantınızı kontrol edip tekrar deneyin.',
+        'Grafik Yüklenemedi'
+      ),
+    [chartError]
+  );
+
+  const exercisesErrorInfo = useMemo(
+    () =>
+      getUserErrorInfo(
+        exercisesError,
+        'Egzersiz listesi yüklenirken bir sorun oluştu. Bağlantınızı kontrol edip tekrar deneyin.',
+        'Liste Yüklenemedi'
+      ),
+    [exercisesError]
+  );
 
   // 3. Egzersiz, metrik veya dönem değiştiğinde hüzme animasyonunu uygula
   useEffect(() => {
     triggerChartAnimation();
   }, [selectedExercise, metric, period, triggerChartAnimation]);
 
-  // 10 Saniyelik Yükleme Gecikmesi & Zaman Aşımı (Timeout) Kontrolü
-  const [loadTimedOut, setLoadTimedOut] = useState(false);
-  const timeoutTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    timeoutTimerRef.current = setTimeout(() => {
-      setLoadTimedOut(true);
-    }, 10000);
-
-    return () => {
-      if (timeoutTimerRef.current) {
-        clearTimeout(timeoutTimerRef.current);
-      }
-    };
-  }, []);
-
   const handleGlobalRetry = useCallback(() => {
-    setLoadTimedOut(false);
-    if (timeoutTimerRef.current) {
-      clearTimeout(timeoutTimerRef.current);
-    }
-    timeoutTimerRef.current = setTimeout(() => {
-      setLoadTimedOut(true);
-    }, 10000);
-
+    setHasHydratedInitialSync(false);
     refetchExercises();
     refetchProgress();
     refetchWorkouts();
   }, [refetchExercises, refetchProgress, refetchWorkouts]);
 
-  // 4. Veri tabanından veri yüklenmesi tamamlandığında grafiği süzdür
-  const prevLoadingRef = useRef(isChartLoading);
-  useEffect(() => {
-    if (prevLoadingRef.current && !isChartLoading) {
-      triggerChartAnimation();
-    }
-    prevLoadingRef.current = isChartLoading;
-  }, [isChartLoading, triggerChartAnimation]);
-
   // Tüm İlerlemeler Listesi (Sadece veritabanındaki gerçek veriler)
   const allImprovements = useMemo<ImprovementCardData[]>(() => {
     if (topProgress && topProgress.length > 0) {
-      return topProgress.map((item) => ({
-        name: item.exercise,
-        muscle: item.muscle,
-        from: `${item.first_value} ${item.metric_type === 'reps' ? 'tkr' : 'kg'}`,
-        to: `${item.current_pr_value} ${item.metric_type === 'reps' ? 'tkr' : 'kg'}`,
-        change: `+${item.percentage}%`,
-        startDate: formatFullDateStr(item.first_date, '01.07.2024'),
-        endDate: formatFullDateStr(item.current_pr_date, '20.10.2024'),
-      }));
+      return topProgress.map((item) => {
+        const unit = item.metric_type === 'reps' ? 'tkr' : 'kg';
+        return {
+          name: item.exercise,
+          muscle: item.muscle,
+          from: `${item.first_value} ${unit}`,
+          to: `${item.current_pr_value} ${unit}`,
+          valueRange: `${item.first_value} → ${item.current_pr_value} ${unit}`,
+          change: `+${item.percentage}%`,
+          startDate: formatFullDateStr(item.first_date, '01.07.2024'),
+          endDate: formatFullDateStr(item.current_pr_date, '20.10.2024'),
+          dateRange: formatCompactDateRange(item.first_date, item.current_pr_date),
+        };
+      });
     }
     return [];
   }, [topProgress]);
-
-  // Modal İçi İkili Gruplanmış İlerlemeler (Kesinlikle 2'li Gruplar)
-  const pairedImprovements = useMemo(() => {
-    const pairs: ImprovementCardData[][] = [];
-    for (let i = 0; i < allImprovements.length; i += 2) {
-      pairs.push(allImprovements.slice(i, i + 2));
-    }
-    return pairs;
-  }, [allImprovements]);
 
   // Kişisel Rekorlar Grupları (Web tarzı kas grubu & alt kas sırasıyla)
   const prGroups = useMemo<PrGroupData[]>(() => {
@@ -1762,35 +1761,42 @@ export default function ProgressScreen() {
     return [];
   }, [rawChartData, workouts, selectedExercise]);
 
-  // ─── Zaman Aralığına Göre Gerçek Tarih Bazlı Filtreleme (Aylık / Yıllık / Genel) ───
+  // ─── Zaman Aralığına Göre Gerçek Tarih Bazlı Filtreleme (3 Aylık / Yıllık / Genel) ───
   const displayChartPoints = useMemo<DayChartSummary[]>(() => {
-    if (parsedChartSummaries.length === 0) return [];
-    if (period === 'all') return parsedChartSummaries;
-
-    // Referans tarih: En son seans tarihi veya bugünün tarihi
-    const latestDate = parsedChartSummaries[parsedChartSummaries.length - 1].dateObj;
-    const refTime = latestDate.getTime();
-
-    if (period === 'monthly') {
-      // Son 30 gün içindeki antrenman seansları
-      const cutoffTime = refTime - 30 * 24 * 60 * 60 * 1000;
-      const filtered = parsedChartSummaries.filter(
-        (p) => p.dateObj.getTime() >= cutoffTime
-      );
-      return filtered.length > 0 ? filtered : parsedChartSummaries.slice(-3);
-    }
-
-    if (period === 'yearly') {
-      // Son 365 gün içindeki antrenman seansları
-      const cutoffTime = refTime - 365 * 24 * 60 * 60 * 1000;
-      const filtered = parsedChartSummaries.filter(
-        (p) => p.dateObj.getTime() >= cutoffTime
-      );
-      return filtered.length > 0 ? filtered : parsedChartSummaries;
-    }
-
-    return parsedChartSummaries;
+    return filterChartPointsByPeriod(parsedChartSummaries, period);
   }, [period, parsedChartSummaries]);
+
+  const isAnalysisLoading =
+    isSyncLoading || (showChartLoading && parsedChartSummaries.length === 0);
+
+  const isAnyShimmerActive = isImprovementsLoading || isAnalysisLoading;
+  useEffect(() => {
+    if (!isAnyShimmerActive) {
+      sharedShimmerAnim.stopAnimation();
+      sharedShimmerAnim.setValue(0);
+      return;
+    }
+    sharedShimmerAnim.setValue(0);
+    const anim = Animated.loop(
+      Animated.timing(sharedShimmerAnim, {
+        toValue: 1,
+        duration: 1400,
+        easing: Easing.linear,
+        useNativeDriver: false,
+      })
+    );
+    anim.start();
+    return () => anim.stop();
+  }, [isAnyShimmerActive, sharedShimmerAnim]);
+
+  // Eşzamanlı yükleme tamamlanıp grafik açıldığı anda hüzme animasyonunu başlat
+  const prevLoadingRef = useRef(isAnalysisLoading);
+  useEffect(() => {
+    if (prevLoadingRef.current && !isAnalysisLoading) {
+      triggerChartAnimation();
+    }
+    prevLoadingRef.current = isAnalysisLoading;
+  }, [isAnalysisLoading, triggerChartAnimation]);
 
   // Seçili Nokta (Kullanıcı seçmemişse varsayılan olarak son seans seçilidir)
   const activePointIndex = useMemo(() => {
@@ -1944,7 +1950,7 @@ export default function ProgressScreen() {
     return null;
   }, [activePointIndex, weightPoints]);
 
-  // Yumuşak Geçişli Dönem Değiştirici (Aylık / Yıllık / Genel yumuşak süzülme)
+  // Yumuşak Geçişli Dönem Değiştirici (3 Aylık / Yıllık / Genel yumuşak süzülme)
   const handlePeriodChange = (p: ProgressPeriod) => {
     if (p === period) return;
     try {
@@ -2009,10 +2015,7 @@ export default function ProgressScreen() {
       <View style={styles.topChrome}>
         {/* ─── 1. Üst Başlık (Header - Ayarlar İkonu Olmadan) ─── */}
         <View style={styles.header}>
-          <View>
-            <Text style={styles.overline}>Hypertrophy-X</Text>
-            <Text style={styles.title}>İlerleme</Text>
-          </View>
+          <Text style={styles.title}>İlerleme</Text>
         </View>
 
         {/* ─── 2. Ana Sekmeler (120Hz Kayar Neon Vurgu Kapsülü) ─── */}
@@ -2106,44 +2109,58 @@ export default function ProgressScreen() {
                 onPress={() => closeExerciseDropdown()}
               />
             )}
-            {/* ─── 3. En İyi İlerlemeler Bölümü (Görseldeki Birebir Yeni Tasarım) ─── */}
+            {/* ─── 3. En İyi İlerlemeler Bölümü (Tek Konteyner İnce Liste) ─── */}
             <View style={styles.impSectionHeader}>
               <View style={styles.impSectionHeaderLeft}>
                 <MultiBarChartIcon size={20} />
                 <View style={styles.impSectionHeaderTextCol}>
                   <Text style={styles.impSectionTitle}>En iyi ilerlemeler</Text>
                   <Text style={styles.impSectionSubtitle}>
-                    {"Son 6 güç artışın • 2'li gruplar halinde kaydır"}
+                    Grafiğe gitmek için satıra dokun
                   </Text>
                 </View>
               </View>
 
-              {allImprovements.length > 0 && (
+              {!isImprovementsLoading && allImprovements.length > 0 && (
                 <Pressable
-                  style={styles.impPowerBadge}
+                  style={({ pressed }) => [
+                    styles.impViewAllBtn,
+                    pressed && { opacity: 0.72 },
+                  ]}
                   onPress={() => setShowAllModal(true)}
-                  hitSlop={6}
+                  hitSlop={8}
                 >
-                  <TrendingUpIcon size={12} color="#2DD4BF" />
-                  <Text style={styles.impPowerBadgeText}>
-                    {allImprovements.length} güç artışı
+                  <Text style={styles.impViewAllBtnText}>
+                    Tümü ({allImprovements.length})
                   </Text>
+                  <ChevronRightIcon size={14} color="#38BDF8" />
                 </Pressable>
               )}
             </View>
 
-            {/* 2'li Grup Carousel veya Veri Yoksa Hata Uyarısı */}
-            {allImprovements.length > 0 ? (
-              <ImprovementCarousel
-                items={allImprovements}
+            {/* Tek Konteyner İnce Liste, Yükleniyor, Hata veya Boş Veri Durumu */}
+            {isImprovementsLoading ? (
+              <InstagramShimmerCards
                 pageWidth={contentWidth}
-                onPressGraph={handleGraphLinkClick}
-                onPressViewAll={() => setShowAllModal(true)}
+                shimmerAnim={sharedShimmerAnim}
               />
-            ) : !loadTimedOut ? (
-              <InstagramShimmerCards pageWidth={contentWidth} />
+            ) : allImprovements.length > 0 ? (
+              <ImprovementCompactList
+                items={allImprovements}
+                maxVisible={3}
+                onPressGraph={handleGraphLinkClick}
+              />
+            ) : isProgressError ? (
+              <ConnectionErrorNotice
+                title={progressErrorInfo.title}
+                message={progressErrorInfo.message}
+                onRetry={handleGlobalRetry}
+              />
             ) : (
-              <ConnectionErrorNotice onRetry={handleGlobalRetry} />
+              <EmptySessionsCard
+                title="Kayıtlı Seans Bulunamadı"
+                subtitle="En iyi ilerlemelerini görebilmek için henüz yeterli kayıtlı seans bulunmuyor. Antrenmanlarını kaydettikçe güç artışların burada otomatik olarak listelenecektir."
+              />
             )}
 
             {/* ─── 4. Egzersiz İlerleme Analizi Paneli (Başlık Kartın İçinde) ─── */}
@@ -2171,10 +2188,10 @@ export default function ProgressScreen() {
                   <View style={styles.analysisCardTitleIconWrap}>
                     <DumbbellIcon size={16} color="#C084FC" />
                   </View>
-                  <Text style={styles.analysisCardTitle}>Egzersiz ilerleme analizi</Text>
+                  <Text numberOfLines={1} style={styles.analysisCardTitle}>Egzersiz ilerleme analizi</Text>
                 </View>
 
-                {/* Sağ Üst Neon Dönem Butonu (Aylık / Yıllık / Genel) */}
+                {/* Sağ Üst Neon Dönem Butonu (3 Aylık / Yıllık / Genel) */}
                 <View style={{ position: 'relative', zIndex: 210 }}>
                   <Pressable
                     style={[
@@ -2229,8 +2246,7 @@ export default function ProgressScreen() {
                         },
                       ]}
                     >
-                      {(['monthly', 'yearly', 'all'] as ProgressPeriod[]).map((p) => {
-                        const label = p === 'monthly' ? 'Aylık' : p === 'yearly' ? 'Yıllık' : 'Genel';
+                      {PROGRESS_PERIOD_OPTIONS.map(({ value: p, label }) => {
                         const isSelected = period === p;
                         return (
                           <Pressable
@@ -2377,34 +2393,41 @@ export default function ProgressScreen() {
                     overScrollMode="always"
                   >
                     {totalMatchingExercises === 0 ? (
-                      <View style={styles.exerciseEmptyWrap}>
-                        <View style={styles.errorNoticeIconWrap}>
-                          <AlertCircleIcon size={20} color="#F87171" />
+                      isExercisesLoading && selectableExercises.length === 0 ? (
+                        <View style={[styles.exerciseEmptyWrap, { gap: 8 }]}>
+                          <ActivityIndicator size="small" color="#C084FC" />
+                          <Text style={styles.exerciseEmptyText}>Egzersiz listesi yükleniyor...</Text>
                         </View>
-                        <Text
-                          style={[
-                            styles.exerciseEmptyText,
-                            {
-                              color: '#FCA5A5',
-                              textAlign: 'center',
-                              marginTop: 4,
-                              paddingHorizontal: 12,
-                            },
-                          ]}
-                        >
-                          {selectableExercises.length === 0
-                            ? 'Veriler yüklenirken hata oluştu, lütfen bağlantınızı kontrol edin'
-                            : 'Eşleşen hareket bulunamadı'}
-                        </Text>
-                        {selectableExercises.length === 0 && (
+                      ) : isExercisesError && selectableExercises.length === 0 ? (
+                        <View style={styles.exerciseEmptyWrap}>
+                          <View style={styles.errorNoticeIconWrap}>
+                            <AlertCircleIcon size={20} color="#F87171" />
+                          </View>
+                          <Text
+                            style={[
+                              styles.exerciseEmptyText,
+                              {
+                                color: '#FCA5A5',
+                                textAlign: 'center',
+                                marginTop: 4,
+                                paddingHorizontal: 12,
+                              },
+                            ]}
+                          >
+                            {exercisesErrorInfo.message}
+                          </Text>
                           <TouchableOpacity
                             style={styles.errorNoticeRetryBtn}
                             onPress={handleGlobalRetry}
                           >
                             <Text style={styles.errorNoticeRetryText}>Tekrar Dene</Text>
                           </TouchableOpacity>
-                        )}
-                      </View>
+                        </View>
+                      ) : (
+                        <View style={styles.exerciseEmptyWrap}>
+                          <Text style={styles.exerciseEmptyText}>Eşleşen hareket bulunamadı</Text>
+                        </View>
+                      )
                     ) : (
                       groupedExercises.map(({ group, items }) => (
                         <View key={`group-${group}`} style={styles.dropdownGroupSection}>
@@ -2431,7 +2454,7 @@ export default function ProgressScreen() {
               )}
 
               {/* ─── Gösterge / Legend (Mor PR çizgisi & Yeşil Tekrar çizgisi) ─── */}
-              {displayChartPoints.length > 0 && (
+              {!isAnalysisLoading && displayChartPoints.length > 0 && (
                 <View style={styles.chartLegendRow}>
                   <View style={styles.legendItem}>
                     <View style={[styles.legendDot, { backgroundColor: '#6C63FF' }]} />
@@ -2447,21 +2470,21 @@ export default function ProgressScreen() {
               )}
 
               {/* ─── Yükleniyor / Boş Durum / Grafik Alanı ─── */}
-              {isChartLoading && parsedChartSummaries.length === 0 ? (
-                <View style={styles.chartLoadingContainer}>
-                  <ActivityIndicator size="small" color="#C084FC" />
-                  <Text style={styles.chartLoadingText}>Veriler PostgreSQL veri tabanından yükleniyor...</Text>
-                </View>
-              ) : isProgressError || (displayChartPoints.length === 0 && isExercisesError) ? (
+              {isAnalysisLoading ? (
+                <ChartAnalysisShimmer
+                  pageWidth={Math.max(240, contentWidth - 24)}
+                  shimmerAnim={sharedShimmerAnim}
+                />
+              ) : isChartError && displayChartPoints.length === 0 ? (
                 <View style={styles.chartEmptyContainer}>
                   <View style={styles.errorNoticeIconWrap}>
                     <AlertCircleIcon size={24} color="#F87171" />
                   </View>
                   <Text style={[styles.chartEmptyTitle, { color: '#FCA5A5' }]}>
-                    Veriler yüklenirken hata oluştu
+                    {chartErrorInfo.title}
                   </Text>
                   <Text style={styles.chartEmptySubtitle}>
-                    Lütfen bağlantınızı kontrol edin.
+                    {chartErrorInfo.message}
                   </Text>
                   <TouchableOpacity
                     style={[styles.errorNoticeRetryBtn, { marginTop: 12 }]}
@@ -2477,7 +2500,7 @@ export default function ProgressScreen() {
                   </View>
                   <Text style={styles.chartEmptyTitle}>Kayıtlı Seans Bulunamadı</Text>
                   <Text style={styles.chartEmptySubtitle}>
-                    {selectedExercise || 'Seçili hareket'} için veri tabanında henüz kayıtlı seans bulunmuyor. Yeni bir antrenman kaydettikçe ilerleme grafiğin burada otomatik olarak çizilecektir.
+                    {selectedExercise || 'Seçili hareket'} için henüz kayıtlı seans bulunmuyor. Yeni bir antrenman kaydettikçe ilerleme grafiğin burada otomatik olarak çizilecektir.
                   </Text>
                 </View>
               ) : (
@@ -3056,7 +3079,7 @@ export default function ProgressScreen() {
 
                 {/* Tek Birleşik Göz Yormayan Tablo */}
                 {prGroups.map((group, groupIndex) => {
-                  const isCollapsed = Boolean(collapsedPrGroups[group.title]);
+                  const isCollapsed = !expandedPrGroups[group.id];
                   const isLastGroup = groupIndex === prGroups.length - 1;
                   return (
                     <View key={group.title}>
@@ -3067,7 +3090,7 @@ export default function ProgressScreen() {
                           pressed && styles.prGroupDividerRowPressed,
                           isLastGroup && isCollapsed && { borderBottomWidth: 0 },
                         ]}
-                        onPress={() => togglePrGroup(group.title)}
+                        onPress={() => togglePrGroup(group.id)}
                       >
                         <View style={styles.prGroupDividerLeft}>
                           <View style={[styles.prGroupDot, { backgroundColor: group.dotColor }]} />
@@ -3145,10 +3168,19 @@ export default function ProgressScreen() {
                   );
                 })}
               </View>
-            ) : !loadTimedOut ? (
+            ) : showProgressLoading ? (
               <PersonalRecordsShimmer />
+            ) : isProgressError ? (
+              <ConnectionErrorNotice
+                title={progressErrorInfo.title}
+                message={progressErrorInfo.message}
+                onRetry={handleGlobalRetry}
+              />
             ) : (
-              <ConnectionErrorNotice onRetry={handleGlobalRetry} />
+              <EmptySessionsCard
+                title="Kayıtlı Seans Bulunamadı"
+                subtitle="Henüz kayıtlı bir kişisel rekorun bulunmuyor. Antrenmanlarını kaydettikçe her egzersizdeki en iyi derecelerin burada otomatik olarak listelenecektir."
+              />
             )}
           </View>
           </ScrollView>
@@ -3159,10 +3191,13 @@ export default function ProgressScreen() {
       <AllImprovementsBottomSheetModal
         visible={showAllModal}
         onClose={() => setShowAllModal(false)}
-        pairedImprovements={pairedImprovements}
+        items={allImprovements}
         onPressGraph={handleGraphLinkClick}
         onRetry={handleGlobalRetry}
-        timedOut={loadTimedOut}
+        isLoading={showProgressLoading}
+        isError={isProgressError}
+        errorTitle={progressErrorInfo.title}
+        errorMessage={progressErrorInfo.message}
       />
 
       {/* ─── 7. EGZERSİZ SEÇİMİ MODAL PANELİ ─── */}
@@ -3214,7 +3249,22 @@ export default function ProgressScreen() {
               keyboardShouldPersistTaps="handled"
             >
               {filteredExercises.length === 0 ? (
-                <ConnectionErrorNotice onRetry={handleGlobalRetry} />
+                isExercisesLoading && selectableExercises.length === 0 ? (
+                  <View style={[styles.exerciseEmptyWrap, { gap: 8 }]}>
+                    <ActivityIndicator size="small" color="#C084FC" />
+                    <Text style={styles.exerciseEmptyText}>Egzersiz listesi yükleniyor...</Text>
+                  </View>
+                ) : isExercisesError && selectableExercises.length === 0 ? (
+                  <ConnectionErrorNotice
+                    title={exercisesErrorInfo.title}
+                    message={exercisesErrorInfo.message}
+                    onRetry={handleGlobalRetry}
+                  />
+                ) : (
+                  <View style={styles.exerciseEmptyWrap}>
+                    <Text style={styles.exerciseEmptyText}>Eşleşen hareket bulunamadı</Text>
+                  </View>
+                )
               ) : (
                 filteredExercises.map((item) => {
                   const isCurrent = item.name.toLowerCase() === selectedExercise.toLowerCase();
@@ -3280,18 +3330,11 @@ const styles = StyleSheet.create({
     marginTop: 6,
     marginBottom: 16,
   },
-  overline: {
-    color: C.muted,
-    fontSize: 12,
-    fontWeight: '600',
-    letterSpacing: 0.5,
-  },
   title: {
     color: C.text,
     fontSize: 26,
     fontWeight: '800',
     letterSpacing: -0.5,
-    marginTop: 3,
   },
 
   /* ─── Ana Sekmeler (Kayar Neon Vurgu Kapsülü + Mor Çerçeve) ─── */
@@ -3368,58 +3411,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 
-  /* ─── 2'li Carousel ─── */
-  carouselPage: {
-    flexDirection: 'row',
-    gap: 9,
-  },
-  carouselCol: {
-    flex: 1,
-  },
-  carouselDotsRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 8,
-  },
-  carouselDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: 'rgba(255, 255, 255, 0.25)',
-  },
-  carouselDotActive: {
-    width: 22,
-    backgroundColor: '#8B5CF6',
-  },
-  carouselFooterRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 10,
-    position: 'relative',
-    minHeight: 26,
-  },
-  carouselDotsCenterWrapper: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  carouselViewAllLink: {
-    position: 'absolute',
-    right: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  carouselViewAllText: {
-    color: '#CBD5E1',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-
-  /* ─── Yeni En İyi İlerlemeler (Modern Neon Tasarım - Taşmasız Kompakt Boyutlar) ─── */
+  /* ─── En İyi İlerlemeler Tek Konteyner İnce Liste Stilleri (Alternatif B) ─── */
   impSectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -3448,214 +3440,87 @@ const styles = StyleSheet.create({
     color: '#94A3B8',
     marginTop: 2,
   },
-  impPowerBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(20, 184, 166, 0.12)',
-    borderWidth: 1.2,
-    borderColor: 'rgba(20, 184, 166, 0.4)',
-    borderRadius: 14,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-  },
-  impPowerBadgeText: {
-    color: '#2DD4BF',
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  improvementCardModern: {
-    flex: 1,
-    minHeight: 124,
-    backgroundColor: '#0E1426',
-    borderRadius: 16,
-    borderWidth: 1.2,
-    borderColor: 'rgba(99, 102, 241, 0.3)',
-    padding: 10,
-    justifyContent: 'space-between',
-    shadowColor: '#6366F1',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.14,
-    shadowRadius: 10,
-    elevation: 2,
-  },
-  impCardTopRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 5,
-    marginBottom: 6,
-  },
-  impCardIconWrap: {
-    width: 24,
-    height: 24,
-    borderRadius: 6,
-    backgroundColor: 'rgba(139, 92, 246, 0.15)',
-    borderWidth: 1,
-    borderColor: 'rgba(139, 92, 246, 0.28)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  impCardExerciseTitle: {
-    flex: 1,
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#FFFFFF',
-    lineHeight: 14.5,
-  },
-  impCardMuscleBadge: {
-    backgroundColor: 'rgba(168, 85, 247, 0.16)',
-    borderRadius: 5,
-    paddingHorizontal: 5,
-    paddingVertical: 2,
-    alignSelf: 'flex-start',
-  },
-  impCardMuscleBadgeText: {
-    color: '#C084FC',
-    fontSize: 8.5,
-    fontWeight: '700',
-  },
-  impCardMetricRow: {
+  impViewAllBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    marginVertical: 4,
+    paddingVertical: 4,
+    paddingLeft: 8,
   },
-  impCardValueText: {
-    color: '#FFFFFF',
+  impViewAllBtnText: {
+    color: '#38BDF8',
     fontSize: 12.5,
-    fontWeight: '800',
+    fontWeight: '700',
   },
-  impCardArrow: {
-    color: '#94A3B8',
-    fontSize: 10.5,
-    fontWeight: '600',
-    marginHorizontal: 1,
-  },
-  impCardChangePill: {
-    backgroundColor: 'rgba(20, 184, 166, 0.14)',
-    borderWidth: 1,
-    borderColor: 'rgba(20, 184, 166, 0.35)',
-    borderRadius: 5,
-    paddingHorizontal: 4,
-    paddingVertical: 1.5,
-    marginLeft: 'auto',
-    flexShrink: 0,
-  },
-  impCardChangePillText: {
-    color: '#2DD4BF',
-    fontSize: 9.5,
-    fontWeight: '800',
-  },
-  impCardSparklineWrap: {
-    marginVertical: 2,
-    width: '100%',
-    height: 28,
-  },
-  impCardBottomRow: {
-    marginTop: 3,
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  impCardDatesText: {
-    color: '#94A3B8',
-    fontSize: 8.5,
-    fontWeight: '600',
-    letterSpacing: -0.15,
-  },
-
-  /* ─── Eski Sınıflar İçin Güvenlik Geriye Uyumluluğu ─── */
-  improvement: {
-    flex: 1,
-    minHeight: 120,
-    padding: 12,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+  impCompactListCard: {
     backgroundColor: C.surface,
-    justifyContent: 'space-between',
-  },
-  cardTopRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    gap: 4,
-  },
-  cardExerciseName: {
-    color: C.text,
-    fontSize: 11,
-    fontWeight: '700',
-    flex: 1,
-    lineHeight: 15,
-  },
-  cardMuscleBadge: {
-    color: C.violet,
-    fontSize: 8.5,
-    fontWeight: '700',
-    paddingHorizontal: 5,
-    paddingVertical: 2,
-    borderRadius: 6,
-    backgroundColor: 'rgba(167, 139, 250, 0.14)',
-  },
-  cardMidRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginVertical: 8,
-  },
-  cardFromVal: {
-    color: C.text,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  cardArrow: {
-    color: C.muted,
-    fontSize: 11,
-  },
-  cardToVal: {
-    color: C.text,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  cardChangeBadge: {
-    color: C.mint,
-    fontSize: 9,
-    fontWeight: '800',
-    marginLeft: 'auto',
-    paddingHorizontal: 4,
-    paddingVertical: 1,
-    borderRadius: 4,
-    backgroundColor: 'rgba(67, 214, 173, 0.15)',
-  },
-  cardBottomRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  cardDates: {
-    color: C.muted,
-    fontSize: 8.5,
-    fontWeight: '600',
-  },
-  cardGraphLink: {
-    color: C.cyan,
-    fontSize: 9.5,
-    fontWeight: '700',
-  },
-  viewAllButton: {
-    borderWidth: 1.5,
-    borderColor: 'rgba(167, 139, 250, 0.35)',
-    borderRadius: 12,
-    backgroundColor: 'rgba(167, 139, 250, 0.08)',
-    paddingVertical: 11,
-    alignItems: 'center',
-    justifyContent: 'center',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: C.border,
+    overflow: 'hidden',
     marginBottom: 4,
   },
-  viewAllButtonText: {
-    color: C.violet,
+  impCompactRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.06)',
+  },
+  impCompactRowPressed: {
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+  },
+  impCompactLeft: {
+    flex: 1,
+    minWidth: 0,
+  },
+  impCompactName: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#F8FAFC',
+  },
+  impCompactMeta: {
+    fontSize: 11.5,
+    fontWeight: '500',
+    color: '#94A3B8',
+    marginTop: 2,
+  },
+  impCompactRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 0,
+  },
+  impCompactRange: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#CBD5E1',
+    fontVariant: ['tabular-nums'],
+  },
+  impCompactPctPill: {
+    backgroundColor: 'rgba(52, 211, 153, 0.14)',
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  impCompactPctText: {
     fontSize: 12,
     fontWeight: '700',
-    letterSpacing: 0.3,
+    color: '#34D399',
+    fontVariant: ['tabular-nums'],
+  },
+  impShimmerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.06)',
   },
 
   /* ─── Yeni Egzersiz İlerleme Analizi Kartı (Referans Tasarıma Birebir Uygun) ─── */
@@ -3690,6 +3555,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    flex: 1,
+    flexShrink: 1,
+    marginRight: 8,
   },
   analysisCardTitleIconWrap: {
     width: 28,
@@ -3704,6 +3572,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#FFFFFF',
     letterSpacing: -0.2,
+    flexShrink: 1,
   },
 
   /* ─── Yenilenen Hareket Seçici: Arama Çubuğu & Hareket İsmi Aynı Yerde ─── */
@@ -4611,15 +4480,33 @@ const styles = StyleSheet.create({
     paddingBottom: 36,
   },
 
-  /* ─── Modal İçi Kesin 2'li Gruplar (Yan Yana 2 Kolon) ─── */
-  modalCardRow: {
-    flexDirection: 'row',
-    gap: 9,
-    marginBottom: 9,
-    width: '100%',
+  /* ─── Modal İçi Kas Grubuna Göre Ayrılmış Güç Artışı Bölümleri ─── */
+  modalImpGroupSection: {
+    marginBottom: 14,
   },
-  modalCardCol: {
-    flex: 1,
+  modalImpGroupHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 4,
+    marginBottom: 6,
+  },
+  modalImpGroupHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  modalImpGroupTitle: {
+    color: '#94A3B8',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+  },
+  modalImpGroupCount: {
+    color: '#64748B',
+    fontSize: 11,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
 
   /* ─── Egzersiz Seçici Modal İçi ─── */
@@ -4747,6 +4634,91 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     letterSpacing: 0.3,
   },
+  chartShimmerWrapper: {
+    marginTop: 6,
+  },
+  chartShimmerSurface: {
+    backgroundColor: '#12182B',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.07)',
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  chartShimmerLegendRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    marginBottom: 12,
+  },
+  chartShimmerLegendItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  chartShimmerLegendDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  chartShimmerLegendBar: {
+    height: 9,
+    borderRadius: 4,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+  },
+  chartShimmerPlotArea: {
+    height: 146,
+    justifyContent: 'space-between',
+    paddingVertical: 8,
+    position: 'relative',
+  },
+  chartShimmerGuideRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  chartShimmerYTick: {
+    width: 28,
+    height: 8,
+    borderRadius: 3,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+  },
+  chartShimmerGuideLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  chartShimmerWaveRow: {
+    position: 'absolute',
+    left: 44,
+    right: 12,
+    bottom: 10,
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-around',
+  },
+  chartShimmerBar: {
+    width: 22,
+    borderRadius: 6,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  chartShimmerXAxisRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingLeft: 42,
+    paddingRight: 10,
+    marginTop: 8,
+  },
+  chartShimmerXTick: {
+    width: 36,
+    height: 8,
+    borderRadius: 3,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+  },
   prShimmerContainer: {
     borderRadius: 12,
     borderWidth: 1,
@@ -4768,6 +4740,17 @@ const styles = StyleSheet.create({
   },
 
   /* ─── Bağlantı Hatası / Veri Yok Bildirimi Stilleri ─── */
+  emptySessionsCard: {
+    backgroundColor: C.surface,
+    borderWidth: 1,
+    borderColor: C.border,
+    borderRadius: 16,
+    paddingVertical: 26,
+    paddingHorizontal: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginVertical: 4,
+  },
   errorNoticeBox: {
     backgroundColor: 'rgba(239, 68, 68, 0.08)',
     borderWidth: 1.2,
@@ -4779,6 +4762,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginVertical: 10,
     gap: 8,
+  },
+  errorNoticeTitle: {
+    color: '#FEE2E2',
+    fontSize: 14,
+    fontWeight: '700',
+    textAlign: 'center',
   },
   errorNoticeIconWrap: {
     width: 38,

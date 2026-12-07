@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Keyboard,
   KeyboardAvoidingView,
@@ -12,10 +12,11 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  TextStyle,
   TouchableOpacity,
   View,
-  TextStyle,
   ViewStyle,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from 'expo-router';
@@ -38,6 +39,7 @@ import { NutritionSaveSuccessModal } from '@/components/ui/alert-panels';
 import { useNutrition } from '@/hooks/use-nutrition';
 import { useUser } from '@/hooks/use-user';
 import { useFeedback } from '@/providers/feedback-provider';
+import type { NutritionLog } from '@/types/nutrition';
 
 // GPU tabanlı animasyonlarla çakışmayı ve Android'de UI/JS thread donmalarını
 // önlemek için global LayoutAnimation devre dışı tutulur; tüm geçişler GPU hızlandırmalıdır.
@@ -285,169 +287,62 @@ function PressableScale({
   );
 }
 
-// ─── UI-Thread Reanimated 0–9 Odometre Rakam Bileşeni ───
+// ─── Hafif Mikro Geçişli Rakam Metni (GPU Opacity + TranslateY, Tek Native Node) ───
 
-const ODOMETER_DIGITS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
-const DIGIT_ROLL_TIMING = {
-  duration: 240,
+const SMOOTH_VALUE_TIMING = {
+  duration: 160,
   easing: ReanimatedEasing.out(ReanimatedEasing.cubic),
 };
 
-type SingleSlidingDigitProps = {
-  char: string;
-  lineHeight: number;
-  textStyle: TextStyle;
-};
-
-const SingleSlidingDigit = React.memo(function SingleSlidingDigit({
-  char,
-  lineHeight,
-  textStyle,
-}: SingleSlidingDigitProps) {
-  const digit = Number(char);
-  const safeDigit = Number.isFinite(digit) && digit >= 0 && digit <= 9 ? digit : 0;
-  const reducedMotion = useReducedMotion();
-  const offset = useSharedValue(safeDigit);
-
-  useEffect(() => {
-    offset.set(reducedMotion ? safeDigit : withTiming(safeDigit, DIGIT_ROLL_TIMING));
-  }, [safeDigit, reducedMotion, offset]);
-
-  const stripStyle = useAnimatedStyle(
-    () => ({
-      transform: [{ translateY: -offset.get() * lineHeight }],
-    }),
-    [lineHeight]
-  );
-
-  return (
-    <View
-      style={{
-        height: lineHeight,
-        overflow: 'hidden',
-      }}
-    >
-      <Reanimated.View style={stripStyle}>
-        {ODOMETER_DIGITS.map((d) => (
-          <View
-            key={d}
-            style={{
-              height: lineHeight,
-              justifyContent: 'center',
-              alignItems: 'center',
-            }}
-          >
-            <Text
-              numberOfLines={1}
-              style={[textStyle, { fontVariant: ['tabular-nums'] }]}
-            >
-              {d}
-            </Text>
-          </View>
-        ))}
-      </Reanimated.View>
-    </View>
-  );
-});
-
-type SlidingDigitsTextProps = {
-  value: string | number;
+type SmoothValueTextProps = {
+  value: string;
   style?: StyleProp<TextStyle>;
-  triggerKey?: string | number;
+  numberOfLines?: number;
 };
 
-function SlidingDigitsText({
+const SmoothValueText = React.memo(function SmoothValueText({
   value,
   style,
-}: SlidingDigitsTextProps) {
-  const str = String(value);
-  const flatStyle = (StyleSheet.flatten(style) || {}) as TextStyle;
-  const fontSize = flatStyle.fontSize || 16;
-  const lineHeight = flatStyle.lineHeight || Math.round(fontSize * 1.35);
+  numberOfLines,
+}: SmoothValueTextProps) {
+  const reducedMotion = useReducedMotion();
+  const progress = useSharedValue(1);
+  const prevValueRef = useRef(value);
 
-  const containerStyle: ViewStyle = {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: flatStyle.textAlign === 'center' ? 'center' : 'flex-start',
-    marginTop: flatStyle.marginTop,
-    marginBottom: flatStyle.marginBottom,
-    marginLeft: flatStyle.marginLeft,
-    marginRight: flatStyle.marginRight,
-    maxWidth: flatStyle.maxWidth,
-  };
+  useEffect(() => {
+    if (prevValueRef.current === value) return;
+    prevValueRef.current = value;
 
-  const textStyle: TextStyle = {
-    fontSize: flatStyle.fontSize,
-    fontWeight: flatStyle.fontWeight,
-    color: flatStyle.color,
-    letterSpacing: flatStyle.letterSpacing,
-    fontFamily: flatStyle.fontFamily,
-    includeFontPadding: false,
-  };
-
-  const tokens = useMemo(() => {
-    type TokenItem =
-      | { type: 'digit'; char: string; key: string }
-      | { type: 'text'; text: string; key: string };
-
-    const totalDigits = (str.match(/\d/g) || []).length;
-    const list: TokenItem[] = [];
-    let digitCount = 0;
-    let currentText = '';
-
-    for (let i = 0; i < str.length; i++) {
-      const c = str[i];
-      if (/\d/.test(c)) {
-        if (currentText) {
-          list.push({ type: 'text', text: currentText, key: `t_${i}` });
-          currentText = '';
-        }
-        // Basamak değerini sağdan hizala (0 = birler, 1 = onlar vb.)
-        const placeFromRight = totalDigits - 1 - digitCount;
-        list.push({
-          type: 'digit',
-          char: c,
-          key: `d_p_${placeFromRight}`,
-        });
-        digitCount++;
-      } else {
-        currentText += c;
-      }
+    if (reducedMotion) {
+      progress.set(1);
+      return;
     }
-    if (currentText) {
-      list.push({ type: 'text', text: currentText, key: `t_${str.length}` });
-    }
-    return list;
-  }, [str]);
+
+    progress.set(
+      withSequence(
+        withTiming(0, { duration: 0 }),
+        withTiming(1, SMOOTH_VALUE_TIMING)
+      )
+    );
+  }, [value, progress, reducedMotion]);
+
+  const animatedStyle = useAnimatedStyle(() => {
+    const p = progress.get();
+    return {
+      opacity: interpolate(p, [0, 1], [0.35, 1]),
+      transform: [{ translateY: interpolate(p, [0, 1], [4, 0]) }],
+    };
+  });
 
   return (
-    <View style={containerStyle}>
-      {tokens.map((token) => {
-        if (token.type === 'digit') {
-          return (
-            <SingleSlidingDigit
-              key={token.key}
-              char={token.char}
-              lineHeight={lineHeight}
-              textStyle={textStyle}
-            />
-          );
-        }
-        return (
-          <View
-            key={token.key}
-            style={{
-              height: lineHeight,
-              justifyContent: 'center',
-            }}
-          >
-            <Text style={textStyle}>{token.text}</Text>
-          </View>
-        );
-      })}
-    </View>
+    <Reanimated.Text
+      numberOfLines={numberOfLines}
+      style={[style, { fontVariant: ['tabular-nums'] }, animatedStyle]}
+    >
+      {value}
+    </Reanimated.Text>
   );
-}
+});
 
 // ─── Kalori Yarım Daire (240° At Nalı) Göstergesi ───
 
@@ -462,19 +357,11 @@ const GAUGE_TIMING = {
   easing: ReanimatedEasing.out(ReanimatedEasing.cubic),
 };
 
-function CalorieSemiCircleGauge({
-  percent,
-  focusTrigger,
-  saveTrigger,
-}: {
-  percent: number;
-  focusTrigger?: number;
-  saveTrigger?: number;
-}) {
-  // Makro hedeflerinin yarım dairesi ile aynı 240° at nalı mimarisi
-  const strokeWidth = 7;
-  const clampedPercent = Math.min(100, Math.max(0, percent));
-
+function useHorseshoeArcProps(
+  clampedPercent: number,
+  focusTrigger?: number,
+  saveTrigger?: number
+) {
   const reducedMotion = useReducedMotion();
   const progress = useSharedValue(0);
   const lastFocusRef = useRef(focusTrigger);
@@ -504,9 +391,23 @@ function CalorieSemiCircleGauge({
     }
   }, [progress, clampedPercent, focusTrigger, saveTrigger, reducedMotion]);
 
-  const animatedArcProps = useAnimatedProps(() => ({
+  return useAnimatedProps(() => ({
     strokeDashoffset: HORSESHOE_ARC_LENGTH * (1 - progress.get() / 100),
   }));
+}
+
+const CalorieSemiCircleGauge = React.memo(function CalorieSemiCircleGauge({
+  percent,
+  focusTrigger,
+  saveTrigger,
+}: {
+  percent: number;
+  focusTrigger?: number;
+  saveTrigger?: number;
+}) {
+  const strokeWidth = 7;
+  const clampedPercent = Math.min(100, Math.max(0, percent));
+  const animatedArcProps = useHorseshoeArcProps(clampedPercent, focusTrigger, saveTrigger);
 
   return (
     <View style={styles.calGaugeContainer}>
@@ -530,17 +431,18 @@ function CalorieSemiCircleGauge({
           fill="none"
         />
       </Svg>
-      {/* Yay İçi Merkez: Alev İkonu & Akıcı Yüzde */}
+      {/* Yay İçi Merkez: Alev İkonu & Yüzde */}
       <View style={styles.calGaugeCenterTextWrapper}>
         <FlameIcon size={22} color={colors.violet} />
-        <SlidingDigitsText
+        <SmoothValueText
           value={`%${Math.round(clampedPercent)}`}
           style={styles.calGaugePercentText}
+          numberOfLines={1}
         />
       </View>
     </View>
   );
-}
+});
 
 // ─── Yay / At Nalı Göstergesi (Horseshoe Arch Gauge - 240° Ferah Kubbe) ───
 
@@ -553,7 +455,7 @@ type SemiCircleGaugeProps = {
   saveTrigger?: number;
 };
 
-function SemiCircleGauge({
+const SemiCircleGauge = React.memo(function SemiCircleGauge({
   percent,
   color,
   amountText,
@@ -561,42 +463,9 @@ function SemiCircleGauge({
   focusTrigger,
   saveTrigger,
 }: SemiCircleGaugeProps) {
-  // 240 derecelik ferah at nalı yay (Referans tasarıma birebir uyumlu)
   const strokeWidth = 7;
   const clampedPercent = Math.min(100, Math.max(0, percent));
-
-  const reducedMotion = useReducedMotion();
-  const progress = useSharedValue(0);
-  const lastFocusRef = useRef(focusTrigger);
-  const lastSaveRef = useRef(saveTrigger);
-
-  useEffect(() => {
-    const replayFromZero =
-      (focusTrigger !== undefined && lastFocusRef.current !== focusTrigger) ||
-      (saveTrigger !== undefined && lastSaveRef.current !== saveTrigger);
-    lastFocusRef.current = focusTrigger;
-    lastSaveRef.current = saveTrigger;
-
-    if (reducedMotion) {
-      progress.set(clampedPercent);
-      return;
-    }
-
-    if (replayFromZero) {
-      progress.set(
-        withSequence(
-          withTiming(0, { duration: 0 }),
-          withTiming(clampedPercent, GAUGE_TIMING)
-        )
-      );
-    } else {
-      progress.set(withTiming(clampedPercent, GAUGE_TIMING));
-    }
-  }, [progress, clampedPercent, focusTrigger, saveTrigger, reducedMotion]);
-
-  const animatedArcProps = useAnimatedProps(() => ({
-    strokeDashoffset: HORSESHOE_ARC_LENGTH * (1 - progress.get() / 100),
-  }));
+  const animatedArcProps = useHorseshoeArcProps(clampedPercent, focusTrigger, saveTrigger);
 
   return (
     <View style={styles.gaugeContainer}>
@@ -622,10 +491,10 @@ function SemiCircleGauge({
       </Svg>
       {/* Yay İçi Merkez Metinleri (Kubbeye Tam Oturan Ferah Boşluk) */}
       <View style={styles.gaugeCenterTextWrapper}>
-        <SlidingDigitsText
+        <SmoothValueText
           value={amountText}
           style={styles.gaugeAmountText}
-          triggerKey={`${focusTrigger ?? ''}_${saveTrigger ?? ''}_${amountText}`}
+          numberOfLines={1}
         />
         <Text numberOfLines={1} style={styles.gaugeStatusText}>
           {statusText}
@@ -633,7 +502,7 @@ function SemiCircleGauge({
       </View>
     </View>
   );
-}
+});
 
 // ─── Yardımcı Fonksiyonlar ───
 
@@ -740,26 +609,40 @@ function calculateYAxisSteps(maxValue: number): number[] {
   return steps;
 }
 
-function getWeekDaysForDate(selectedDateIso: string, todayIso: string) {
-  const [y, m, d] = selectedDateIso.split('-').map(Number);
+const WEEK_WINDOW_OFFSETS = [-8, -7, -6, -5, -4, -3, -2, -1, 0, 1, 2] as const;
+const WEEK_ANCHOR_INDEX = 8;
+const WEEK_DAY_LABELS = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'] as const;
+
+function getMondayIso(dateIso: string): string {
+  const [y, m, d] = dateIso.split('-').map(Number);
   const dateObj = new Date(y, m - 1, d);
-  let dayOfWeek = dateObj.getDay() - 1; // 0: Pazartesi ... 6: Pazar
+  let dayOfWeek = dateObj.getDay() - 1;
   if (dayOfWeek < 0) dayOfWeek = 6;
-
-  // Haftanın başlangıcı Pazartesi:
   const monday = new Date(y, m - 1, d - dayOfWeek);
+  const cY = monday.getFullYear();
+  const cM = String(monday.getMonth() + 1).padStart(2, '0');
+  const cD = String(monday.getDate()).padStart(2, '0');
+  return `${cY}-${cM}-${cD}`;
+}
 
-  const labels = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
+function getMondayWeekdayIndex(dateIso: string): number {
+  const [y, m, d] = dateIso.split('-').map(Number);
+  const dayOfWeek = new Date(y, m - 1, d).getDay() - 1;
+  return dayOfWeek < 0 ? 6 : dayOfWeek;
+}
+
+function getWeekDaysFromMonday(mondayIso: string, selectedDateIso: string, todayIso: string) {
+  const [y, m, d] = mondayIso.split('-').map(Number);
   const result = [];
 
   for (let i = 0; i < 7; i++) {
-    const cur = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
+    const cur = new Date(y, m - 1, d + i);
     const cY = cur.getFullYear();
     const cM = String(cur.getMonth() + 1).padStart(2, '0');
     const cD = String(cur.getDate()).padStart(2, '0');
     const iso = `${cY}-${cM}-${cD}`;
     result.push({
-      label: labels[i],
+      label: WEEK_DAY_LABELS[i],
       date: iso,
       dayNum: cur.getDate(),
       isToday: iso === todayIso,
@@ -777,7 +660,7 @@ type NutriCalendarModalProps = {
   visible: boolean;
   selectedDate: string;
   todayIso: string;
-  logMap: Map<string, { calories: number; protein: number; carbs: number; fat: number }>;
+  logMap: Map<string, NutritionLog>;
   minCalories: number;
   onSelect: (dateStr: string) => void;
   onClose: () => void;
@@ -1065,25 +948,250 @@ function NutriCalendarModal({
   );
 }
 
+// ─── Hafif Hafta Günü Daire Hücresi (0 SharedValue, 0 Worklet, 0 Re-Mount) ───
+
+type WeekDayStatusKind = 'success' | 'warning' | 'today' | 'dashed';
+
+type WeekDayCellProps = {
+  date: string;
+  label: string;
+  dayNum: number;
+  isSelected: boolean;
+  statusKind: WeekDayStatusKind;
+  onSelect: (dateStr: string) => void;
+};
+
+const WeekDayCell = React.memo(function WeekDayCell({
+  date,
+  label,
+  dayNum,
+  isSelected,
+  statusKind,
+  onSelect,
+}: WeekDayCellProps) {
+  let circleStatusStyle: ViewStyle = styles.dayCircleDashed;
+  let circleBgColor = 'transparent';
+
+  if (statusKind === 'success') {
+    circleStatusStyle = styles.dayCircleSuccess;
+    if (isSelected) circleBgColor = 'rgba(16, 185, 129, 0.2)';
+  } else if (statusKind === 'warning') {
+    circleStatusStyle = styles.dayCircleWarning;
+    if (isSelected) circleBgColor = 'rgba(245, 158, 11, 0.2)';
+  } else if (statusKind === 'today') {
+    circleStatusStyle = styles.dayCircleToday;
+    if (isSelected) circleBgColor = 'rgba(192, 132, 252, 0.2)';
+  } else if (isSelected) {
+    circleBgColor = 'rgba(192, 132, 252, 0.15)';
+  }
+
+  return (
+    <Pressable
+      style={({ pressed }) => [
+        styles.weekDayCol,
+        isSelected && styles.weekDayColSelected,
+        pressed && { opacity: 0.78 },
+      ]}
+      onPress={() => onSelect(date)}
+      android_disableSound={true}
+    >
+      <Text style={[styles.weekDayLabel, isSelected && styles.weekDayLabelSelected]}>
+        {label}
+      </Text>
+      <View
+        style={[
+          styles.dayCircle,
+          circleStatusStyle,
+          { backgroundColor: circleBgColor },
+        ]}
+      >
+        <Text
+          style={[
+            styles.dayCircleNum,
+            isSelected && styles.dayCircleNumSelected,
+          ]}
+        >
+          {dayNum}
+        </Text>
+      </View>
+    </Pressable>
+  );
+});
+
+type WeekStripPageProps = {
+  mondayIso: string;
+  activeDateInPage: string | null;
+  todayIso: string;
+  logMap: Map<string, NutritionLog>;
+  minCalories: number;
+  width: number;
+  onSelect: (dateStr: string) => void;
+};
+
+const WeekStripPage = React.memo(function WeekStripPage({
+  mondayIso,
+  activeDateInPage,
+  todayIso,
+  logMap,
+  minCalories,
+  width,
+  onSelect,
+}: WeekStripPageProps) {
+  const days = useMemo(
+    () => getWeekDaysFromMonday(mondayIso, activeDateInPage ?? '', todayIso),
+    [mondayIso, activeDateInPage, todayIso]
+  );
+
+  return (
+    <View style={[styles.weekRow, { width }]}>
+      {days.map((item, dayIdx) => {
+        const log = logMap.get(item.date);
+        const cal = log?.calories || 0;
+        const hasLog = cal > 0 || (log?.protein || 0) > 0;
+        const statusKind: WeekDayStatusKind = hasLog
+          ? cal >= minCalories
+            ? 'success'
+            : 'warning'
+          : item.isToday
+          ? 'today'
+          : 'dashed';
+
+        return (
+          <WeekDayCell
+            key={dayIdx}
+            date={item.date}
+            label={item.label}
+            dayNum={item.dayNum}
+            isSelected={item.isSelected}
+            statusKind={statusKind}
+            onSelect={onSelect}
+          />
+        );
+      })}
+    </View>
+  );
+});
+
+type WeekStripPagerProps = {
+  selectedDate: string;
+  todayIso: string;
+  logMap: Map<string, NutritionLog>;
+  minCalories: number;
+  width: number;
+  onContainerLayout: (e: LayoutChangeEvent) => void;
+  onSelectDate: (dateStr: string) => void;
+};
+
+const WeekStripPager = React.memo(function WeekStripPager({
+  selectedDate,
+  todayIso,
+  logMap,
+  minCalories,
+  width,
+  onContainerLayout,
+  onSelectDate,
+}: WeekStripPagerProps) {
+  const weekScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const selectedMonday = getMondayIso(selectedDate);
+  const weekdayIdx = getMondayWeekdayIndex(selectedDate);
+  const [anchorMonday, setAnchorMonday] = useState<string>(() => selectedMonday);
+
+  const pages = useMemo(
+    () => WEEK_WINDOW_OFFSETS.map((off) => offsetIsoDate(anchorMonday, off * 7)),
+    [anchorMonday]
+  );
+
+  const rawPageIdx = pages.indexOf(selectedMonday);
+  if (rawPageIdx === -1) {
+    setAnchorMonday(selectedMonday);
+  }
+  const resolvedPageIdx = rawPageIdx >= 0 ? rawPageIdx : WEEK_ANCHOR_INDEX;
+
+  useEffect(() => {
+    if (width <= 0) return;
+    weekScrollRef.current?.scrollTo({
+      x: resolvedPageIdx * width,
+      animated: false,
+    });
+  }, [resolvedPageIdx, width, anchorMonday]);
+
+  const handleMomentumScrollEnd = useCallback(
+    (e: { nativeEvent: { contentOffset: { x: number } } }) => {
+      if (width <= 0) return;
+      const offsetX = e.nativeEvent.contentOffset.x;
+      const snappedIdx = Math.max(
+        0,
+        Math.min(pages.length - 1, Math.round(offsetX / width))
+      );
+      if (snappedIdx === resolvedPageIdx) return;
+
+      const targetMonday = pages[snappedIdx];
+      const nextDate = offsetIsoDate(targetMonday, weekdayIdx);
+      if (snappedIdx === 0 || snappedIdx === pages.length - 1) {
+        setAnchorMonday(targetMonday);
+      }
+      onSelectDate(nextDate);
+    },
+    [width, pages, resolvedPageIdx, weekdayIdx, onSelectDate]
+  );
+
+  return (
+    <View style={styles.weekContainer} onLayout={onContainerLayout}>
+      <ScrollView
+        ref={weekScrollRef}
+        horizontal
+        pagingEnabled={true}
+        decelerationRate="fast"
+        showsHorizontalScrollIndicator={false}
+        nestedScrollEnabled={true}
+        directionalLockEnabled={true}
+        overScrollMode="never"
+        scrollEventThrottle={16}
+        contentOffset={{ x: resolvedPageIdx * width, y: 0 }}
+        onMomentumScrollEnd={handleMomentumScrollEnd}
+      >
+        {pages.map((mondayIso) => (
+          <WeekStripPage
+            key={mondayIso}
+            mondayIso={mondayIso}
+            activeDateInPage={mondayIso === selectedMonday ? selectedDate : null}
+            todayIso={todayIso}
+            logMap={logMap}
+            minCalories={minCalories}
+            width={width}
+            onSelect={onSelectDate}
+          />
+        ))}
+      </ScrollView>
+    </View>
+  );
+});
+
 // ─── Tıklanabilir Ortalama Kart Butonu ───
 
+type StatMetricKey = 'calories' | 'protein' | 'carbs' | 'fat';
+
 type StatCardButtonProps = {
+  metricKey: StatMetricKey;
   label: string;
   value: string;
   color: string;
   isSelected: boolean;
-  onPress: () => void;
-  triggerKey?: string | number;
+  onSelectMetric: (metric: StatMetricKey) => void;
 };
 
-function StatCardButton({
+const StatCardButton = React.memo(function StatCardButton({
+  metricKey,
   label,
   value,
   color,
   isSelected,
-  onPress,
-  triggerKey,
+  onSelectMetric,
 }: StatCardButtonProps) {
+  const handlePress = useCallback(() => {
+    onSelectMetric(metricKey);
+  }, [metricKey, onSelectMetric]);
+
   return (
     <TouchableOpacity
       style={[
@@ -1096,7 +1204,7 @@ function StatCardButton({
           shadowRadius: 6,
         },
       ]}
-      onPress={onPress}
+      onPress={handlePress}
       activeOpacity={0.75}
     >
       <View style={styles.statCardHeader}>
@@ -1113,14 +1221,10 @@ function StatCardButton({
           <View style={[styles.activeMetricDot, { backgroundColor: color }]} />
         )}
       </View>
-      <SlidingDigitsText
-        value={value}
-        style={[styles.statValue, { color }]}
-        triggerKey={triggerKey}
-      />
+      <SmoothValueText value={value} style={[styles.statValue, { color }]} />
     </TouchableOpacity>
   );
-}
+});
 
 // ─── Gerçekçi Günlük Maksimum Beslenme Sınırları (UI Taşma & Aşırı Giriş Koruması) ───
 const MAX_MACRO_LIMITS = {
@@ -1138,7 +1242,7 @@ type MiniMacroProgressRingProps = {
   size?: number;
 };
 
-function MiniMacroProgressRing({
+const MiniMacroProgressRing = React.memo(function MiniMacroProgressRing({
   percent,
   color,
   size = 22,
@@ -1223,11 +1327,12 @@ function MiniMacroProgressRing({
       </View>
     </View>
   );
-}
+});
 
 // ─── Günlük Giriş Formu (Canlı Senkronizasyonlu & Otomatik Kalori Hesaplamalı) ───
 
 type DailyInputFormProps = {
+  selectedDate: string;
   initialLog: {
     calories: number;
     protein: number;
@@ -1258,6 +1363,7 @@ type DailyInputFormProps = {
 };
 
 const DailyInputForm = React.memo(function DailyInputForm({
+  selectedDate,
   initialLog,
   targets,
   onDraftChange,
@@ -1265,30 +1371,40 @@ const DailyInputForm = React.memo(function DailyInputForm({
   isSaving,
 }: DailyInputFormProps) {
   const { showToast } = useFeedback();
-  const [protein, setProtein] = useState(
-    initialLog.protein > 0 ? String(Math.min(MAX_MACRO_LIMITS.protein, initialLog.protein)) : ''
-  );
-  const [carbs, setCarbs] = useState(
-    initialLog.carbs > 0 ? String(Math.min(MAX_MACRO_LIMITS.carbs, initialLog.carbs)) : ''
-  );
-  const [fat, setFat] = useState(
-    initialLog.fat > 0 ? String(Math.min(MAX_MACRO_LIMITS.fat, initialLog.fat)) : ''
-  );
-  const [notes, setNotes] = useState(initialLog.notes || '');
+  const [localDraft, setLocalDraft] = useState<{
+    date: string;
+    protein: string;
+    carbs: string;
+    fat: string;
+    notes: string;
+  } | null>(null);
 
-  const [focusedMacro, setFocusedMacro] = useState<'p' | 'c' | 'f' | null>(null);
+  const [focusedState, setFocusedState] = useState<{
+    date: string;
+    key: 'p' | 'c' | 'f';
+  } | null>(null);
   const proteinInputRef = useRef<React.ElementRef<typeof TextInput>>(null);
   const carbsInputRef = useRef<React.ElementRef<typeof TextInput>>(null);
   const fatInputRef = useRef<React.ElementRef<typeof TextInput>>(null);
 
-  const [prevLog, setPrevLog] = useState(initialLog);
-  if (prevLog !== initialLog) {
-    setPrevLog(initialLog);
-    setProtein(initialLog.protein > 0 ? String(Math.min(MAX_MACRO_LIMITS.protein, initialLog.protein)) : '');
-    setCarbs(initialLog.carbs > 0 ? String(Math.min(MAX_MACRO_LIMITS.carbs, initialLog.carbs)) : '');
-    setFat(initialLog.fat > 0 ? String(Math.min(MAX_MACRO_LIMITS.fat, initialLog.fat)) : '');
-    setNotes(initialLog.notes || '');
-  }
+  const activeFields =
+    localDraft && localDraft.date === selectedDate
+      ? localDraft
+      : {
+          protein: initialLog.protein > 0 ? String(Math.min(MAX_MACRO_LIMITS.protein, initialLog.protein)) : '',
+          carbs: initialLog.carbs > 0 ? String(Math.min(MAX_MACRO_LIMITS.carbs, initialLog.carbs)) : '',
+          fat: initialLog.fat > 0 ? String(Math.min(MAX_MACRO_LIMITS.fat, initialLog.fat)) : '',
+          notes: initialLog.notes || '',
+        };
+  const { protein, carbs, fat, notes } = activeFields;
+  const focusedMacro = focusedState && focusedState.date === selectedDate ? focusedState.key : null;
+
+  const setFocusedMacro = useCallback(
+    (key: 'p' | 'c' | 'f' | null) => {
+      setFocusedState(key ? { date: selectedDate, key } : null);
+    },
+    [selectedDate]
+  );
 
   // Hedef Makrolar (Yüzde hesaplaması için)
   const targetProtein = targets?.protein || 160;
@@ -1337,21 +1453,16 @@ const DailyInputForm = React.memo(function DailyInputForm({
 
     const finalStr = cleanVal === '' ? '' : String(numVal);
 
-    let nextP = protein;
-    let nextC = carbs;
-    let nextF = fat;
-    if (type === 'p') {
-      nextP = finalStr;
-      setProtein(finalStr);
-    }
-    if (type === 'c') {
-      nextC = finalStr;
-      setCarbs(finalStr);
-    }
-    if (type === 'f') {
-      nextF = finalStr;
-      setFat(finalStr);
-    }
+    const nextP = type === 'p' ? finalStr : protein;
+    const nextC = type === 'c' ? finalStr : carbs;
+    const nextF = type === 'f' ? finalStr : fat;
+    setLocalDraft({
+      date: selectedDate,
+      protein: nextP,
+      carbs: nextC,
+      fat: nextF,
+      notes,
+    });
 
     const nextPNum = Math.min(MAX_MACRO_LIMITS.protein, Number(nextP) || 0);
     const nextCNum = Math.min(MAX_MACRO_LIMITS.carbs, Number(nextC) || 0);
@@ -1369,11 +1480,24 @@ const DailyInputForm = React.memo(function DailyInputForm({
     });
   };
 
+  const handleNotesChange = (text: string) => {
+    setLocalDraft({
+      date: selectedDate,
+      protein,
+      carbs,
+      fat,
+      notes: text,
+    });
+  };
+
   const handleClear = () => {
-    setProtein('');
-    setCarbs('');
-    setFat('');
-    setNotes('');
+    setLocalDraft({
+      date: selectedDate,
+      protein: '',
+      carbs: '',
+      fat: '',
+      notes: '',
+    });
     onDraftChange({
       protein: 0,
       carbs: 0,
@@ -1392,6 +1516,7 @@ const DailyInputForm = React.memo(function DailyInputForm({
       return;
     }
 
+    setLocalDraft(null);
     onSave({
       calories: calculatedCalories,
       protein: pNum,
@@ -1403,7 +1528,7 @@ const DailyInputForm = React.memo(function DailyInputForm({
 
   return (
     <View style={styles.modernInputCard}>
-      {/* Üst Satır: Başlık & Sağ Köşe Toplam Kalori Rozeti (Alev İkonlu & Dinamik Kalorili) */}
+      {/* Üst Satır: Başlık & Sağ Köşe Toplam Kalori Rozeti */}
       <View style={styles.inputCardHeader}>
         <View style={styles.inputCardTitleGroup}>
           <Text style={styles.inputCardHeaderTitle}>Bugün ne yedin?</Text>
@@ -1417,7 +1542,7 @@ const DailyInputForm = React.memo(function DailyInputForm({
           <Text style={styles.topCalLabel}>TOPLAM</Text>
           <View style={styles.topCalRow}>
             <FlameIcon size={18} color="#C084FC" />
-            <SlidingDigitsText
+            <SmoothValueText
               value={calculatedCalories.toLocaleString('tr-TR')}
               style={styles.topCalValue}
             />
@@ -1470,10 +1595,9 @@ const DailyInputForm = React.memo(function DailyInputForm({
               activeOpacity={0.75}
               onPress={() => setFocusedMacro('f')}
             >
-              <SlidingDigitsText
+              <SmoothValueText
                 value={fat !== '' ? fat : '0'}
                 style={styles.macroValueBigText}
-                triggerKey={fat}
               />
               <Text style={styles.macroValueUnitText}>g</Text>
             </TouchableOpacity>
@@ -1522,10 +1646,9 @@ const DailyInputForm = React.memo(function DailyInputForm({
               activeOpacity={0.75}
               onPress={() => setFocusedMacro('c')}
             >
-              <SlidingDigitsText
+              <SmoothValueText
                 value={carbs !== '' ? carbs : '0'}
                 style={styles.macroValueBigText}
-                triggerKey={carbs}
               />
               <Text style={styles.macroValueUnitText}>g</Text>
             </TouchableOpacity>
@@ -1574,10 +1697,9 @@ const DailyInputForm = React.memo(function DailyInputForm({
               activeOpacity={0.75}
               onPress={() => setFocusedMacro('p')}
             >
-              <SlidingDigitsText
+              <SmoothValueText
                 value={protein !== '' ? protein : '0'}
                 style={styles.macroValueBigText}
-                triggerKey={protein}
               />
               <Text style={styles.macroValueUnitText}>g</Text>
             </TouchableOpacity>
@@ -1595,108 +1717,65 @@ const DailyInputForm = React.memo(function DailyInputForm({
             placeholder="Bugün hakkında eklemek istediğin notlar..."
             placeholderTextColor="#64748B"
             value={notes}
-            onChangeText={setNotes}
+            onChangeText={handleNotesChange}
           />
         </View>
       </View>
 
-      {/* Kaydet ve Sil Butonları (Kendi renklerini koruyarak yumuşakça soluklaşır / canlanır) */}
+      {/* Kaydet ve Sil Butonları */}
       <View style={styles.actionButtonsRow}>
-        <PressableScale
-          style={[styles.actionBtn, styles.clearBtn]}
+        <Pressable
+          style={({ pressed }) => [
+            styles.actionBtn,
+            styles.clearBtn,
+            !hasAnyInput && { opacity: 0.34 },
+            pressed && hasAnyInput && { opacity: 0.78 },
+          ]}
           onPress={handleClear}
-          activeScale={0.96}
           disabled={!hasAnyInput}
         >
           <TrashIcon size={16} color="#FB7185" />
           <Text style={styles.clearBtnText}>Temizle</Text>
-        </PressableScale>
+        </Pressable>
 
-        <PressableScale
-          style={[styles.actionBtn, styles.saveBtnGreen]}
+        <Pressable
+          style={({ pressed }) => [
+            styles.actionBtn,
+            styles.saveBtnGreen,
+            (!hasAnyInput || isSaving) && { opacity: 0.34 },
+            pressed && hasAnyInput && !isSaving && { opacity: 0.78 },
+          ]}
           onPress={handleSavePress}
-          activeScale={0.96}
           disabled={!hasAnyInput || isSaving}
         >
           <SaveIcon size={16} color="#10B981" />
           <Text style={styles.saveBtnGreenText}>
             {isSaving ? 'Kaydediliyor...' : 'Kaydet'}
           </Text>
-        </PressableScale>
+        </Pressable>
       </View>
     </View>
   );
 });
 
-export default function NutritionScreen() {
-  const { user } = useUser();
-  const { showErrorNotice } = useFeedback();
-  const { todayLog, history, isSaving, saveLog } = useNutrition();
+// ─── İstatistikler & Grafik Kartı (React.memo + Ertelenmiş Seçili Tarih, 0 Tekil Çubuk Worklet'i) ───
 
-  const todayIso = useMemo(() => getTodayIsoString(), []);
-  const [selectedDate, setSelectedDate] = useState<string>(todayIso);
-  const [showDatePicker, setShowDatePicker] = useState<boolean>(false);
-  const [saveSuccessModal, setSaveSuccessModal] = useState<{
-    visible: boolean;
-    isUpdating: boolean;
-    dateIso: string;
-    calories: number;
-    protein: number;
-    carbs: number;
-    fat: number;
-    notes: string;
-  }>({
-    visible: false,
-    isUpdating: false,
-    dateIso: todayIso,
-    calories: 0,
-    protein: 0,
-    carbs: 0,
-    fat: 0,
-    notes: '',
-  });
+type NutritionStatsSectionProps = {
+  selectedDate: string;
+  todayIso: string;
+  logMap: Map<string, NutritionLog>;
+  onSelectDateFromBar: (dateStr: string) => void;
+};
 
-  // Sayfaya her odaklanıldığında animasyonu tetiklemek için focusKey
-  const [focusKey, setFocusKey] = useState(0);
+const NutritionStatsSection = React.memo(function NutritionStatsSection({
+  selectedDate,
+  todayIso,
+  logMap,
+  onSelectDateFromBar,
+}: NutritionStatsSectionProps) {
   const reducedMotion = useReducedMotion();
 
-  useFocusEffect(
-    useCallback(() => {
-      setFocusKey((prev) => prev + 1);
-    }, [])
-  );
-
-  // En üstte seçili tarihi gösteren başlık metni için yumuşak süzülme animasyonu
-  const headerFadeAnim = useSharedValue(1);
-
-  useEffect(() => {
-    if (reducedMotion) {
-      headerFadeAnim.set(1);
-      return;
-    }
-    headerFadeAnim.set(
-      withSequence(
-        withTiming(0.2, { duration: 0 }),
-        withTiming(1, {
-          duration: 220,
-          easing: ReanimatedEasing.out(ReanimatedEasing.quad),
-        })
-      )
-    );
-  }, [selectedDate, headerFadeAnim, reducedMotion]);
-
-  const headerAnimatedStyle = useAnimatedStyle(() => {
-    const p = headerFadeAnim.get();
-    return {
-      opacity: p,
-      transform: [{ translateY: interpolate(p, [0.2, 1], [-3, 0]) }],
-    };
-  });
-
-  // İstatistik Sekmesi: 'weekly' | 'monthly' | 'yearly'
   const [statPeriod, setStatPeriod] = useState<'weekly' | 'monthly' | 'yearly'>('monthly');
-
-  // Dönem Menüsü Açılış/Kapanış Yumuşak Yay & Süzülme Animasyonu
   const [menuMounted, setMenuMounted] = useState(false);
   const menuAnim = useSharedValue(0);
 
@@ -1754,42 +1833,56 @@ export default function NutritionScreen() {
     };
   });
 
-  // Aktif İncelenen Metrik: 'calories' | 'protein' | 'carbs' | 'fat'
   const [selectedMetric, setSelectedMetric] = useState<MetricKey>('calories');
   const activeMetricColor = METRICS[selectedMetric].color;
 
-  // Dönem Gezinme Referansları
   const [activeWeekOffset, setActiveWeekOffset] = useState<number>(0);
   const [activeMonth, setActiveMonth] = useState<string>(() => todayIso.slice(0, 7));
   const [activeYear, setActiveYear] = useState<number>(() => new Date().getFullYear());
-
-  // Grafikte seçili / basılmış olan barın indeksi ve gösterge paneli durumu
   const [activeBarIndex, setActiveBarIndex] = useState<number | null>(null);
   const [isPanelDismissed, setIsPanelDismissed] = useState<boolean>(false);
 
-  // Tooltip ve Çizim Alanı Genişlikleri (Piksel Hassasiyetinde Hizalama İçin)
+  const [prevSyncedDate, setPrevSyncedDate] = useState(selectedDate);
+  if (prevSyncedDate !== selectedDate) {
+    setPrevSyncedDate(selectedDate);
+    setActiveBarIndex(null);
+    setIsPanelDismissed(false);
+    if (statPeriod === 'monthly') {
+      const nextMonth = selectedDate.slice(0, 7);
+      if (nextMonth !== activeMonth) {
+        setActiveMonth(nextMonth);
+      }
+    }
+  }
+
   const [chartCanvasWidth, setChartCanvasWidth] = useState<number>(0);
   const [measuredTooltipWidth, setMeasuredTooltipWidth] = useState<number>(86);
 
-  const handleCanvasLayout = useCallback((e: LayoutChangeEvent) => {
-    const w = e.nativeEvent.layout.width;
-    if (w > 0 && Math.abs(w - chartCanvasWidth) > 1) {
-      setChartCanvasWidth(w);
-    }
-  }, [chartCanvasWidth]);
+  const handleCanvasLayout = useCallback(
+    (e: LayoutChangeEvent) => {
+      const w = e.nativeEvent.layout.width;
+      if (w > 0 && Math.abs(w - chartCanvasWidth) > 1) {
+        setChartCanvasWidth(w);
+      }
+    },
+    [chartCanvasWidth]
+  );
 
-  // ─── Animasyon Değerleri (120Hz UI-Thread Reanimated SharedValues) ───
-  const barAnim = useSharedValue(0);
+  const barAnim = useSharedValue(1);
   const tooltipAnim = useSharedValue(0);
   const tooltipXAnim = useSharedValue(0);
   const tooltipAnchoredRef = useRef(false);
-  const weekSlideAnim = useSharedValue(0);
-  const weekOpacityAnim = useSharedValue(1);
 
-  const weekRowAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: weekSlideAnim.get() }],
-    opacity: weekOpacityAnim.get(),
-  }));
+  const barsRowAnimatedStyle = useAnimatedStyle(() => {
+    const p = barAnim.get();
+    return {
+      opacity: interpolate(p, [0, 1], [0.25, 1]),
+      transform: [
+        { translateY: interpolate(p, [0, 1], [CHART_HEIGHT / 2, 0]) },
+        { scaleY: interpolate(p, [0, 1], [0.15, 1]) },
+      ],
+    };
+  });
 
   const tooltipAnimatedStyle = useAnimatedStyle(() => {
     const p = tooltipAnim.get();
@@ -1803,156 +1896,15 @@ export default function NutritionScreen() {
     };
   });
 
-  // Hedef Değerler (Kullanıcı verilerine veya bilimsel hedeflere göre)
-  const targets = useMemo(() => {
-    const weight = user?.weight || 80;
-    const height = user?.height || 178;
-    const age = user?.age || 25;
-    const gender = user?.gender || 'male';
-    const level = user?.fitness_level || 'Beginner';
-    const goal = user?.goal || 'bulk';
-
-    // BMR (Harris-Benedict / Mifflin St Jeor)
-    const bmr =
-      gender === 'female'
-        ? 447.593 + 9.247 * weight + 3.098 * height - 4.33 * age
-        : 88.362 + 13.397 * weight + 4.799 * height - 5.677 * age;
-
-    const multipliers: Record<string, number> = {
-      Beginner: 1.2,
-      Intermediate: 1.375,
-      Advanced: 1.55,
-    };
-    const mult = multipliers[level] || 1.2;
-    const tdee = Math.round(bmr * mult);
-
-    let targetCal = tdee;
-    if (goal === 'bulk') {
-      targetCal += 300;
-    } else if (goal === 'cut') {
-      targetCal -= 500;
-    }
-    if (!targetCal || targetCal < 1200) {
-      targetCal = 2500;
-    }
-
-    // Sistem kişinin alması gereken minimum kalori değeri
-    const minCalories = targetCal;
-    const targetProt = Math.round(weight * (goal === 'cut' ? 2.2 : 2.0)) || 160;
-    const targetFat = Math.round(weight * 0.9) || 72;
-    const targetCarbs = Math.round(Math.max(0, (targetCal - targetProt * 4 - targetFat * 9)) / 4) || 280;
-
-    return {
-      calories: targetCal,
-      minCalories,
-      protein: targetProt,
-      carbs: targetCarbs,
-      fat: targetFat,
-    };
-  }, [user]);
-
-  // Seçili tarihe ait mevcut log (Aşırı verileri gerçekçi sınırlara filtreler)
-  const activeLog = useMemo(() => {
-    const raw =
-      selectedDate === todayIso
-        ? todayLog
-        : history.find((h) => h.date === selectedDate);
-    if (!raw) {
-      return { calories: 0, protein: 0, carbs: 0, fat: 0, notes: '' };
-    }
-    return {
-      calories: Math.min(MAX_MACRO_LIMITS.calories, Math.max(0, raw.calories || 0)),
-      protein: Math.min(MAX_MACRO_LIMITS.protein, Math.max(0, raw.protein || 0)),
-      carbs: Math.min(MAX_MACRO_LIMITS.carbs, Math.max(0, raw.carbs || 0)),
-      fat: Math.min(MAX_MACRO_LIMITS.fat, Math.max(0, raw.fat || 0)),
-      notes: raw.notes || '',
-    };
-  }, [selectedDate, todayIso, todayLog, history]);
-
-  // Hafta Günleri (P S Ç P C C P)
-  const weekDays = useMemo(
-    () => getWeekDaysForDate(selectedDate, todayIso),
-    [selectedDate, todayIso]
-  );
-
-  // ─── Canlı Form Taslağı (Kullanıcı veri girdikçe üstteki yarım dairelerin anlık güncellenmesi için) ───
-  const [draftLog, setDraftLog] = useState<{
-    calories: number;
-    protein: number;
-    carbs: number;
-    fat: number;
-  } | null>(null);
-
-  const [saveTrigger, setSaveTrigger] = useState<number>(0);
-
-  // Canlı / Görüntülenen anlık makro ve kalori değerleri
-  const currentCalories = draftLog ? draftLog.calories : (activeLog.calories || 0);
-  const currentProtein = draftLog ? draftLog.protein : (activeLog.protein || 0);
-  const currentCarbs = draftLog ? draftLog.carbs : (activeLog.carbs || 0);
-  const currentFat = draftLog ? draftLog.fat : (activeLog.fat || 0);
-
-  // Kalan Kalori & Makro Değerleri (Kullanıcı veri girdikçe anlık güncellenir)
-  const caloriesLeft = targets.calories - currentCalories;
-  const fatRemaining = targets.fat - currentFat;
-  const carbsRemaining = targets.carbs - currentCarbs;
-  const proteinRemaining = targets.protein - currentProtein;
-
-  // İlerleme Yüzdeleri (0-100) (Kullanıcı veri girdikçe anlık güncellenir)
-  const carbsPercent = targets.carbs > 0
-    ? Math.min(100, Math.max(0, Math.round((currentCarbs / targets.carbs) * 100)))
-    : 0;
-
-  const fatPercent = targets.fat > 0
-    ? Math.min(100, Math.max(0, Math.round((currentFat / targets.fat) * 100)))
-    : 0;
-
-  const proteinPercent = targets.protein > 0
-    ? Math.min(100, Math.max(0, Math.round((currentProtein / targets.protein) * 100)))
-    : 0;
-
-  const caloriePercent = targets.calories > 0
-    ? Math.min(100, Math.max(0, Math.round((currentCalories / targets.calories) * 100)))
-    : 0;
-
-  // Tüm logların hızlı aranması için Map
-  const logMap = useMemo(() => {
-    const map = new Map<
-      string,
-      { calories: number; protein: number; carbs: number; fat: number }
-    >();
-
-    for (const item of history) {
-      map.set(item.date, {
-        calories: item.calories || 0,
-        protein: item.protein || 0,
-        carbs: item.carbs || 0,
-        fat: item.fat || 0,
-      });
-    }
-
-    if (todayLog && (todayLog.calories > 0 || todayLog.protein > 0)) {
-      map.set(todayIso, {
-        calories: todayLog.calories || 0,
-        protein: todayLog.protein || 0,
-        carbs: todayLog.carbs || 0,
-        fat: todayLog.fat || 0,
-      });
-    }
-
-    return map;
-  }, [history, todayLog, todayIso]);
-
-  // ─── Aktif Döneme Göre Çubuk Grafik Verileri (Haftalık / Aylık / Yıllık) ───
   const chartDays = useMemo(() => {
     if (statPeriod === 'weekly') {
-      // 7 gün (activeWeekOffset'e göre seçili haftanın 7 günü)
       const dates: string[] = [];
       for (let i = 6; i >= 0; i--) {
         dates.push(offsetIsoDate(todayIso, activeWeekOffset * 7 - i));
       }
       return dates.map((dStr) => {
         const log = logMap.get(dStr);
-        const val = log ? (log[selectedMetric] || 0) : 0;
+        const val = log ? log[selectedMetric] || 0 : 0;
         return {
           key: dStr,
           date: dStr,
@@ -1969,7 +1921,6 @@ export default function NutritionScreen() {
     }
 
     if (statPeriod === 'monthly') {
-      // Seçili ayın tüm günleri (28, 29, 30 veya 31 gün)
       const [y, m] = activeMonth.split('-').map(Number);
       const daysCount = new Date(y, m, 0).getDate();
       const items = [];
@@ -1978,7 +1929,7 @@ export default function NutritionScreen() {
         const mStr = String(m).padStart(2, '0');
         const dStr = `${y}-${mStr}-${dayStr}`;
         const log = logMap.get(dStr);
-        const val = log ? (log[selectedMetric] || 0) : 0;
+        const val = log ? log[selectedMetric] || 0 : 0;
         items.push({
           key: dStr,
           date: dStr,
@@ -1995,7 +1946,6 @@ export default function NutritionScreen() {
       return items;
     }
 
-    // 'yearly' -> Seçili yılın 12 ayı (Ocak - Aralık)
     const items = [];
     for (let m = 1; m <= 12; m++) {
       const mStr = String(m).padStart(2, '0');
@@ -2007,7 +1957,10 @@ export default function NutritionScreen() {
       let mFat = 0;
 
       for (const [dateKey, log] of logMap.entries()) {
-        if (dateKey.startsWith(prefix) && (log.calories > 0 || log.protein > 0 || log.carbs > 0 || log.fat > 0)) {
+        if (
+          dateKey.startsWith(prefix) &&
+          (log.calories > 0 || log.protein > 0 || log.carbs > 0 || log.fat > 0)
+        ) {
           mCount++;
           mCal += log.calories || 0;
           mProt += log.protein || 0;
@@ -2046,7 +1999,6 @@ export default function NutritionScreen() {
     return items;
   }, [statPeriod, todayIso, activeWeekOffset, activeMonth, activeYear, logMap, selectedMetric]);
 
-  // Çubukların X Ekseninden Yukarıya Süzülme Animasyonu (120Hz UI Thread)
   useEffect(() => {
     if (reducedMotion) {
       barAnim.set(1);
@@ -2056,14 +2008,13 @@ export default function NutritionScreen() {
       withSequence(
         withTiming(0, { duration: 0 }),
         withTiming(1, {
-          duration: 360,
+          duration: 320,
           easing: ReanimatedEasing.out(ReanimatedEasing.cubic),
         })
       )
     );
   }, [statPeriod, selectedMetric, activeWeekOffset, activeMonth, activeYear, barAnim, reducedMotion]);
 
-  // Seçili Dönem İstatistikleri (4 Buton Kartı İçin Ortalama Değerler)
   const stats = useMemo(() => {
     const loggedItems = chartDays.filter((d) => d.hasData);
     const count = loggedItems.length || 1;
@@ -2080,7 +2031,6 @@ export default function NutritionScreen() {
     };
   }, [chartDays]);
 
-  // Y-Ekseni Basamakları (Max değere göre dinamik basamaklar)
   const ySteps = useMemo(() => {
     const maxVal = Math.max(...chartDays.map((d) => d.value), 10);
     return calculateYAxisSteps(maxVal);
@@ -2088,7 +2038,6 @@ export default function NutritionScreen() {
 
   const yMax = ySteps[0];
 
-  // Aktif İncelenen Gün (Varsayılan olarak yukarıdaki haftanın seçili gününe denk gelen bar gösterilir; üzerine tekrar dokunulduğunda gösterge paneli kapanır)
   const resolvedActiveIndex = useMemo(() => {
     if (isPanelDismissed) {
       return null;
@@ -2108,9 +2057,9 @@ export default function NutritionScreen() {
     return null;
   }, [isPanelDismissed, activeBarIndex, chartDays, selectedDate, statPeriod]);
 
-  const inspectedDay = resolvedActiveIndex !== null ? chartDays[resolvedActiveIndex] || null : null;
+  const inspectedDay =
+    resolvedActiveIndex !== null ? chartDays[resolvedActiveIndex] || null : null;
 
-  // Tooltip Konumu ve Ok Hizalaması (Çubuğun Tam Merkezine Piksel Hassasiyetinde)
   const { cardLeft, arrowOffset, isReadyWithPixels } = useMemo(() => {
     if (resolvedActiveIndex === null || chartDays.length === 0) {
       return { cardLeft: 0, arrowOffset: 0, isReadyWithPixels: false };
@@ -2121,20 +2070,12 @@ export default function NutritionScreen() {
       return { cardLeft: pct, arrowOffset: measuredTooltipWidth / 2, isReadyWithPixels: false };
     }
 
-    // Çubuğun merkez X koordinatı (Canvas içindeki piksel)
     const barX = ((resolvedActiveIndex + 0.5) / chartDays.length) * chartCanvasWidth;
-
-    // Kartın ortalanmış sol koordinatı
     const idealLeft = barX - measuredTooltipWidth / 2;
-
-    // Kartın grafiğin sol ve sağ kenarlarından taşmasını önleyecek güvenli sınırlar
-    const minLeft = -24; // Sol y-ekseni boşluğu yönünde güvenli sınır
-    const maxLeft = chartCanvasWidth - measuredTooltipWidth + 6; // Sağ padding yönünde sınır
+    const minLeft = -24;
+    const maxLeft = chartCanvasWidth - measuredTooltipWidth + 6;
     const clampedCardLeft = Math.max(minLeft, Math.min(idealLeft, maxLeft));
-
-    // Okun kart içindeki X pozisyonu (Çubuğun tam merkezine denk gelecek şekilde)
     const rawArrowX = barX - clampedCardLeft;
-    // Okun kartın köşelerinden çıkmasını önle (en az 12px içeride kalsın)
     const clampedArrowX = Math.max(12, Math.min(rawArrowX, measuredTooltipWidth - 12));
 
     return {
@@ -2144,26 +2085,10 @@ export default function NutritionScreen() {
     };
   }, [resolvedActiveIndex, chartDays.length, chartCanvasWidth, measuredTooltipWidth]);
 
-  // Tooltip Görüntü Anlık Durumu (Çubuk geçişlerinde kayma, kapanışta yumuşak sönme için)
-  const [tooltipSnapshot, setTooltipSnapshot] = useState<{
-    day: NonNullable<typeof inspectedDay>;
-    arrowOffset: number;
-  } | null>(null);
-
-  if (inspectedDay && isReadyWithPixels) {
-    if (
-      !tooltipSnapshot ||
-      tooltipSnapshot.day !== inspectedDay ||
-      tooltipSnapshot.arrowOffset !== arrowOffset
-    ) {
-      setTooltipSnapshot({ day: inspectedDay, arrowOffset });
-    }
-  }
-
-  const clearTooltipSnapshot = useCallback(() => {
-    tooltipAnchoredRef.current = false;
-    setTooltipSnapshot(null);
-  }, []);
+  const tooltipSnapshot =
+    inspectedDay && isReadyWithPixels
+      ? { day: inspectedDay, arrowOffset }
+      : null;
 
   useEffect(() => {
     if (inspectedDay && isReadyWithPixels) {
@@ -2189,36 +2114,23 @@ export default function NutritionScreen() {
       } else {
         tooltipXAnim.set(
           withTiming(cardLeft, {
-            duration: 280,
+            duration: 240,
             easing: ReanimatedEasing.bezier(0.22, 1, 0.36, 1),
           })
         );
         tooltipAnim.set(
           withTiming(1, {
-            duration: 200,
+            duration: 180,
             easing: ReanimatedEasing.out(ReanimatedEasing.cubic),
           })
         );
       }
     } else {
-      tooltipAnim.set(
-        withTiming(
-          0,
-          {
-            duration: reducedMotion ? 0 : 180,
-            easing: ReanimatedEasing.out(ReanimatedEasing.quad),
-          },
-          (finished) => {
-            if (finished) {
-              scheduleOnRN(clearTooltipSnapshot);
-            }
-          }
-        )
-      );
+      tooltipAnchoredRef.current = false;
+      tooltipAnim.set(0);
     }
-  }, [inspectedDay, isReadyWithPixels, cardLeft, tooltipAnim, tooltipXAnim, clearTooltipSnapshot, reducedMotion]);
+  }, [inspectedDay, isReadyWithPixels, cardLeft, tooltipAnim, tooltipXAnim, reducedMotion]);
 
-  // X Ekseni Etiketleri
   const xAxisLabels = useMemo(() => {
     if (chartDays.length === 0) return [];
 
@@ -2231,7 +2143,6 @@ export default function NutritionScreen() {
     }
 
     if (statPeriod === 'monthly') {
-      // 28-31 gün için çakışmayan, dengeli aralıklar: 1, 8, 15, 22 ve ayın son günü
       const lastIdx = chartDays.length - 1;
       const targetIndices = [0, 7, 14, 21, lastIdx];
       return targetIndices.map((idx) => {
@@ -2244,7 +2155,6 @@ export default function NutritionScreen() {
       });
     }
 
-    // yearly: 12 ay (2 ayda bir: Oca, Mar, May, Tem, Eyl, Kas)
     const targetIndices = [0, 2, 4, 6, 8, 10];
     return targetIndices.map((idx) => ({
       key: chartDays[idx].key,
@@ -2253,7 +2163,6 @@ export default function NutritionScreen() {
     }));
   }, [chartDays, statPeriod, activeMonth]);
 
-  // Dönem Başlığı ve Gezinme Mantığı (‹ ... ›)
   const periodTitle = useMemo(() => {
     if (statPeriod === 'weekly') {
       if (chartDays.length >= 7) {
@@ -2269,7 +2178,8 @@ export default function NutritionScreen() {
     return `${activeYear}`;
   }, [statPeriod, chartDays, activeMonth, activeYear]);
 
-  const periodBadgeLabel = statPeriod === 'weekly' ? 'Haftalık' : statPeriod === 'monthly' ? 'Aylık' : 'Yıllık';
+  const periodBadgeLabel =
+    statPeriod === 'weekly' ? 'Haftalık' : statPeriod === 'monthly' ? 'Aylık' : 'Yıllık';
 
   const canGoNext = useMemo(() => {
     if (statPeriod === 'weekly') {
@@ -2308,8 +2218,6 @@ export default function NutritionScreen() {
     }
   }, [canGoNext, statPeriod]);
 
-  // ─── Grafiği Sağa / Sola Kaydırma (Swipe) PanResponder ───
-  // Dikey ScrollView ile çakışmayı önler, sayfanın yukarı/aşağı kaymasını engeller.
   const chartPanResponder = useMemo(
     () =>
       PanResponder.create({
@@ -2317,24 +2225,18 @@ export default function NutritionScreen() {
         onStartShouldSetPanResponderCapture: () => false,
         onMoveShouldSetPanResponder: (_, gestureState) => {
           const { dx, dy } = gestureState;
-          // Hafif yatay kaydırmada hemen responder ol (dx > 7 ve yatay hareket dikeyden belirgin)
           return Math.abs(dx) > 7 && Math.abs(dx) > Math.abs(dy) * 0.7;
         },
         onMoveShouldSetPanResponderCapture: (_, gestureState) => {
           const { dx, dy } = gestureState;
-          // Dikey ScrollView'in dokunmayı çalmasını engellemek için capture fazında yakala
           return Math.abs(dx) > 7 && Math.abs(dx) > Math.abs(dy) * 0.7;
         },
-        // Üst ScrollView'in responder'ı geri almasını KESİNLİKLE engelle!
         onPanResponderTerminationRequest: () => false,
         onPanResponderRelease: (_, gestureState) => {
           const { dx, vx } = gestureState;
-          // Yüksek hassasiyet: 18px mesafe veya 0.18px/ms hız (snappy flick veya hafif sürükleme)
           if (dx > 18 || vx > 0.18) {
-            // Sağa kaydırma -> Önceki dönem
             handlePrevPeriod();
           } else if (dx < -18 || vx < -0.18) {
-            // Sola kaydırma -> Sonraki dönem
             if (canGoNext) {
               handleNextPeriod();
             }
@@ -2344,148 +2246,471 @@ export default function NutritionScreen() {
     [handlePrevPeriod, handleNextPeriod, canGoNext]
   );
 
-  // Hafta Günlerine Dokunulduğunda Tarihi ve Grafikteki Barı Eşle
-  const handleSelectWeekday = (dateStr: string) => {
-    setDraftLog(null);
-    setSelectedDate(dateStr);
+  const handleSelectMetric = useCallback((metric: StatMetricKey) => {
+    smoothTransition();
     setIsPanelDismissed(false);
-    const foundIdx = chartDays.findIndex((d) => d.date === dateStr);
-    if (foundIdx >= 0) {
-      setActiveBarIndex(foundIdx);
-    } else {
-      setActiveBarIndex(null);
-    }
-    if (statPeriod === 'monthly') {
-      const monthPart = dateStr.slice(0, 7);
-      if (monthPart !== activeMonth) {
-        setActiveMonth(monthPart);
-      }
-    }
-  };
+    setActiveBarIndex(null);
+    setSelectedMetric(metric);
+  }, []);
 
-  // ─── Hafta Günlerini Sağa/Sola Kaydırma (Swipe) ───
-  const applyWeekShift = useCallback(
-    (direction: 1 | -1) => {
-      const newDate = offsetIsoDate(selectedDate, direction * 7);
-      smoothTransition();
-      setDraftLog(null);
-      setSelectedDate(newDate);
-      setIsPanelDismissed(false);
-      setActiveBarIndex(null);
+  const barPressStateRef = useRef({
+    isPanelDismissed,
+    resolvedActiveIndex,
+    statPeriod,
+  });
+  useEffect(() => {
+    barPressStateRef.current = { isPanelDismissed, resolvedActiveIndex, statPeriod };
+  }, [isPanelDismissed, resolvedActiveIndex, statPeriod]);
 
-      if (statPeriod === 'monthly') {
-        const monthPart = newDate.slice(0, 7);
-        if (monthPart !== activeMonth) {
-          setActiveMonth(monthPart);
-        }
-      }
-
-      if (reducedMotion) {
-        weekSlideAnim.set(0);
-        weekOpacityAnim.set(1);
-        return;
-      }
-
-      weekSlideAnim.set(
-        withSequence(
-          withTiming(direction === 1 ? 65 : -65, { duration: 0 }),
-          withTiming(0, {
-            duration: 180,
-            easing: ReanimatedEasing.out(ReanimatedEasing.cubic),
-          })
-        )
-      );
-      weekOpacityAnim.set(withTiming(1, { duration: 180 }));
-    },
-    [selectedDate, statPeriod, activeMonth, weekSlideAnim, weekOpacityAnim, reducedMotion]
-  );
-
-  const changeWeek = useCallback(
-    (direction: 1 | -1) => {
-      if (reducedMotion) {
-        applyWeekShift(direction);
-        return;
-      }
-
-      weekOpacityAnim.set(withTiming(0.15, { duration: 120 }));
-      weekSlideAnim.set(
-        withTiming(
-          direction === 1 ? -65 : 65,
-          {
-            duration: 120,
-            easing: ReanimatedEasing.out(ReanimatedEasing.quad),
-          },
-          (finished) => {
-            if (finished) {
-              scheduleOnRN(applyWeekShift, direction);
-            }
-          }
-        )
-      );
-    },
-    [applyWeekShift, weekSlideAnim, weekOpacityAnim, reducedMotion]
-  );
-
-  const weekPanResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponder: (_, gestureState) => {
-          return (
-            Math.abs(gestureState.dx) > 12 &&
-            Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.5
-          );
-        },
-        onPanResponderMove: (_, gestureState) => {
-          weekSlideAnim.set(gestureState.dx * 0.7);
-          const op = Math.max(0.35, 1 - Math.abs(gestureState.dx) / 250);
-          weekOpacityAnim.set(op);
-        },
-        onPanResponderRelease: (_, gestureState) => {
-          const { dx, vx } = gestureState;
-
-          if (dx < -32 || vx < -0.3) {
-            changeWeek(1);
-          } else if (dx > 32 || vx > 0.3) {
-            changeWeek(-1);
-          } else {
-            weekSlideAnim.set(
-              withTiming(0, {
-                duration: 140,
-                easing: ReanimatedEasing.out(ReanimatedEasing.quad),
-              })
-            );
-            weekOpacityAnim.set(withTiming(1, { duration: 140 }));
-          }
-        },
-        onPanResponderTerminate: () => {
-          weekSlideAnim.set(withTiming(0, { duration: 120 }));
-          weekOpacityAnim.set(withTiming(1, { duration: 120 }));
-        },
-      }),
-    [changeWeek, weekSlideAnim, weekOpacityAnim]
-  );
-
-  // Grafikte Bir Bara Dokunulduğunda
-  // Seçili çubuk kendi renginde parlayıp yumuşakça yanıp söner, tooltip kayarak yeni çubuğa geçer.
-  // Seçili olan çubuğa tekrar basıldığında ise tüm göstergeler yumuşakça kapanır.
   const handleBarPress = useCallback(
     (index: number, dateStr: string) => {
-      // Eğer gösterge paneli açıksa ve kullanıcı o an seçili olan çubuğa bastıysa -> paneli kapat
-      if (!isPanelDismissed && resolvedActiveIndex === index) {
+      const cur = barPressStateRef.current;
+      if (!cur.isPanelDismissed && cur.resolvedActiveIndex === index) {
         setIsPanelDismissed(true);
         setActiveBarIndex(null);
         return;
       }
-      // Farklı bir çubuğa tıklandıysa veya panel kapalıyken tıklandıysa -> paneli aç ve o günü seç
       setIsPanelDismissed(false);
       setActiveBarIndex(index);
-      if (statPeriod === 'weekly' || statPeriod === 'monthly') {
-        setDraftLog(null);
-        setSelectedDate(dateStr);
+      if (cur.statPeriod === 'weekly' || cur.statPeriod === 'monthly') {
+        onSelectDateFromBar(dateStr);
       }
     },
-    [isPanelDismissed, resolvedActiveIndex, statPeriod]
+    [onSelectDateFromBar]
   );
+
+  return (
+    <View
+      style={[
+        styles.card,
+        {
+          marginTop: 22,
+          zIndex: menuMounted ? 200 : 1,
+          elevation: menuMounted ? 10 : 1,
+        },
+      ]}
+    >
+      {/* Üst Satır: Kart İçi Başlık (Solda) + Sağda Açılır Neon Dönem Seçici Buton */}
+      <View style={styles.statCardTopRow}>
+        <Text style={styles.statCardTitle}>Beslenme istatistikleri</Text>
+
+        <View style={{ position: 'relative', zIndex: 100 }}>
+          <Pressable
+            style={[
+              styles.periodSelectBtn,
+              menuMounted && styles.periodSelectBtnActive,
+            ]}
+            onPress={togglePeriodMenu}
+            hitSlop={8}
+            accessibilityLabel="Dönem Seçimi Menüsü"
+          >
+            <Text style={styles.periodSelectBtnText}>{periodBadgeLabel}</Text>
+            <Reanimated.Text style={[styles.periodSelectChevron, menuChevronStyle]}>
+              ▾
+            </Reanimated.Text>
+          </Pressable>
+
+          {/* Butona Basıldığında Yumuşak Animasyonla Açılan / Kapanan Menü */}
+          {menuMounted && (
+            <Reanimated.View style={[styles.periodDropdownMenu, menuDropdownStyle]}>
+              {(['weekly', 'monthly', 'yearly'] as const).map((p) => {
+                const label = p === 'weekly' ? 'Haftalık' : p === 'monthly' ? 'Aylık' : 'Yıllık';
+                const isSelected = statPeriod === p;
+                return (
+                  <Pressable
+                    key={p}
+                    style={[
+                      styles.periodDropdownItem,
+                      isSelected && styles.periodDropdownItemActive,
+                    ]}
+                    onPress={() => {
+                      smoothTransition();
+                      setStatPeriod(p);
+                      setIsPanelDismissed(false);
+                      setActiveBarIndex(null);
+                      closePeriodMenu();
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.periodDropdownItemText,
+                        isSelected && styles.periodDropdownItemTextActive,
+                      ]}
+                    >
+                      {label}
+                    </Text>
+                    {isSelected && <View style={styles.periodDropdownDot} />}
+                  </Pressable>
+                );
+              })}
+            </Reanimated.View>
+          )}
+        </View>
+      </View>
+
+      {/* Menü Açıkken Dışarı Basılınca Kapanması İçin Şeffaf Katman */}
+      {menuMounted && (
+        <Pressable style={styles.periodMenuBackdrop} onPress={() => closePeriodMenu()} />
+      )}
+
+      {/* 2×2 Tıklanabilir Ortalama Kartları */}
+      <View style={styles.statGrid}>
+        <StatCardButton
+          metricKey="calories"
+          label={METRICS.calories.label}
+          value={`${stats.avgCal} kcal`}
+          color={METRICS.calories.color}
+          isSelected={selectedMetric === 'calories'}
+          onSelectMetric={handleSelectMetric}
+        />
+        <StatCardButton
+          metricKey="protein"
+          label={METRICS.protein.label}
+          value={`${stats.avgProt} g`}
+          color={METRICS.protein.color}
+          isSelected={selectedMetric === 'protein'}
+          onSelectMetric={handleSelectMetric}
+        />
+        <StatCardButton
+          metricKey="carbs"
+          label={METRICS.carbs.label}
+          value={`${stats.avgCarb} g`}
+          color={METRICS.carbs.color}
+          isSelected={selectedMetric === 'carbs'}
+          onSelectMetric={handleSelectMetric}
+        />
+        <StatCardButton
+          metricKey="fat"
+          label={METRICS.fat.label}
+          value={`${stats.avgFat} g`}
+          color={METRICS.fat.color}
+          isSelected={selectedMetric === 'fat'}
+          onSelectMetric={handleSelectMetric}
+        />
+      </View>
+
+      {/* Dönem Gezinme Çubuğu (‹ 19 Eki - 25 Eki / Ekim 2026 / 2026 ›) */}
+      <View style={styles.periodNavRow}>
+        <TouchableOpacity
+          style={styles.periodNavBtn}
+          onPress={handlePrevPeriod}
+          hitSlop={8}
+          accessibilityLabel="Önceki Dönem"
+        >
+          <Text style={styles.periodNavArrow}>‹</Text>
+        </TouchableOpacity>
+        <Text style={styles.periodNavTitle}>{periodTitle}</Text>
+        <TouchableOpacity
+          style={[styles.periodNavBtn, !canGoNext && { opacity: 0.25 }]}
+          onPress={handleNextPeriod}
+          disabled={!canGoNext}
+          hitSlop={8}
+          accessibilityLabel="Sonraki Dönem"
+        >
+          <Text style={styles.periodNavArrow}>›</Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* ─── İnce Dikey Çubuk Grafik & Etkileşimli İpucu ─── */}
+      <View style={styles.chartContainer} {...chartPanResponder.panHandlers}>
+        {/* Tooltip & İndikatör Alanı */}
+        <View style={styles.tooltipRow}>
+          <View style={{ width: 32 }} />
+          <View style={styles.tooltipCanvas} onLayout={handleCanvasLayout}>
+            {tooltipSnapshot && (
+              <Reanimated.View
+                key="chart-tooltip"
+                pointerEvents={inspectedDay ? 'auto' : 'none'}
+                style={[styles.tooltipWrapper, { left: 0 }, tooltipAnimatedStyle]}
+              >
+                <View
+                  style={[
+                    styles.tooltipCard,
+                    {
+                      borderColor: activeMetricColor,
+                      shadowColor: activeMetricColor,
+                    },
+                  ]}
+                  onLayout={(e) => {
+                    const w = e.nativeEvent.layout.width;
+                    if (w > 0 && Math.abs(w - measuredTooltipWidth) > 1) {
+                      setMeasuredTooltipWidth(w);
+                    }
+                  }}
+                >
+                  <Text style={styles.tooltipValueText}>
+                    {selectedMetric === 'calories'
+                      ? `${formatNumberTR(tooltipSnapshot.day.calories)} Kcal`
+                      : `${formatNumberTR(tooltipSnapshot.day[selectedMetric])} g`}
+                  </Text>
+                  <Text style={[styles.tooltipDateText, { color: activeMetricColor }]}>
+                    {tooltipSnapshot.day.displayDate}
+                  </Text>
+                </View>
+                <View
+                  style={[
+                    styles.tooltipArrow,
+                    {
+                      borderTopColor: activeMetricColor,
+                      marginLeft: Math.max(0, tooltipSnapshot.arrowOffset - 5),
+                    },
+                  ]}
+                />
+              </Reanimated.View>
+            )}
+          </View>
+        </View>
+
+        {/* Grafik Gövdesi (Y Ekseni + Kılavuz Çizgileri + Çubuklar) */}
+        <View style={styles.chartMainArea}>
+          <View style={styles.yAxisCol}>
+            {ySteps.map((stepVal, idx) => (
+              <Text key={idx} style={styles.yAxisLabel}>
+                {stepVal}
+              </Text>
+            ))}
+          </View>
+
+          <View style={styles.barsCanvas} onLayout={handleCanvasLayout}>
+            {ySteps.map((_, idx) => (
+              <View
+                key={idx}
+                style={[
+                  styles.gridLine,
+                  {
+                    top: (idx / (ySteps.length - 1)) * (CHART_HEIGHT - 1),
+                  },
+                ]}
+              />
+            ))}
+
+            <Reanimated.View style={[styles.barsRow, barsRowAnimatedStyle]}>
+              {chartDays.map((item, index) => {
+                const isInspected =
+                  resolvedActiveIndex !== null && index === resolvedActiveIndex;
+                const barHeight =
+                  yMax > 0 && item.value > 0
+                    ? Math.max(4, Math.round((item.value / yMax) * CHART_HEIGHT))
+                    : 0;
+                const targetHeight = barHeight > 0 ? barHeight : 2;
+                const barWidth =
+                  statPeriod === 'weekly'
+                    ? 14
+                    : statPeriod === 'yearly'
+                    ? 11
+                    : chartDays.length > 28
+                    ? 4.2
+                    : 5.5;
+
+                return (
+                  <NutritionChartBar
+                    key={item.key}
+                    targetHeight={targetHeight}
+                    hasData={barHeight > 0}
+                    barWidth={barWidth}
+                    activeMetricColor={activeMetricColor}
+                    isInspected={isInspected}
+                    hasAnyInspected={resolvedActiveIndex !== null}
+                    chartHeight={CHART_HEIGHT}
+                    horizontalHitSlop={statPeriod === 'monthly' ? 3 : 6}
+                    index={index}
+                    date={item.date}
+                    onSelect={handleBarPress}
+                  />
+                );
+              })}
+            </Reanimated.View>
+          </View>
+        </View>
+
+        {/* Alt X Ekseni Tarih Etiketleri */}
+        <View style={styles.xAxisRow}>
+          <View style={{ width: 34 }} />
+          <View style={styles.xAxisLabelsContainer}>
+            {xAxisLabels.map((lblItem) => (
+              <Text
+                key={lblItem.key}
+                style={[styles.xAxisLabel, { left: `${lblItem.percent}%` }]}
+              >
+                {lblItem.label}
+              </Text>
+            ))}
+          </View>
+        </View>
+      </View>
+    </View>
+  );
+});
+
+export default function NutritionScreen() {
+  const { width: windowWidth } = useWindowDimensions();
+  const { user } = useUser();
+  const { showErrorNotice } = useFeedback();
+  const { todayLog, logsByDate: logMap, isSaving, saveLog } = useNutrition();
+
+  const todayIso = useMemo(() => getTodayIsoString(), []);
+  const [selectedDate, setSelectedDate] = useState<string>(todayIso);
+  const deferredSelectedDate = useDeferredValue(selectedDate);
+  const [focusKey, setFocusKey] = useState(0);
+  const [saveTrigger, setSaveTrigger] = useState(0);
+
+  useFocusEffect(
+    useCallback(() => {
+      setFocusKey((prev) => prev + 1);
+    }, [])
+  );
+  const [showDatePicker, setShowDatePicker] = useState<boolean>(false);
+  const [saveSuccessModal, setSaveSuccessModal] = useState<{
+    visible: boolean;
+    isUpdating: boolean;
+    dateIso: string;
+    calories: number;
+    protein: number;
+    carbs: number;
+    fat: number;
+    notes: string;
+  }>({
+    visible: false,
+    isUpdating: false,
+    dateIso: todayIso,
+    calories: 0,
+    protein: 0,
+    carbs: 0,
+    fat: 0,
+    notes: '',
+  });
+
+  const [weekStripWidth, setWeekStripWidth] = useState<number>(() =>
+    Math.max(280, windowWidth - 32)
+  );
+
+  const handleWeekContainerLayout = useCallback(
+    (e: LayoutChangeEvent) => {
+      const w = e.nativeEvent.layout.width;
+      if (w > 0 && Math.abs(w - weekStripWidth) > 1) {
+        setWeekStripWidth(w);
+      }
+    },
+    [weekStripWidth]
+  );
+
+  // Hedef Değerler (Kullanıcı verilerine veya bilimsel hedeflere göre)
+  const targets = useMemo(() => {
+    const weight = user?.weight || 80;
+    const height = user?.height || 178;
+    const age = user?.age || 25;
+    const gender = user?.gender || 'male';
+    const level = user?.fitness_level || 'Beginner';
+    const goal = user?.goal || 'bulk';
+
+    // BMR (Harris-Benedict / Mifflin St Jeor)
+    const bmr =
+      gender === 'female'
+        ? 447.593 + 9.247 * weight + 3.098 * height - 4.33 * age
+        : 88.362 + 13.397 * weight + 4.799 * height - 5.677 * age;
+
+    const multipliers: Record<string, number> = {
+      Beginner: 1.2,
+      Intermediate: 1.375,
+      Advanced: 1.55,
+    };
+    const mult = multipliers[level] || 1.2;
+    const tdee = Math.round(bmr * mult);
+
+    let targetCal = tdee;
+    if (goal === 'bulk') {
+      targetCal += 300;
+    } else if (goal === 'cut') {
+      targetCal -= 500;
+    }
+    if (!targetCal || targetCal < 1200) {
+      targetCal = 2500;
+    }
+
+    const minCalories = targetCal;
+    const targetProt = Math.round(weight * (goal === 'cut' ? 2.2 : 2.0)) || 160;
+    const targetFat = Math.round(weight * 0.9) || 72;
+    const targetCarbs =
+      Math.round(Math.max(0, targetCal - targetProt * 4 - targetFat * 9) / 4) || 280;
+
+    return {
+      calories: targetCal,
+      minCalories,
+      protein: targetProt,
+      carbs: targetCarbs,
+      fat: targetFat,
+    };
+  }, [user]);
+
+  // Seçili tarihe ait mevcut log (Bellekteki O(1) haritadan anında okunur)
+  const activeLog = useMemo(() => {
+    const raw = selectedDate === todayIso ? todayLog : logMap.get(selectedDate);
+    if (!raw) {
+      return { calories: 0, protein: 0, carbs: 0, fat: 0, notes: '' };
+    }
+    return {
+      calories: Math.min(MAX_MACRO_LIMITS.calories, Math.max(0, raw.calories || 0)),
+      protein: Math.min(MAX_MACRO_LIMITS.protein, Math.max(0, raw.protein || 0)),
+      carbs: Math.min(MAX_MACRO_LIMITS.carbs, Math.max(0, raw.carbs || 0)),
+      fat: Math.min(MAX_MACRO_LIMITS.fat, Math.max(0, raw.fat || 0)),
+      notes: raw.notes || '',
+    };
+  }, [selectedDate, todayIso, todayLog, logMap]);
+
+  // Canlı form taslağı
+  const [draftLog, setDraftLog] = useState<{
+    date: string;
+    calories: number;
+    protein: number;
+    carbs: number;
+    fat: number;
+  } | null>(null);
+
+  const activeDraft = draftLog && draftLog.date === selectedDate ? draftLog : null;
+
+  const handleDraftChange = useCallback(
+    (draft: { calories: number; protein: number; carbs: number; fat: number }) => {
+      setDraftLog({ date: selectedDate, ...draft });
+    },
+    [selectedDate]
+  );
+
+  // Anlık makro ve kalori değerleri
+  const currentCalories = activeDraft ? activeDraft.calories : activeLog.calories || 0;
+  const currentProtein = activeDraft ? activeDraft.protein : activeLog.protein || 0;
+  const currentCarbs = activeDraft ? activeDraft.carbs : activeLog.carbs || 0;
+  const currentFat = activeDraft ? activeDraft.fat : activeLog.fat || 0;
+
+  const caloriesLeft = targets.calories - currentCalories;
+  const fatRemaining = targets.fat - currentFat;
+  const carbsRemaining = targets.carbs - currentCarbs;
+  const proteinRemaining = targets.protein - currentProtein;
+
+  const carbsPercent =
+    targets.carbs > 0
+      ? Math.min(100, Math.max(0, Math.round((currentCarbs / targets.carbs) * 100)))
+      : 0;
+
+  const fatPercent =
+    targets.fat > 0
+      ? Math.min(100, Math.max(0, Math.round((currentFat / targets.fat) * 100)))
+      : 0;
+
+  const proteinPercent =
+    targets.protein > 0
+      ? Math.min(100, Math.max(0, Math.round((currentProtein / targets.protein) * 100)))
+      : 0;
+
+  const caloriePercent =
+    targets.calories > 0
+      ? Math.min(100, Math.max(0, Math.round((currentCalories / targets.calories) * 100)))
+      : 0;
+
+  // Hafta Günlerine Dokunulduğunda / Kaydırıldığında Tarihi Anında Güncelle
+  const handleSelectWeekday = useCallback((dateStr: string) => {
+    setDraftLog(null);
+    setSelectedDate(dateStr);
+  }, []);
 
   // Kaydetme Eylemi (Kaydet Butonu)
   const handleSavePress = useCallback(
@@ -2554,7 +2779,7 @@ export default function NutritionScreen() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          {/* ─── 1. Header: Bugün ▾ & 1 ⚡ (Yumuşak Süzülme Animasyonlu Tarih Başlığı) ─── */}
+          {/* ─── 1. Header: Bugün ▾ & 1 ⚡ (Anlık Güncellenen Tarih Başlığı) ─── */}
           <View style={styles.topHeader}>
             <TouchableOpacity
               style={styles.dropdownTrigger}
@@ -2562,11 +2787,9 @@ export default function NutritionScreen() {
               activeOpacity={0.7}
               hitSlop={8}
             >
-              <Reanimated.View style={headerAnimatedStyle}>
-                <Text style={styles.dropdownTitle}>
-                  {formatHeaderDate(selectedDate, todayIso)}
-                </Text>
-              </Reanimated.View>
+              <Text style={styles.dropdownTitle}>
+                {formatHeaderDate(selectedDate, todayIso)}
+              </Text>
               <ChevronDownIcon size={18} color={colors.text} />
             </TouchableOpacity>
 
@@ -2576,85 +2799,27 @@ export default function NutritionScreen() {
             </View>
           </View>
 
-          {/* ─── 2. Hafta Günleri Çubuğu (Sağa/Sola Kaydırmalı, Hedefe Göre Renkli Çerçeve) ─── */}
-          <View style={styles.weekContainer}>
-            <Reanimated.View
-              {...weekPanResponder.panHandlers}
-              style={[styles.weekRow, weekRowAnimatedStyle]}
-            >
-              {weekDays.map((item) => {
-                const isSelected = item.isSelected;
-                const log = logMap.get(item.date);
-                const cal = log?.calories || 0;
-                const hasLog = cal > 0 || (log?.protein || 0) > 0;
+          {/* ─── 2. Hafta Günleri Çubuğu (Yerel Yatay Paging ScrollView — 0 JS Worklet) ─── */}
+          <WeekStripPager
+            selectedDate={selectedDate}
+            todayIso={todayIso}
+            logMap={logMap}
+            minCalories={targets.minCalories}
+            width={weekStripWidth}
+            onContainerLayout={handleWeekContainerLayout}
+            onSelectDate={handleSelectWeekday}
+          />
 
-                // Renklendirme mantığı:
-                // 1. Hedefe ulaşılmışsa yeşil çerçeve
-                // 2. Girdi var ama hedefe ulaşılamamışsa sarı çerçeve
-                // 3. Boş ve bugün ise mor tam çevre
-                // 4. Boş ise kırık kırık mor çevre
-                let circleStatusStyle: ViewStyle = styles.dayCircleDashed;
-                let circleBgColor = 'transparent';
-
-                if (hasLog) {
-                  if (cal >= targets.minCalories) {
-                    circleStatusStyle = styles.dayCircleSuccess;
-                    if (isSelected) circleBgColor = 'rgba(16, 185, 129, 0.2)';
-                  } else {
-                    circleStatusStyle = styles.dayCircleWarning;
-                    if (isSelected) circleBgColor = 'rgba(245, 158, 11, 0.2)';
-                  }
-                } else if (item.isToday) {
-                  circleStatusStyle = styles.dayCircleToday;
-                  if (isSelected) circleBgColor = 'rgba(192, 132, 252, 0.2)';
-                } else {
-                  circleStatusStyle = styles.dayCircleDashed;
-                  if (isSelected) circleBgColor = 'rgba(192, 132, 252, 0.15)';
-                }
-
-                return (
-                  <PressableScale
-                    key={item.date}
-                    style={[styles.weekDayCol, isSelected && styles.weekDayColSelected]}
-                    onPress={() => handleSelectWeekday(item.date)}
-                    activeScale={0.92}
-                  >
-                    <Text style={[styles.weekDayLabel, isSelected && styles.weekDayLabelSelected]}>
-                      {item.label}
-                    </Text>
-                    <View
-                      style={[
-                        styles.dayCircle,
-                        circleStatusStyle,
-                        { backgroundColor: circleBgColor },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.dayCircleNum,
-                          isSelected && styles.dayCircleNumSelected,
-                        ]}
-                      >
-                        {item.dayNum}
-                      </Text>
-                    </View>
-                  </PressableScale>
-                );
-              })}
-            </Reanimated.View>
-          </View>
-
-          {/* ─── 3. Yeni Kalori Kartı (Görseldeki Tasarım + Yarım Daire At Nalı Göstergesi) ─── */}
+          {/* ─── 3. Yeni Kalori Kartı (Yumuşak Mikro Geçişli Kalori Göstergesi) ─── */}
           <View style={styles.topCalorieCard}>
             <View style={styles.calCardLeft}>
-              <SlidingDigitsText
+              <SmoothValueText
                 value={
                   caloriesLeft >= 0
                     ? caloriesLeft.toLocaleString('tr-TR')
                     : Math.abs(caloriesLeft).toLocaleString('tr-TR')
                 }
                 style={styles.calCardBigNumber}
-                triggerKey={`${focusKey}_${saveTrigger}_${selectedDate}_${caloriesLeft}`}
               />
               <View style={styles.calCardLabelRow}>
                 <Text style={styles.calCardLabel}>
@@ -2675,11 +2840,10 @@ export default function NutritionScreen() {
             </View>
           </View>
 
-          {/* ─── 4. Yeni Makro Hedefleri Kartı (Referans Tasarım Alt Kart - Yay Göstergeleri) ─── */}
+          {/* ─── 4. Yeni Makro Hedefleri Kartı (Animasyonlu SVG Yay Göstergeleri) ─── */}
           <View style={styles.macroGoalsCard}>
             <Text style={styles.macroGoalsTitle}>Makro hedefleri</Text>
             <View style={styles.macroGaugesRow}>
-              {/* Yağ Yay Göstergesi */}
               <View style={styles.macroGaugeCol}>
                 <SemiCircleGauge
                   percent={fatPercent}
@@ -2692,7 +2856,6 @@ export default function NutritionScreen() {
                 <Text style={[styles.macroGaugeLabel, { color: colors.cyan }]}>Yağ</Text>
               </View>
 
-              {/* Karbohidrat Yay Göstergesi */}
               <View style={styles.macroGaugeCol}>
                 <SemiCircleGauge
                   percent={carbsPercent}
@@ -2705,7 +2868,6 @@ export default function NutritionScreen() {
                 <Text style={[styles.macroGaugeLabel, { color: colors.orange }]}>Karbohidrat</Text>
               </View>
 
-              {/* Protein Yay Göstergesi */}
               <View style={styles.macroGaugeCol}>
                 <SemiCircleGauge
                   percent={proteinPercent}
@@ -2720,354 +2882,55 @@ export default function NutritionScreen() {
             </View>
           </View>
 
-          {/* ─── 5. "Bugün Ne Yedin?" Veri Giriş Formu (Modern Üst Kart Uyumu & Canlı Senkron) ─── */}
+          {/* ─── 5. "Bugün Ne Yedin?" Veri Giriş Formu ─── */}
           <DailyInputForm
+            selectedDate={selectedDate}
             initialLog={activeLog}
             targets={targets}
-            onDraftChange={setDraftLog}
+            onDraftChange={handleDraftChange}
             onSave={handleSavePress}
             isSaving={isSaving}
           />
 
-          {/* ─── 6. Beslenme İstatistikleri (Başlık Kartın İçinde) ─── */}
-          <View
-            style={[
-              styles.card,
-              {
-                marginTop: 22,
-                zIndex: menuMounted ? 200 : 1,
-                elevation: menuMounted ? 10 : 1,
-              },
-            ]}
-          >
-            {/* Üst Satır: Kart İçi Başlık (Solda) + Sağda Açılır Neon Dönem Seçici Buton */}
-            <View style={styles.statCardTopRow}>
-              <Text style={styles.statCardTitle}>Beslenme istatistikleri</Text>
-
-              <View style={{ position: 'relative', zIndex: 100 }}>
-                <Pressable
-                  style={[
-                    styles.periodSelectBtn,
-                    menuMounted && styles.periodSelectBtnActive,
-                  ]}
-                  onPress={togglePeriodMenu}
-                  hitSlop={8}
-                  accessibilityLabel="Dönem Seçimi Menüsü"
-                >
-                  <Text style={styles.periodSelectBtnText}>{periodBadgeLabel}</Text>
-                  <Reanimated.Text style={[styles.periodSelectChevron, menuChevronStyle]}>
-                    ▾
-                  </Reanimated.Text>
-                </Pressable>
-
-                {/* Butona Basıldığında Yumuşak Animasyonla Açılan / Kapanan Menü */}
-                {menuMounted && (
-                  <Reanimated.View
-                    style={[styles.periodDropdownMenu, menuDropdownStyle]}
-                  >
-                    {(['weekly', 'monthly', 'yearly'] as const).map((p) => {
-                      const label = p === 'weekly' ? 'Haftalık' : p === 'monthly' ? 'Aylık' : 'Yıllık';
-                      const isSelected = statPeriod === p;
-                      return (
-                        <Pressable
-                          key={p}
-                          style={[
-                            styles.periodDropdownItem,
-                            isSelected && styles.periodDropdownItemActive,
-                          ]}
-                          onPress={() => {
-                            smoothTransition();
-                            setStatPeriod(p);
-                            setIsPanelDismissed(false);
-                            setActiveBarIndex(null);
-                            closePeriodMenu();
-                          }}
-                        >
-                          <Text
-                            style={[
-                              styles.periodDropdownItemText,
-                              isSelected && styles.periodDropdownItemTextActive,
-                            ]}
-                          >
-                            {label}
-                          </Text>
-                          {isSelected && <View style={styles.periodDropdownDot} />}
-                        </Pressable>
-                      );
-                    })}
-                  </Reanimated.View>
-                )}
-              </View>
-            </View>
-
-            {/* Menü Açıkken Dışarı Basılınca Kapanması İçin Şeffaf Katman */}
-            {menuMounted && (
-              <Pressable
-                style={styles.periodMenuBackdrop}
-                onPress={() => closePeriodMenu()}
-              />
-            )}
-
-            {/* 2×2 Tıklanabilir Ortalama Kartları (Kompakt ve Şık Tasarım) */}
-            <View style={styles.statGrid}>
-              <StatCardButton
-                label={METRICS.calories.label}
-                value={`${stats.avgCal} kcal`}
-                color={METRICS.calories.color}
-                isSelected={selectedMetric === 'calories'}
-                onPress={() => {
-                  smoothTransition();
-                  setIsPanelDismissed(false);
-                  setActiveBarIndex(null);
-                  setSelectedMetric('calories');
-                }}
-                triggerKey={`${statPeriod}_${activeWeekOffset}_${activeMonth}_${activeYear}`}
-              />
-              <StatCardButton
-                label={METRICS.protein.label}
-                value={`${stats.avgProt} g`}
-                color={METRICS.protein.color}
-                isSelected={selectedMetric === 'protein'}
-                onPress={() => {
-                  smoothTransition();
-                  setIsPanelDismissed(false);
-                  setActiveBarIndex(null);
-                  setSelectedMetric('protein');
-                }}
-                triggerKey={`${statPeriod}_${activeWeekOffset}_${activeMonth}_${activeYear}`}
-              />
-              <StatCardButton
-                label={METRICS.carbs.label}
-                value={`${stats.avgCarb} g`}
-                color={METRICS.carbs.color}
-                isSelected={selectedMetric === 'carbs'}
-                onPress={() => {
-                  smoothTransition();
-                  setIsPanelDismissed(false);
-                  setActiveBarIndex(null);
-                  setSelectedMetric('carbs');
-                }}
-                triggerKey={`${statPeriod}_${activeWeekOffset}_${activeMonth}_${activeYear}`}
-              />
-              <StatCardButton
-                label={METRICS.fat.label}
-                value={`${stats.avgFat} g`}
-                color={METRICS.fat.color}
-                isSelected={selectedMetric === 'fat'}
-                onPress={() => {
-                  smoothTransition();
-                  setIsPanelDismissed(false);
-                  setActiveBarIndex(null);
-                  setSelectedMetric('fat');
-                }}
-                triggerKey={`${statPeriod}_${activeWeekOffset}_${activeMonth}_${activeYear}`}
-              />
-            </View>
-
-            {/* Dönem Gezinme Çubuğu (‹ 19 Eki - 25 Eki / Ekim 2026 / 2026 ›) */}
-            <View style={styles.periodNavRow}>
-              <TouchableOpacity
-                style={styles.periodNavBtn}
-                onPress={handlePrevPeriod}
-                hitSlop={8}
-                accessibilityLabel="Önceki Dönem"
-              >
-                <Text style={styles.periodNavArrow}>‹</Text>
-              </TouchableOpacity>
-              <Text style={styles.periodNavTitle}>{periodTitle}</Text>
-              <TouchableOpacity
-                style={[
-                  styles.periodNavBtn,
-                  !canGoNext && { opacity: 0.25 },
-                ]}
-                onPress={handleNextPeriod}
-                disabled={!canGoNext}
-                hitSlop={8}
-                accessibilityLabel="Sonraki Dönem"
-              >
-                <Text style={styles.periodNavArrow}>›</Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* ─── İnce Dikey Çubuk Grafik & Etkileşimli İpucu (Tooltip & Neon Mor Tema) ─── */}
-            <View
-              style={styles.chartContainer}
-              {...chartPanResponder.panHandlers}
-            >
-              {/* Tooltip & İndikatör Alanı (Çubuklarla Birebir Aynı X Ekseninde Hizalı) */}
-              <View style={styles.tooltipRow}>
-                {/* Sol Y Ekseni Boşluğu (Hizalamanın Barlarla 1:1 Eşleşmesi İçin) */}
-                <View style={{ width: 32 }} />
-
-                {/* Çubuklarla Birebir Aynı Genişlik ve Konumdaki Tooltip Çizim Alanı */}
-                <View style={styles.tooltipCanvas} onLayout={handleCanvasLayout}>
-                  {tooltipSnapshot && (
-                    <Reanimated.View
-                      key="chart-tooltip"
-                      pointerEvents={inspectedDay ? 'auto' : 'none'}
-                      style={[
-                        styles.tooltipWrapper,
-                        { left: 0 },
-                        tooltipAnimatedStyle,
-                      ]}
-                    >
-                      <View
-                        style={[
-                          styles.tooltipCard,
-                          {
-                            borderColor: activeMetricColor,
-                            shadowColor: activeMetricColor,
-                          },
-                        ]}
-                        onLayout={(e) => {
-                          const w = e.nativeEvent.layout.width;
-                          if (w > 0 && Math.abs(w - measuredTooltipWidth) > 1) {
-                            setMeasuredTooltipWidth(w);
-                          }
-                        }}
-                      >
-                        <Text style={styles.tooltipValueText}>
-                          {selectedMetric === 'calories'
-                            ? `${formatNumberTR(tooltipSnapshot.day.calories)} Kcal`
-                            : `${formatNumberTR(tooltipSnapshot.day[selectedMetric])} g`}
-                        </Text>
-                        <Text style={[styles.tooltipDateText, { color: activeMetricColor }]}>
-                          {tooltipSnapshot.day.displayDate}
-                        </Text>
-                      </View>
-                      <View
-                        style={[
-                          styles.tooltipArrow,
-                          {
-                            borderTopColor: activeMetricColor,
-                            marginLeft: Math.max(0, tooltipSnapshot.arrowOffset - 5),
-                          },
-                        ]}
-                      />
-                    </Reanimated.View>
-                  )}
-                </View>
-              </View>
-
-              {/* Grafik Gövdesi (Y Ekseni + Kılavuz Çizgileri + Çubuklar) */}
-              <View style={styles.chartMainArea}>
-                {/* Sol Y Ekseni Değerleri */}
-                <View style={styles.yAxisCol}>
-                  {ySteps.map((stepVal, idx) => (
-                    <Text key={idx} style={styles.yAxisLabel}>
-                      {stepVal}
-                    </Text>
-                  ))}
-                </View>
-
-                {/* Sağ Çizim Alanı */}
-                <View style={styles.barsCanvas} onLayout={handleCanvasLayout}>
-                  {/* Yatay İnce Izgara Çizgileri */}
-                  {ySteps.map((_, idx) => (
-                    <View
-                      key={idx}
-                      style={[
-                        styles.gridLine,
-                        {
-                          top: (idx / (ySteps.length - 1)) * (CHART_HEIGHT - 1),
-                        },
-                      ]}
-                    />
-                  ))}
-
-                  {/* Çubuklar Satırı (Kendi Renginde Yumuşak Geçiş & Yanıp Sönme Animasyonu) */}
-                  <View style={styles.barsRow}>
-                    {chartDays.map((item, index) => {
-                      const isInspected = resolvedActiveIndex !== null && index === resolvedActiveIndex;
-                      const barHeight = yMax > 0 && item.value > 0
-                        ? Math.max(4, Math.round((item.value / yMax) * CHART_HEIGHT))
-                        : 0;
-                      const targetHeight = barHeight > 0 ? barHeight : 2;
-                      const barWidth =
-                        statPeriod === 'weekly'
-                          ? 14
-                          : statPeriod === 'yearly'
-                          ? 11
-                          : chartDays.length > 28
-                          ? 4.2
-                          : 5.5;
-
-                      return (
-                        <NutritionChartBar
-                          key={item.key}
-                          targetHeight={targetHeight}
-                          hasData={barHeight > 0}
-                          barWidth={barWidth}
-                          activeMetricColor={activeMetricColor}
-                          isInspected={isInspected}
-                          hasAnyInspected={resolvedActiveIndex !== null}
-                          barAnim={barAnim}
-                          chartHeight={CHART_HEIGHT}
-                          horizontalHitSlop={statPeriod === 'monthly' ? 3 : 6}
-                          onPress={() => handleBarPress(index, item.date)}
-                        />
-                      );
-                    })}
-                  </View>
-                </View>
-              </View>
-
-              {/* Alt X Ekseni Tarih Etiketleri */}
-              <View style={styles.xAxisRow}>
-                <View style={{ width: 34 }} />
-                <View style={styles.xAxisLabelsContainer}>
-                  {xAxisLabels.map((lblItem) => (
-                    <Text
-                      key={lblItem.key}
-                      style={[
-                        styles.xAxisLabel,
-                        { left: `${lblItem.percent}%` },
-                      ]}
-                    >
-                      {lblItem.label}
-                    </Text>
-                  ))}
-                </View>
-              </View>
-            </View>
-          </View>
+          {/* ─── 6. Beslenme İstatistikleri (Ertelenmiş & Memoize Alt Kart) ─── */}
+          <NutritionStatsSection
+            selectedDate={deferredSelectedDate}
+            todayIso={todayIso}
+            logMap={logMap}
+            onSelectDateFromBar={handleSelectWeekday}
+          />
         </ScrollView>
 
-        {/* Web Tarzı Takvimli Tarih Seçim Panosu */}
-        <NutriCalendarModal
-          key={`${showDatePicker}-${selectedDate}`}
-          visible={showDatePicker}
-          selectedDate={selectedDate}
-          todayIso={todayIso}
-          logMap={logMap}
-          minCalories={targets.minCalories}
-          onSelect={(newDate) => {
-            smoothTransition();
-            setDraftLog(null);
-            setSelectedDate(newDate);
-            setIsPanelDismissed(false);
-            const foundIdx = chartDays.findIndex((d) => d.date === newDate);
-            if (foundIdx >= 0) {
-              setActiveBarIndex(foundIdx);
-            } else {
-              setActiveBarIndex(null);
-            }
-          }}
-          onClose={() => setShowDatePicker(false)}
-        />
+        {/* Web Tarzı Takvimli Tarih Seçim Panosu (Yalnızca açıkken mount edilir) */}
+        {showDatePicker && (
+          <NutriCalendarModal
+            visible={showDatePicker}
+            selectedDate={selectedDate}
+            todayIso={todayIso}
+            logMap={logMap}
+            minCalories={targets.minCalories}
+            onSelect={(newDate) => {
+              setDraftLog(null);
+              setSelectedDate(newDate);
+            }}
+            onClose={() => setShowDatePicker(false)}
+          />
+        )}
 
-        {/* Kayıt Sonrası Neon Zümrüt Beslenme Başarı Panosu */}
-        <NutritionSaveSuccessModal
-          visible={saveSuccessModal.visible}
-          isUpdating={saveSuccessModal.isUpdating}
-          dateIso={saveSuccessModal.dateIso}
-          calories={saveSuccessModal.calories}
-          protein={saveSuccessModal.protein}
-          carbs={saveSuccessModal.carbs}
-          fat={saveSuccessModal.fat}
-          notes={saveSuccessModal.notes}
-          onClose={() => setSaveSuccessModal((prev) => ({ ...prev, visible: false }))}
-        />
+        {/* Kayıt Sonrası Neon Zümrüt Beslenme Başarı Panosu (Yalnızca görünürken mount edilir) */}
+        {saveSuccessModal.visible && (
+          <NutritionSaveSuccessModal
+            visible={saveSuccessModal.visible}
+            isUpdating={saveSuccessModal.isUpdating}
+            dateIso={saveSuccessModal.dateIso}
+            calories={saveSuccessModal.calories}
+            protein={saveSuccessModal.protein}
+            carbs={saveSuccessModal.carbs}
+            fat={saveSuccessModal.fat}
+            notes={saveSuccessModal.notes}
+            onClose={() => setSaveSuccessModal((prev) => ({ ...prev, visible: false }))}
+          />
+        )}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -3126,12 +2989,15 @@ const styles = StyleSheet.create({
     width: '100%',
     marginVertical: 14,
   },
+  weekTrack: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   weekRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: 2,
-    width: '100%',
   },
   weekDayCol: {
     alignItems: 'center',
@@ -3144,13 +3010,8 @@ const styles = StyleSheet.create({
   weekDayColSelected: {
     backgroundColor: '#161E33',
     borderWidth: 1,
-    borderColor: 'rgba(192, 132, 252, 0.35)',
+    borderColor: 'rgba(192, 132, 252, 0.45)',
     paddingVertical: 8,
-    shadowColor: '#C084FC',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 6,
-    elevation: 4,
   },
   weekDayLabel: {
     fontSize: 12,

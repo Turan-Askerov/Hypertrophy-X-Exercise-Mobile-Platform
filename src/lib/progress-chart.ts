@@ -1,4 +1,67 @@
+import type { ProgressPeriod } from '../types/progress.ts';
 import { formatWeight } from './number.ts';
+
+export const PROGRESS_PERIOD_OPTIONS: readonly {
+  value: ProgressPeriod;
+  label: string;
+}[] = [
+  { value: '3months', label: '3 Aylık' },
+  { value: 'yearly', label: 'Yıllık' },
+  { value: 'all', label: 'Genel' },
+] as const;
+
+export function getProgressPeriodLabel(period: ProgressPeriod): string {
+  if (period === '3months') return '3 Aylık';
+  if (period === 'yearly') return 'Yıllık';
+  return 'Genel';
+}
+
+export function subtractCalendarMonths(date: Date, months: number): Date {
+  const firstOfTargetMonth = new Date(date.getFullYear(), date.getMonth() - months, 1);
+  const lastDayOfTargetMonth = new Date(
+    firstOfTargetMonth.getFullYear(),
+    firstOfTargetMonth.getMonth() + 1,
+    0
+  ).getDate();
+  const clampedDay = Math.min(date.getDate(), lastDayOfTargetMonth);
+  return new Date(
+    firstOfTargetMonth.getFullYear(),
+    firstOfTargetMonth.getMonth(),
+    clampedDay,
+    0,
+    0,
+    0,
+    0
+  );
+}
+
+export function filterChartPointsByPeriod<T extends { dateObj: Date }>(
+  points: T[],
+  period: ProgressPeriod
+): T[] {
+  if (points.length === 0 || period === 'all') {
+    return points;
+  }
+
+  const latestDate = points.reduce(
+    (latest, p) => (p.dateObj.getTime() > latest.getTime() ? p.dateObj : latest),
+    points[0].dateObj
+  );
+
+  if (period === '3months') {
+    const cutoffTime = subtractCalendarMonths(latestDate, 3).getTime();
+    const filtered = points.filter((p) => p.dateObj.getTime() >= cutoffTime);
+    return filtered.length > 0 ? filtered : points;
+  }
+
+  if (period === 'yearly') {
+    const cutoffTime = latestDate.getTime() - 365 * 24 * 60 * 60 * 1000;
+    const filtered = points.filter((p) => p.dateObj.getTime() >= cutoffTime);
+    return filtered.length > 0 ? filtered : points;
+  }
+
+  return points;
+}
 
 export type WeightAxisTick = {
   val: number;
@@ -254,4 +317,180 @@ export function buildWeightAxisTicks(
       y: getY(val),
     })),
   };
+}
+
+export const IMPROVEMENT_GROUP_ORDER = [
+  { id: 'chest', title: 'GÖĞÜS', dotColor: '#22D3EE' },
+  { id: 'back', title: 'SIRT', dotColor: '#818CF8' },
+  { id: 'shoulders', title: 'OMUZ', dotColor: '#C084FC' },
+  { id: 'arms', title: 'KOL', dotColor: '#FBBF24' },
+  { id: 'legs', title: 'BACAK', dotColor: '#FB7185' },
+  { id: 'core', title: 'BEL / CORE', dotColor: '#2DD4BF' },
+  { id: 'rotators', title: 'ROTATORLAR', dotColor: '#F472B6' },
+  { id: 'scapula', title: 'SKAPULA', dotColor: '#FDA4AF' },
+  { id: 'other', title: 'DİĞER', dotColor: '#94A3B8' },
+] as const;
+
+export type ImprovementGroupId = (typeof IMPROVEMENT_GROUP_ORDER)[number]['id'];
+
+export type ImprovementGroup<T> = {
+  id: ImprovementGroupId;
+  title: string;
+  dotColor: string;
+  items: T[];
+};
+
+const CORE_EXERCISE_KEYWORDS = [
+  'back extension',
+  'hyperextension',
+  'plank',
+  'crunch',
+  'leg raise',
+];
+
+export function resolveImprovementGroupId(
+  muscle?: string | null,
+  exerciseName?: string | null
+): ImprovementGroupId {
+  const m = String(muscle || '').trim().toLocaleLowerCase('tr-TR');
+  const ex = String(exerciseName || '').trim().toLocaleLowerCase('tr-TR');
+
+  // 1. Özelleşmiş gruplar (Rotatorlar, Skapula, Bel / Core)
+  if (
+    m.includes('rotat') ||
+    ex.includes('rotat') ||
+    m.includes('subscapular') ||
+    ex.includes('subscapular') ||
+    m.includes('infraspinatus') ||
+    ex.includes('infraspinatus') ||
+    m.includes('supraspinatus') ||
+    ex.includes('supraspinatus') ||
+    m.includes('teres_minor') ||
+    ex.includes('teres_minor') ||
+    m.includes('90/90') ||
+    ex.includes('90/90') ||
+    m.includes('omuz r.') ||
+    m.includes('kalça r.') ||
+    m.includes('kalca r.')
+  ) {
+    return 'rotators';
+  }
+
+  if (
+    m.includes('skapula') ||
+    ex.includes('skapula') ||
+    m.includes('scapula') ||
+    ex.includes('scapula') ||
+    m.includes('serratus') ||
+    ex.includes('serratus')
+  ) {
+    return 'scapula';
+  }
+
+  if (
+    m === 'bel' ||
+    /(?:^|[\s/,-])bel(?:$|[\s/,-])/.test(m) ||
+    m.includes('lower back') ||
+    m.includes('lower_back') ||
+    m.includes('spinal_erector') ||
+    m.includes('erector') ||
+    m.includes('core') ||
+    m.includes('karın') ||
+    m.includes('karin') ||
+    m.includes('abs') ||
+    m.includes('abdominal') ||
+    m.includes('oblik') ||
+    m.includes('oblique') ||
+    m.includes('transverse') ||
+    CORE_EXERCISE_KEYWORDS.some((kw) => ex.includes(kw))
+  ) {
+    return 'core';
+  }
+
+  // 2. Ana kas grupları
+  if (m.includes('göğüs') || m.includes('gogus') || m.includes('chest') || m.includes('pec')) {
+    return 'chest';
+  }
+
+  if (
+    m.includes('sırt') ||
+    m.includes('sirt') ||
+    m.includes('back') ||
+    m.includes('kanat') ||
+    m.includes('lat') ||
+    m.includes('trapez') ||
+    m.includes('trap') ||
+    m.includes('rhomboid')
+  ) {
+    return 'back';
+  }
+
+  if (m.includes('omuz') || m.includes('shoulder') || m.includes('delt')) {
+    return 'shoulders';
+  }
+
+  if (
+    m.includes('kol') ||
+    m.includes('arm') ||
+    m.includes('bicep') ||
+    m.includes('pazu') ||
+    m.includes('tricep') ||
+    m.includes('forearm') ||
+    m.includes('brachial')
+  ) {
+    return 'arms';
+  }
+
+  if (
+    m.includes('bacak') ||
+    m.includes('leg') ||
+    m.includes('alt vücut') ||
+    m.includes('alt vucut') ||
+    m.includes('quad') ||
+    m.includes('hamstring') ||
+    m.includes('glute') ||
+    m.includes('kalça') ||
+    m.includes('kalca') ||
+    m.includes('calf') ||
+    m.includes('calves') ||
+    m.includes('baldır') ||
+    m.includes('baldir') ||
+    m.includes('adductor') ||
+    m.includes('abductor')
+  ) {
+    return 'legs';
+  }
+
+  return 'other';
+}
+
+export function buildImprovementGroups<
+  T extends { muscle?: string | null; name?: string | null },
+>(items: T[]): ImprovementGroup<T>[] {
+  if (!items || items.length === 0) return [];
+
+  const buckets = new Map<ImprovementGroupId, T[]>();
+  for (const item of items) {
+    const groupId = resolveImprovementGroupId(item.muscle, item.name);
+    const list = buckets.get(groupId);
+    if (list) {
+      list.push(item);
+    } else {
+      buckets.set(groupId, [item]);
+    }
+  }
+
+  const groups: ImprovementGroup<T>[] = [];
+  for (const meta of IMPROVEMENT_GROUP_ORDER) {
+    const groupItems = buckets.get(meta.id);
+    if (!groupItems || groupItems.length === 0) continue;
+    groups.push({
+      id: meta.id,
+      title: meta.title,
+      dotColor: meta.dotColor,
+      items: groupItems,
+    });
+  }
+
+  return groups;
 }
