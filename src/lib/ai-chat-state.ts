@@ -1,4 +1,4 @@
-import type { AIChatSessionSummary } from '../types/expert.ts';
+import type { AIChatSessionSummary, AIExplanationLevel } from '../types/expert.ts';
 import type { AICoachTone } from './ai-skills.ts';
 
 export const DEFAULT_CHAT_TITLE = 'Yeni Antrenman Analizi';
@@ -10,6 +10,7 @@ export interface PersistedAIChatState {
   activeSessionId: string | null;
   pendingSession: SidebarChatItem | null;
   localMessagesBySession: Record<string, ChatMessageItem[]>;
+  explanationLevel: AIExplanationLevel;
   coachTone: AICoachTone;
   analysisRange: AIAnalysisRangeOption;
   includeHealthContext: boolean;
@@ -112,7 +113,8 @@ function createInitialPersistedAIChatState(
     activeSessionId: null,
     pendingSession: null,
     localMessagesBySession: {},
-    coachTone: 'scientific',
+    explanationLevel: 'simple',
+    coachTone: 'supportive',
     analysisRange: '3months',
     includeHealthContext: true,
     includeNutritionContext: true,
@@ -170,4 +172,83 @@ export function resetPersistedAIChatState(
 ): PersistedAIChatState {
   persistedAIChatState = createInitialPersistedAIChatState(ownerUserId);
   return persistedAIChatState;
+}
+
+let reopenSettingsPanelOnReturn = false;
+
+/**
+ * Kişiselleştirme ve Hafıza sayfasına ayarlar panosundan gidildiğinde, geri dönüşte
+ * yan menü + ayarlar panosunun açık kalmasını sağlar.
+ */
+export function setReopenAISettingsPanelOnReturn(flag: boolean): void {
+  reopenSettingsPanelOnReturn = flag;
+}
+
+export function consumeReopenAISettingsPanelOnReturn(): boolean {
+  const curr = reopenSettingsPanelOnReturn;
+  reopenSettingsPanelOnReturn = false;
+  return curr;
+}
+
+/**
+ * Girilen API anahtarının önekinden AI sağlayıcısını otomatik algılar.
+ */
+export function detectAIProviderFromApiKey(
+  apiKey: string
+): 'gemini' | 'openai' | 'anthropic' | null {
+  const trimmed = apiKey.trim();
+  if (!trimmed) return null;
+  if (/^sk-ant-/i.test(trimmed)) return 'anthropic';
+  if (/^AIza/i.test(trimmed)) return 'gemini';
+  if (/^sk-/i.test(trimmed)) return 'openai';
+  return null;
+}
+
+export type ApiKeyFormatValidationResult =
+  | { ok: true; provider: 'gemini' | 'openai' | 'anthropic'; cleanKey: string }
+  | {
+      ok: false;
+      reason: 'empty' | 'whitespace' | 'unrecognized_format' | 'too_short';
+      message: string;
+    };
+
+/**
+ * Girilen özel API anahtarının boşluk, sağlayıcı öneki ve minimum uzunluk açısından geçerliliğini denetler.
+ */
+export function validateCustomApiKeyFormat(
+  apiKey: string
+): ApiKeyFormatValidationResult {
+  const cleanKey = apiKey.trim();
+  if (!cleanKey) {
+    return {
+      ok: false,
+      reason: 'empty',
+      message: 'API anahtarı boş bırakılamaz. Google AI Studio, OpenAI veya Anthropic anahtarını gir.',
+    };
+  }
+  if (/\s/.test(cleanKey)) {
+    return {
+      ok: false,
+      reason: 'whitespace',
+      message: 'Geçersiz API anahtarı. Anahtar boşluk içeremez.',
+    };
+  }
+  const provider = detectAIProviderFromApiKey(cleanKey);
+  if (!provider) {
+    return {
+      ok: false,
+      reason: 'unrecognized_format',
+      message:
+        'Geçersiz API anahtarı formatı. Google AI Studio (AIza...), OpenAI (sk-...) veya Anthropic (sk-ant-...) anahtarı gir.',
+    };
+  }
+  const minLen = provider === 'gemini' ? 30 : 32;
+  if (cleanKey.length < minLen) {
+    return {
+      ok: false,
+      reason: 'too_short',
+      message: 'Geçersiz API anahtarı. Eksik veya hatalı bir anahtar girdin.',
+    };
+  }
+  return { ok: true, provider, cleanKey };
 }

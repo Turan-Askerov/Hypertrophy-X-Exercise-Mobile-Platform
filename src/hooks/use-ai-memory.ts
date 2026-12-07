@@ -17,6 +17,17 @@ export const DEFAULT_AI_MEMORY_SETTINGS: AIMemorySettings = {
   memory_enabled: true,
   personal_profile_notes: '',
   coach_instructions: '',
+  explanation_level: 'simple',
+  coach_tone: 'supportive',
+  athlete_profile: {
+    training_time: '',
+    session_duration: '',
+    sleep_tempo: '',
+    training_styles: [],
+  },
+  analysis_range: '3months',
+  include_health: true,
+  include_nutrition: true,
 };
 
 export function useAIMemory() {

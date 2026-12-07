@@ -203,6 +203,12 @@ test('form_reset memory resets exercise progression baseline (50 kg -> 30 kg -> 
     includeHealth: true,
     memoryEnabled: true,
     personalProfileNotes: 'Sabah 07:00 çalışıyorum.',
+    athleteProfile: {
+      training_time: 'Sabah',
+      session_duration: '60 dk',
+      sleep_tempo: 'Düzenli (7-9 sa)',
+      training_styles: ['Dengeli (8-12)', 'Serbest Ağırlık'],
+    },
     memories,
   });
 
@@ -217,6 +223,9 @@ test('form_reset memory resets exercise progression baseline (50 kg -> 30 kg -> 
 
   const promptText = formatTrainingContextForPrompt(ctx);
   assert.match(promptText, /Kalıcı Koç Hafızası & Kişisel Sporcu Notları/);
+  assert.match(promptText, /Tercih Edilen Antrenman Saati: Sabah/);
+  assert.match(promptText, /Hedef Seans Süresi: 60 dk/);
+  assert.match(promptText, /Antrenman Tarzı: Dengeli \(8-12\), Serbest Ağırlık/);
   assert.match(promptText, /Sabah 07:00 çalışıyorum/);
   assert.match(promptText, /\[Form Reset:/);
 

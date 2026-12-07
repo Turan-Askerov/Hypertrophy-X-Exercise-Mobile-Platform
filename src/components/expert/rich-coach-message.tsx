@@ -15,7 +15,6 @@ import Reanimated, {
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
-  withDelay,
   withRepeat,
   withSequence,
   withTiming,
@@ -27,6 +26,7 @@ import Svg, {
   LinearGradient,
   Polygon,
   Polyline,
+  Rect,
   Stop,
 } from 'react-native-svg';
 
@@ -50,7 +50,7 @@ import {
   type VisualPlaceholderBlock,
 } from '@/lib/ai-rich-message';
 
-const STREAM_EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
+const STREAM_EASE_OUT = Easing.bezier(0.22, 1, 0.36, 1);
 
 const C = {
   bg: '#080B14',
@@ -157,79 +157,266 @@ function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
 }
 
+function renderStyledRunSpan(
+  run: InlineTextRun,
+  key: React.Key,
+  overrideColor?: string
+): React.ReactNode {
+  if (run.type === 'bold') {
+    return (
+      <Text
+        key={key}
+        style={[styles.inlineBold, overrideColor ? { color: overrideColor } : null]}
+      >
+        {run.text}
+      </Text>
+    );
+  }
+  if (run.type === 'code') {
+    return (
+      <Text
+        key={key}
+        style={[styles.inlineCode, overrideColor ? { color: overrideColor } : null]}
+      >
+        {` ${run.text} `}
+      </Text>
+    );
+  }
+  if (overrideColor) {
+    return (
+      <Text key={key} style={{ color: overrideColor }}>
+        {run.text}
+      </Text>
+    );
+  }
+  return <React.Fragment key={key}>{run.text}</React.Fragment>;
+}
+
 function InlineRunsText({
   runs,
   style,
+  streamingWave = false,
 }: {
   runs: InlineTextRun[];
   style?: StyleProp<TextStyle>;
+  streamingWave?: boolean;
 }) {
-  return (
-    <Text style={style}>
-      {runs.map((run, idx) => {
-        if (run.type === 'bold') {
-          return (
-            <Text key={idx} style={styles.inlineBold}>
-              {run.text}
-            </Text>
-          );
-        }
-        if (run.type === 'code') {
-          return (
-            <Text key={idx} style={styles.inlineCode}>
-              {` ${run.text} `}
-            </Text>
-          );
-        }
-        return <React.Fragment key={idx}>{run.text}</React.Fragment>;
-      })}
-    </Text>
-  );
+  if (!streamingWave) {
+    return (
+      <Text style={style}>
+        {runs.map((run, idx) => renderStyledRunSpan(run, idx))}
+      </Text>
+    );
+  }
+
+  let totalLen = 0;
+  for (const run of runs) totalLen += run.text.length;
+
+  if (totalLen <= 4) {
+    return (
+      <Text style={style}>
+        {runs.map((run, idx) => renderStyledRunSpan(run, idx, 'rgba(248, 250, 252, 0.38)'))}
+      </Text>
+    );
+  }
+
+  const tailWindow = Math.min(28, Math.max(10, Math.floor(totalLen * 0.45)));
+  const midCutoff = Math.max(0, totalLen - tailWindow);
+  const tipCutoff = Math.max(midCutoff, totalLen - Math.ceil(tailWindow * 0.45));
+
+  const nodes: React.ReactNode[] = [];
+  let cursor = 0;
+
+  runs.forEach((run, rIdx) => {
+    const start = cursor;
+    const end = cursor + run.text.length;
+    cursor = end;
+
+    const slices: { from: number; to: number; color?: string }[] = [
+      { from: start, to: Math.min(end, midCutoff) },
+      {
+        from: Math.max(start, midCutoff),
+        to: Math.min(end, tipCutoff),
+        color: 'rgba(248, 250, 252, 0.72)',
+      },
+      {
+        from: Math.max(start, tipCutoff),
+        to: end,
+        color: 'rgba(248, 250, 252, 0.34)',
+      },
+    ];
+
+    slices.forEach((seg, sIdx) => {
+      if (seg.to <= seg.from) return;
+      const sliceText = run.text.slice(seg.from - start, seg.to - start);
+      nodes.push(
+        renderStyledRunSpan(
+          { type: run.type, text: sliceText },
+          `${rIdx}-${sIdx}`,
+          seg.color
+        )
+      );
+    });
+  });
+
+  return <Text style={style}>{nodes}</Text>;
 }
 
-function HeadingRenderer({ block }: { block: HeadingBlock }) {
+function HeadingRenderer({
+  block,
+  streamingWave,
+}: {
+  block: HeadingBlock;
+  streamingWave: boolean;
+}) {
   if (block.level === 1) {
     return (
       <View style={styles.h1Row}>
         <View style={styles.h1Accent} />
-        <InlineRunsText runs={block.runs} style={styles.h1Text} />
+        <InlineRunsText runs={block.runs} style={styles.h1Text} streamingWave={streamingWave} />
       </View>
     );
   }
   if (block.level === 2) {
-    return <InlineRunsText runs={block.runs} style={styles.h2Text} />;
+    return <InlineRunsText runs={block.runs} style={styles.h2Text} streamingWave={streamingWave} />;
   }
-  return <InlineRunsText runs={block.runs} style={styles.h3Text} />;
+  return <InlineRunsText runs={block.runs} style={styles.h3Text} streamingWave={streamingWave} />;
 }
 
-function ParagraphRenderer({ block }: { block: ParagraphBlock }) {
-  return <InlineRunsText runs={block.runs} style={styles.paragraphText} />;
-}
+function ParagraphRenderer({
+  block,
+  isStreaming,
+  isTailBlock,
+  reducedMotion,
+}: {
+  block: ParagraphBlock;
+  isStreaming: boolean;
+  isTailBlock: boolean;
+  reducedMotion: boolean;
+}) {
+  const wave = isStreaming && isTailBlock && !reducedMotion;
 
-function BulletListRenderer({ block }: { block: BulletListBlock }) {
+  if (!isStreaming || !block.text.includes('\n')) {
+    return (
+      <InlineRunsText
+        runs={block.runs}
+        style={styles.paragraphText}
+        streamingWave={wave}
+      />
+    );
+  }
+
+  const lineParts = block.text.split('\n');
   return (
-    <View style={styles.listWrap}>
-      {block.items.map((item, idx) => (
-        <View key={idx} style={styles.listRow}>
-          <View style={styles.bulletDot} />
-          <InlineRunsText runs={item.runs} style={styles.listItemText} />
-        </View>
+    <View style={styles.paraLineStack}>
+      {lineParts.map((lineText, idx) => (
+        <Reanimated.View
+          key={`pl-${idx}`}
+          entering={
+            reducedMotion
+              ? FadeIn.duration(140)
+              : FadeInDown.duration(300).easing(STREAM_EASE_OUT)
+          }
+        >
+          <InlineRunsText
+            runs={parseInlineRuns(lineText)}
+            style={styles.paragraphText}
+            streamingWave={wave && idx === lineParts.length - 1}
+          />
+        </Reanimated.View>
       ))}
     </View>
   );
 }
 
-function OrderedListRenderer({ block }: { block: OrderedListBlock }) {
+function BulletListRenderer({
+  block,
+  isStreaming,
+  isTailBlock,
+  reducedMotion,
+}: {
+  block: BulletListBlock;
+  isStreaming: boolean;
+  isTailBlock: boolean;
+  reducedMotion: boolean;
+}) {
+  const wave = isStreaming && isTailBlock && !reducedMotion;
+
   return (
     <View style={styles.listWrap}>
-      {block.items.map((item, idx) => (
-        <View key={idx} style={styles.listRow}>
-          <View style={styles.orderBadge}>
-            <Text style={styles.orderBadgeText}>{item.index}</Text>
+      {block.items.map((item, idx) => {
+        const isLastItem = idx === block.items.length - 1;
+        const row = (
+          <View key={isStreaming ? undefined : idx} style={styles.listRow}>
+            <View style={styles.bulletDot} />
+            <InlineRunsText
+              runs={item.runs}
+              style={styles.listItemText}
+              streamingWave={wave && isLastItem}
+            />
           </View>
-          <InlineRunsText runs={item.runs} style={styles.listItemText} />
-        </View>
-      ))}
+        );
+        if (!isStreaming) return row;
+        return (
+          <Reanimated.View
+            key={`bl-${idx}`}
+            entering={
+              reducedMotion
+                ? FadeIn.duration(150)
+                : FadeInDown.duration(300).easing(STREAM_EASE_OUT)
+            }
+          >
+            {row}
+          </Reanimated.View>
+        );
+      })}
+    </View>
+  );
+}
+
+function OrderedListRenderer({
+  block,
+  isStreaming,
+  isTailBlock,
+  reducedMotion,
+}: {
+  block: OrderedListBlock;
+  isStreaming: boolean;
+  isTailBlock: boolean;
+  reducedMotion: boolean;
+}) {
+  const wave = isStreaming && isTailBlock && !reducedMotion;
+
+  return (
+    <View style={styles.listWrap}>
+      {block.items.map((item, idx) => {
+        const isLastItem = idx === block.items.length - 1;
+        const row = (
+          <View key={isStreaming ? undefined : idx} style={styles.listRow}>
+            <View style={styles.orderBadge}>
+              <Text style={styles.orderBadgeText}>{item.index}</Text>
+            </View>
+            <InlineRunsText
+              runs={item.runs}
+              style={styles.listItemText}
+              streamingWave={wave && isLastItem}
+            />
+          </View>
+        );
+        if (!isStreaming) return row;
+        return (
+          <Reanimated.View
+            key={`ol-${idx}`}
+            entering={
+              reducedMotion
+                ? FadeIn.duration(150)
+                : FadeInDown.duration(280).easing(STREAM_EASE_OUT)
+            }
+          >
+            {row}
+          </Reanimated.View>
+        );
+      })}
     </View>
   );
 }
@@ -724,7 +911,15 @@ function ActionPlanRenderer({ block }: { block: ActionPlanBlockData }) {
 
 const DELTA_CELL_RE = /^([+-])\s*\d+(?:[.,]\d+)?%$/;
 
-function TableRenderer({ block }: { block: RichTableBlock }) {
+function TableRenderer({
+  block,
+  isStreaming,
+  reducedMotion,
+}: {
+  block: RichTableBlock;
+  isStreaming: boolean;
+  reducedMotion: boolean;
+}) {
   const columnWidths = block.headers.map((header, colIdx) => {
     let maxLen = header.length;
     for (const row of block.rows) {
@@ -755,67 +950,82 @@ function TableRenderer({ block }: { block: RichTableBlock }) {
             ))}
           </View>
 
-          {block.rows.map((row, rowIdx) => (
-            <View
-              key={`r-${rowIdx}`}
-              style={[
-                styles.tableDataRow,
-                rowIdx % 2 === 1 ? styles.rowStripe : null,
-              ]}
-            >
-              {block.headers.map((_, colIdx) => {
-                const rawCell = row[colIdx] ?? '';
-                const trimmed = rawCell.trim();
-                const deltaMatch = DELTA_CELL_RE.exec(trimmed);
+          {block.rows.map((row, rowIdx) => {
+            const rowNode = (
+              <View
+                key={isStreaming ? undefined : `r-${rowIdx}`}
+                style={[
+                  styles.tableDataRow,
+                  rowIdx % 2 === 1 ? styles.rowStripe : null,
+                ]}
+              >
+                {block.headers.map((_, colIdx) => {
+                  const rawCell = row[colIdx] ?? '';
+                  const trimmed = rawCell.trim();
+                  const deltaMatch = DELTA_CELL_RE.exec(trimmed);
 
-                return (
-                  <View
-                    key={`c-${rowIdx}-${colIdx}`}
-                    style={[styles.tableCell, { width: columnWidths[colIdx] }]}
-                  >
-                    {deltaMatch ? (
-                      <View
-                        style={[
-                          styles.deltaPill,
-                          deltaMatch[1] === '+'
-                            ? {
-                                backgroundColor: C.emeraldBg,
-                                borderColor: C.emeraldBorder,
-                              }
-                            : {
-                                backgroundColor: C.dangerBg,
-                                borderColor: C.dangerBorder,
-                              },
-                        ]}
-                      >
-                        <Text
+                  return (
+                    <View
+                      key={`c-${rowIdx}-${colIdx}`}
+                      style={[styles.tableCell, { width: columnWidths[colIdx] }]}
+                    >
+                      {deltaMatch ? (
+                        <View
                           style={[
-                            styles.deltaPillText,
-                            {
-                              color:
-                                deltaMatch[1] === '+'
-                                  ? C.emeraldLight
-                                  : C.dangerLight,
-                            },
+                            styles.deltaPill,
+                            deltaMatch[1] === '+'
+                              ? {
+                                  backgroundColor: C.emeraldBg,
+                                  borderColor: C.emeraldBorder,
+                                }
+                              : {
+                                  backgroundColor: C.dangerBg,
+                                  borderColor: C.dangerBorder,
+                                },
                           ]}
                         >
-                          {trimmed}
-                        </Text>
-                      </View>
-                    ) : (
-                      <InlineRunsText
-                        runs={parseInlineRuns(rawCell)}
-                        style={[
-                          styles.tableCellText,
-                          colIdx === 0 ? styles.tableCellPrimary : null,
-                        ]}
-                      />
-                    )}
-                  </View>
-                );
-              })}
-            </View>
-          ))}
+                          <Text
+                            style={[
+                              styles.deltaPillText,
+                              {
+                                color:
+                                  deltaMatch[1] === '+'
+                                    ? C.emeraldLight
+                                    : C.dangerLight,
+                              },
+                            ]}
+                          >
+                            {trimmed}
+                          </Text>
+                        </View>
+                      ) : (
+                        <InlineRunsText
+                          runs={parseInlineRuns(rawCell)}
+                          style={[
+                            styles.tableCellText,
+                            colIdx === 0 ? styles.tableCellPrimary : null,
+                          ]}
+                        />
+                      )}
+                    </View>
+                  );
+                })}
+              </View>
+            );
+            if (!isStreaming) return rowNode;
+            return (
+              <Reanimated.View
+                key={`tr-${rowIdx}`}
+                entering={
+                  reducedMotion
+                    ? FadeIn.duration(140)
+                    : FadeIn.duration(260).easing(STREAM_EASE_OUT)
+                }
+              >
+                {rowNode}
+              </Reanimated.View>
+            );
+          })}
         </View>
       </ScrollView>
     </View>
@@ -869,50 +1079,47 @@ function VisualPlaceholderRenderer({ block }: { block: VisualPlaceholderBlock })
   );
 }
 
-function StreamTailDot({
-  delayMs,
+function StreamingFadeVeil({
+  active,
   reducedMotion,
 }: {
-  delayMs: number;
+  active: boolean;
   reducedMotion: boolean;
 }) {
-  const opacity = useSharedValue(0.3);
+  const gradId = useId();
+  const veilOpacity = useSharedValue(active ? 1 : 0);
 
   useEffect(() => {
+    const target = active ? 1 : 0;
     if (reducedMotion) {
-      opacity.set(0.7);
+      veilOpacity.set(target);
       return;
     }
-    opacity.set(
-      withDelay(
-        delayMs,
-        withRepeat(
-          withSequence(
-            withTiming(1, { duration: 420, easing: Easing.inOut(Easing.sin) }),
-            withTiming(0.25, { duration: 480, easing: Easing.inOut(Easing.sin) })
-          ),
-          -1,
-          false
-        )
-      )
+    veilOpacity.set(
+      withTiming(target, {
+        duration: active ? 120 : 280,
+        easing: STREAM_EASE_OUT,
+      })
     );
-  }, [delayMs, opacity, reducedMotion]);
+  }, [active, reducedMotion, veilOpacity]);
 
-  const animStyle = useAnimatedStyle(() => ({
-    opacity: opacity.get(),
+  const veilStyle = useAnimatedStyle(() => ({
+    opacity: veilOpacity.get(),
   }));
 
-  return <Reanimated.View style={[styles.streamTailDot, animStyle]} />;
-}
-
-function StreamingTailPulse() {
-  const reducedMotion = useReducedMotion();
   return (
-    <View style={styles.streamTailRow}>
-      <StreamTailDot delayMs={0} reducedMotion={reducedMotion} />
-      <StreamTailDot delayMs={140} reducedMotion={reducedMotion} />
-      <StreamTailDot delayMs={280} reducedMotion={reducedMotion} />
-    </View>
+    <Reanimated.View pointerEvents="none" style={[styles.streamFadeVeil, veilStyle]}>
+      <Svg width="100%" height="100%">
+        <Defs>
+          <LinearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0" stopColor={C.card} stopOpacity="0" />
+            <Stop offset="0.55" stopColor={C.card} stopOpacity="0.62" />
+            <Stop offset="1" stopColor={C.card} stopOpacity="0.96" />
+          </LinearGradient>
+        </Defs>
+        <Rect width="100%" height="100%" fill={`url(#${gradId})`} />
+      </Svg>
+    </Reanimated.View>
   );
 }
 
@@ -932,8 +1139,8 @@ function AnimatedBlockSlot({
     <Reanimated.View
       entering={
         reducedMotion
-          ? FadeIn.duration(150)
-          : FadeInDown.duration(210).easing(STREAM_EASE_OUT)
+          ? FadeIn.duration(160)
+          : FadeInDown.duration(340).easing(STREAM_EASE_OUT)
       }
     >
       {children}
@@ -941,16 +1148,43 @@ function AnimatedBlockSlot({
   );
 }
 
-function renderBlock(block: CoachMessageBlock): React.ReactNode {
+function renderBlock(
+  block: CoachMessageBlock,
+  isStreaming: boolean,
+  isTailBlock: boolean,
+  reducedMotion: boolean
+): React.ReactNode {
+  const wave = isStreaming && isTailBlock && !reducedMotion;
   switch (block.type) {
     case 'heading':
-      return <HeadingRenderer block={block} />;
+      return <HeadingRenderer block={block} streamingWave={wave} />;
     case 'paragraph':
-      return <ParagraphRenderer block={block} />;
+      return (
+        <ParagraphRenderer
+          block={block}
+          isStreaming={isStreaming}
+          isTailBlock={isTailBlock}
+          reducedMotion={reducedMotion}
+        />
+      );
     case 'bullet_list':
-      return <BulletListRenderer block={block} />;
+      return (
+        <BulletListRenderer
+          block={block}
+          isStreaming={isStreaming}
+          isTailBlock={isTailBlock}
+          reducedMotion={reducedMotion}
+        />
+      );
     case 'ordered_list':
-      return <OrderedListRenderer block={block} />;
+      return (
+        <OrderedListRenderer
+          block={block}
+          isStreaming={isStreaming}
+          isTailBlock={isTailBlock}
+          reducedMotion={reducedMotion}
+        />
+      );
     case 'callout':
       return <CalloutRenderer block={block} />;
     case 'kpi_row':
@@ -964,7 +1198,13 @@ function renderBlock(block: CoachMessageBlock): React.ReactNode {
     case 'action_plan':
       return <ActionPlanRenderer block={block} />;
     case 'table':
-      return <TableRenderer block={block} />;
+      return (
+        <TableRenderer
+          block={block}
+          isStreaming={isStreaming}
+          reducedMotion={reducedMotion}
+        />
+      );
     case 'visual_placeholder':
       return <VisualPlaceholderRenderer block={block} />;
   }
@@ -998,7 +1238,7 @@ export const RichCoachMessage = React.memo(function RichCoachMessage({
     if (!animate || isStreaming) return;
     const timer = setTimeout(() => {
       onDoneRef.current?.();
-    }, 220);
+    }, 240);
     return () => clearTimeout(timer);
   }, [animate, content, isStreaming]);
 
@@ -1008,6 +1248,7 @@ export const RichCoachMessage = React.memo(function RichCoachMessage({
 
   const lastBlock = blocks[blocks.length - 1];
   const shouldAnimateBlocks = animate || isStreaming;
+  const showFadeVeil = isStreaming && lastBlock?.type !== 'visual_placeholder';
 
   return (
     <View style={styles.root}>
@@ -1017,19 +1258,28 @@ export const RichCoachMessage = React.memo(function RichCoachMessage({
           shouldAnimate={shouldAnimateBlocks}
           reducedMotion={reducedMotion}
         >
-          {renderBlock(block)}
+          {renderBlock(block, isStreaming, index === blocks.length - 1, reducedMotion)}
         </AnimatedBlockSlot>
       ))}
-      {isStreaming && lastBlock?.type !== 'visual_placeholder' ? (
-        <StreamingTailPulse />
-      ) : null}
+      <StreamingFadeVeil active={showFadeVeil} reducedMotion={reducedMotion} />
     </View>
   );
 });
 
 const styles = StyleSheet.create({
   root: {
+    position: 'relative',
     gap: 10,
+  },
+  paraLineStack: {
+    gap: 4,
+  },
+  streamFadeVeil: {
+    position: 'absolute',
+    left: -12,
+    right: -12,
+    bottom: -11,
+    height: 34,
   },
   blockSection: {
     gap: 6,
@@ -1565,17 +1815,5 @@ const styles = StyleSheet.create({
   },
   placeholderBarMid: {
     width: '58%',
-  },
-  streamTailRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingTop: 2,
-  },
-  streamTailDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-    backgroundColor: C.purpleLight,
   },
 });

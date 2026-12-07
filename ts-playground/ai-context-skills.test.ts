@@ -8,6 +8,7 @@ import {
 } from '../src/lib/ai-context-builder.ts';
 import {
   buildCoachSystemPrompt,
+  formatUserMessageWithStyleOverride,
   getDefaultEnabledSkillIds,
 } from '../src/lib/ai-skills.ts';
 import type { ExpertDataState } from '../src/types/expert.ts';
@@ -442,32 +443,41 @@ test('buildCoachSystemPrompt covers all 3 tones, hx-block schemas, hypertrophy-o
   const jsonText = formatTrainingContextJson(ctx);
   assert.equal(JSON.parse(jsonText).range_label, 'Son 3 Ay');
 
-  const sciPrompt = buildCoachSystemPrompt({
+  const simpleSupportivePrompt = buildCoachSystemPrompt({
     userContextText: compactPromptText,
-    coachTone: 'scientific',
+    explanationLevel: 'simple',
+    coachTone: 'supportive',
+    appLanguage: 'tr',
   });
-  const concisePrompt = buildCoachSystemPrompt({
+  const balancedConcisePrompt = buildCoachSystemPrompt({
     userContextText: compactPromptText,
+    explanationLevel: 'balanced',
     coachTone: 'concise',
   });
-  const motivPrompt = buildCoachSystemPrompt({
+  const technicalDisciplinedPrompt = buildCoachSystemPrompt({
     userContextText: compactPromptText,
-    coachTone: 'strict',
+    explanationLevel: 'technical',
+    coachTone: 'disciplined',
   });
 
-  assert.match(sciPrompt, /KOÇ ÜSLUBU \(BİLİMSEL\)/);
-  assert.match(sciPrompt, /📊/);
-  assert.match(concisePrompt, /KOÇ ÜSLUBU \(KISA & NET\)/);
-  assert.match(concisePrompt, /⚡/);
-  assert.match(motivPrompt, /KOÇ ÜSLUBU \(MOTİVASYONLU\)/);
-  assert.match(motivPrompt, /🔥/);
+  assert.match(simpleSupportivePrompt, /ANLATIM DİLİ \(SADE/);
+  assert.match(simpleSupportivePrompt, /KOÇ TAVRI \(DESTEKLEYİCİ\)/);
+  assert.match(simpleSupportivePrompt, /UYGULAMA DİLİ KURALI:.*"Türkçe"/);
+  assert.match(balancedConcisePrompt, /ANLATIM DİLİ \(DENGELİ/);
+  assert.match(balancedConcisePrompt, /KOÇ TAVRI \(KISA & NET\)/);
+  assert.match(technicalDisciplinedPrompt, /ANLATIM DİLİ \(TEKNİK/);
+  assert.match(technicalDisciplinedPrompt, /KOÇ TAVRI \(DİSİPLİNLİ\)/);
+
+  // Legacy coachTone identifiers still map cleanly
+  const legacySci = buildCoachSystemPrompt({ coachTone: 'scientific' });
+  assert.match(legacySci, /KOÇ TAVRI \(DESTEKLEYİCİ\)/);
 
   for (const blockType of ['kpi_row', 'bar_chart', 'line_chart', 'comparison', 'action_plan']) {
-    assert.ok(sciPrompt.includes(blockType), `Expected schema for ${blockType}`);
+    assert.ok(simpleSupportivePrompt.includes(blockType), `Expected schema for ${blockType}`);
   }
-  assert.match(sciPrompt, /```hx-block```/);
-  assert.match(sciPrompt, /1\.6–2\.2 g\/kg/);
-  assert.match(sciPrompt, /definisyon \(cut\)/);
+  assert.match(simpleSupportivePrompt, /```hx-block```/);
+  assert.match(simpleSupportivePrompt, /1\.6–2\.2 g\/kg/);
+  assert.match(simpleSupportivePrompt, /definisyon \(cut\)/);
 });
 
 test('includeNutrition=false strips nutrition logs/targets and injects nutrition privacy directive', () => {
@@ -503,4 +513,35 @@ test('includeNutrition=false strips nutrition logs/targets and injects nutrition
   });
   assert.match(promptHidden, /includeNutrition=false/);
   assert.doesNotMatch(promptHidden, /HİPERTROFİ BESLENME VE KİLO YORUMU/);
+});
+
+test('mid-chat style switch places active style at end of system prompt and appends override tag on follow-up messages', () => {
+  const sys = buildCoachSystemPrompt({
+    userContextText: '### BAĞLAM\nDeneme',
+    explanationLevel: 'technical',
+    coachTone: 'concise',
+  });
+
+  // Style override block appears AFTER user context block so LLM recency prioritizes it
+  const ctxIdx = sys.indexOf('KULLANICI ANTRENMAN VE PERFORMANS BAĞLAMI');
+  const styleIdx = sys.indexOf('AKTİF KOÇ ÜSLUBU VE ANLATIM SEÇİMİ');
+  assert.ok(ctxIdx !== -1 && styleIdx > ctxIdx);
+  assert.match(sys, /SOHBET İÇİ ANLIK ÜSLUP ÖNCELİĞİ/);
+
+  // First message has no override suffix; follow-up message injects exact active style reminder
+  const firstMsg = formatUserMessageWithStyleOverride('Göğüs hacmim nasıl?', {
+    explanationLevel: 'simple',
+    coachTone: 'supportive',
+    hasPreviousHistory: false,
+  });
+  assert.equal(firstMsg, 'Göğüs hacmim nasıl?');
+
+  const followUpMsg = formatUserMessageWithStyleOverride('Şimdi teknik ve kısa özetle açıkla.', {
+    explanationLevel: 'technical',
+    coachTone: 'concise',
+    hasPreviousHistory: true,
+  });
+  assert.match(followUpMsg, /^Şimdi teknik ve kısa özetle açıkla\./);
+  assert.match(followUpMsg, /Anlatım Dili="Teknik"/);
+  assert.match(followUpMsg, /Koç Tavrı="Kısa & Net"/);
 });

@@ -294,10 +294,27 @@ export type AIMemoryCategory =
   | 'injury_context'
   | 'equipment_note';
 
+export type AIExplanationLevel = 'simple' | 'balanced' | 'technical';
+
+export type AICoachToneSetting = 'supportive' | 'concise' | 'disciplined';
+
+export interface AIAthleteProfile {
+  training_time: string;
+  session_duration: string;
+  sleep_tempo: string;
+  training_styles: string[];
+}
+
 export interface AIMemorySettings {
   memory_enabled: boolean;
   personal_profile_notes: string;
   coach_instructions: string;
+  explanation_level: AIExplanationLevel;
+  coach_tone: AICoachToneSetting;
+  athlete_profile: AIAthleteProfile;
+  analysis_range?: '3months' | 'yearly' | 'all';
+  include_health?: boolean;
+  include_nutrition?: boolean;
   updated_at?: string;
 }
 
@@ -325,6 +342,12 @@ export interface AIMemorySettingsUpdateRequest {
   memory_enabled?: boolean;
   personal_profile_notes?: string;
   coach_instructions?: string;
+  explanation_level?: AIExplanationLevel;
+  coach_tone?: AICoachToneSetting;
+  athlete_profile?: AIAthleteProfile;
+  analysis_range?: '3months' | 'yearly' | 'all';
+  include_health?: boolean;
+  include_nutrition?: boolean;
 }
 
 export interface AIMemorySettingsResponse {

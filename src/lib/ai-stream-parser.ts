@@ -42,6 +42,7 @@ export interface BuildThinkingStagesParams {
   analysisRange: AIAnalysisRangeOption;
   includeHealth: boolean;
   includeNutrition?: boolean;
+  appLanguage?: string;
 }
 
 /**
@@ -223,7 +224,9 @@ export function buildThinkingStages({
   analysisRange,
   includeHealth,
   includeNutrition = true,
+  appLanguage = 'tr',
 }: BuildThinkingStagesParams): ThinkingStage[] {
+  void appLanguage;
   const q = prompt.toLocaleLowerCase('tr-TR');
   const rangePhrase = getRangePhrase(analysisRange);
 
@@ -232,7 +235,7 @@ export function buildThinkingStages({
       q
     );
   const isStrengthOrPlateau =
-    /e1rm|plato|güç|guc|progressive|overload|progresyon|ağırlık|agirlik|tekrar|rir|rpe|rekor|pr\b/.test(
+    /e1rm|plato|güç|guc|duraklama|progressive|overload|progresyon|ağırlık|agirlik|tekrar|rir|rpe|rekor|pr\b/.test(
       q
     );
   const isNutrition =
@@ -244,47 +247,47 @@ export function buildThinkingStages({
 
   const stages: ThinkingStage[] = [
     {
-      headline: 'Kapsamlı bir şekilde düşünülüyor...',
-      detail: `${rangePhrase} hipertrofi seansların, set hacmin ve egzersiz kayıtların taranıyor`,
-      sourceLabel: 'Hipertrofi Veri Motoru',
+      headline: 'Antrenman geçmişin taranıyor...',
+      detail: `${rangePhrase} antrenman kayıtların, set dağılımın ve ağırlık geçmişin inceleniyor`,
+      sourceLabel: 'Antrenman Veri Motoru',
       sourceIcon: 'engine',
     },
   ];
 
   if (isVolume) {
     stages.push({
-      headline: 'Kas grubu hacim dengesi inceleniyor...',
-      detail: `${rangePhrase} direkt set dağılımın bilimsel MEV / MAV / MRV hipertrofi eşikleriyle kıyaslanıyor`,
-      sourceLabel: 'MEV / MAV Hacim Modeli',
+      headline: 'Kas grubu set dengesi kontrol ediliyor...',
+      detail: `${rangePhrase} haftalık set sayıların ideal gelişim aralıklarıyla karşılaştırılıyor`,
+      sourceLabel: 'Haftalık Set Dengesi',
       sourceIcon: 'volume',
     });
   }
 
   if (isStrengthOrPlateau) {
     stages.push({
-      headline: 'Kuvvet ve plato sinyalleri hesaplanıyor...',
-      detail: `${rangePhrase} e1RM eğrilerin, RIR ortalamaların ve progressive overload ivmen analiz ediliyor`,
-      sourceLabel: 'e1RM & Progresyon',
+      headline: 'Güç gelişimi ve duraklamalar inceleniyor...',
+      detail: `${rangePhrase} tahmini maksimum güç eğrilerin, set zorluğun ve artış hızın ölçülüyor`,
+      sourceLabel: 'Güç Gelişimi & Trend',
       sourceIcon: 'trend',
     });
   }
 
   if (isNutrition && includeNutrition) {
     stages.push({
-      headline: 'Beslenme ve anabolik uyum kontrol ediliyor...',
-      detail: 'Protein sentezi aralığı (~1.6–2.2 g/kg), kalori yeterliliği ve vücut ağırlığı trendin eşleştiriliyor',
-      sourceLabel: 'Hipertrofi Beslenme',
+      headline: 'Beslenme ve kas gelişimi uyumu değerlendiriliyor...',
+      detail: 'Günlük protein, kalori dengesi ve kilo değişimin antrenman yoğunluğunla eşleştiriliyor',
+      sourceLabel: 'Beslenme & Enerji',
       sourceIcon: 'nutrition',
     });
   }
 
   if (isRecoveryOrInjury) {
     stages.push({
-      headline: 'Toparlanma ve yük yönetimi değerlendiriliyor...',
+      headline: 'Toparlanma ve yorgunluk sinyalleri kontrol ediliyor...',
       detail: includeHealth
-        ? 'Performans düşüşü sinyalleri, aktif sakatlıklar ve kas ağrısı (DOMS) verilerin birlikte taranıyor'
-        : 'Performans düşüşü, set yoğunluğu ve RIR sinyallerin üzerinden toparlanma ihtiyacın inceleniyor',
-      sourceLabel: includeHealth ? 'Sakatlık & Toparlanma' : 'Toparlanma & Deload',
+        ? 'Performans düşüşleri, aktif hassasiyetler ve kas ağrısı kayıtların birlikte değerlendiriliyor'
+        : 'Performans düşüşleri, set yoğunluğu ve yorgunluk işaretlerin üzerinden dinlenme ihtiyacın ölçülüyor',
+      sourceLabel: includeHealth ? 'Sakatlık & Toparlanma' : 'Toparlanma & Yorgunluk',
       sourceIcon: includeHealth ? 'health' : 'trend',
     });
   }
@@ -292,29 +295,29 @@ export function buildThinkingStages({
   // Fill balanced stages when prompt is broad (e.g. "Hızlı Analiz" or general question)
   if (stages.length === 1) {
     stages.push({
-      headline: 'Hacim ve progresyon verileri kıyaslanıyor...',
-      detail: `${rangePhrase} kas grubu setlerin ile hareket bazlı e1RM değişimlerin bir araya getiriliyor`,
-      sourceLabel: 'MEV / MAV & e1RM',
+      headline: 'Set dengesi ve güç artışı kıyaslanıyor...',
+      detail: `${rangePhrase} kas grubu setlerin ile hareket bazlı ağırlık değişimlerin bir araya getiriliyor`,
+      sourceLabel: 'Hacim & Güç Analizi',
       sourceIcon: 'volume',
     });
     if (includeHealth) {
       stages.push({
-        headline: 'Ekipman ve sağlık filtreleri uygulanıyor...',
-        detail: 'Kayıtlı ekipman havuzun, sakatlık kısıtların ve güncel toparlanma durumun doğrulanıyor',
+        headline: 'Ekipman ve hassasiyet kayıtları doğrulanıyor...',
+        detail: 'Salondaki ekipmanların, aktif sakatlıkların ve güncel toparlanma durumun kontrol ediliyor',
         sourceLabel: 'Ekipman & Sağlık Verisi',
         sourceIcon: 'health',
       });
     } else if (includeNutrition) {
       stages.push({
-        headline: 'Toparlanma ve beslenme uyumu taranıyor...',
+        headline: 'Toparlanma ve beslenme uyumu inceleniyor...',
         detail: 'Günlük protein/kalori ortalamaların ile vücut ağırlığı trendin antrenman yükünle eşleştiriliyor',
         sourceLabel: 'Beslenme & Toparlanma',
         sourceIcon: 'nutrition',
       });
     } else {
       stages.push({
-        headline: 'Toparlanma ve RIR dengesi taranıyor...',
-        detail: 'Seans içi RIR ortalamaların, set yoğunluğun ve vücut ağırlığı trendin üzerinden yük dengesi inceleniyor',
+        headline: 'Toparlanma ve set zorluğu inceleniyor...',
+        detail: 'Set zorluğu ortalamaların, antrenman yoğunluğun ve kilo trendin üzerinden yük dengesi ölçülüyor',
         sourceLabel: 'Toparlanma & RIR',
         sourceIcon: 'trend',
       });
@@ -322,11 +325,136 @@ export function buildThinkingStages({
   }
 
   stages.push({
-    headline: 'Görsel analiz ve aksiyon planı hazırlanıyor...',
-    detail: 'Bulgular okunabilir grafikler, karşılaştırma tabloları ve net hipertrofi adımlarına dönüştürülüyor',
+    headline: 'Anlaşılır grafik ve aksiyon planı hazırlanıyor...',
+    detail: 'Sonuçlar sade açıklamalar, görsel grafikler ve sıradaki adım önerilerine dönüştürülüyor',
     sourceLabel: 'Görsel Koç Sentezi',
     sourceIcon: 'visual',
   });
 
   return stages;
+}
+
+export interface AdvanceStreamRevealParams {
+  target: string;
+  displayedLen: number;
+  dtMs: number;
+  isStreamDone: boolean;
+  carryBudget: number;
+}
+
+/**
+ * Time-based, frame-rate-independent word-by-word stream pacer.
+ * Ensures 60Hz, 90Hz, and 120Hz displays glide at the exact same calm reading pace
+ * (~185 chars/sec for prose) while fast-forwarding structured fences (`hx-block`) and
+ * instantly skipping hidden `hx-memory` fences.
+ */
+export function advanceStreamRevealCursor({
+  target,
+  displayedLen,
+  dtMs,
+  isStreamDone,
+  carryBudget,
+}: AdvanceStreamRevealParams): { nextLen: number; nextCarryBudget: number } {
+  const backlog = target.length - displayedLen;
+  if (backlog <= 0) {
+    return { nextLen: displayedLen, nextCarryBudget: 0 };
+  }
+
+  const clampedDt = Math.max(4, Math.min(48, Number.isFinite(dtMs) ? dtMs : 16.6));
+  const soFar = target.slice(0, displayedLen);
+
+  // Detect active fenced block
+  const lastFenceIdx = soFar.lastIndexOf('```');
+  let insideVisualFence = false;
+  let insideMemoryFence = false;
+
+  if (lastFenceIdx !== -1) {
+    const lineStart = soFar.lastIndexOf('\n', lastFenceIdx) + 1;
+    const isOpening = (soFar.match(/(?:^|\n)```/g)?.length ?? 0) % 2 === 1;
+    if (isOpening) {
+      const tagLine = target
+        .slice(lineStart, target.indexOf('\n', lastFenceIdx) === -1 ? target.length : target.indexOf('\n', lastFenceIdx))
+        .trim()
+        .toLowerCase();
+      if (tagLine.startsWith('```hx-memory')) {
+        insideMemoryFence = true;
+      } else {
+        insideVisualFence = true;
+      }
+    }
+  }
+
+  // Never waste visible time on hidden ```hx-memory blocks
+  if (insideMemoryFence) {
+    const closeIdx = target.indexOf('\n```', displayedLen);
+    if (closeIdx !== -1) {
+      return { nextLen: Math.min(target.length, closeIdx + 4), nextCarryBudget: 0 };
+    }
+    if (isStreamDone) {
+      return { nextLen: target.length, nextCarryBudget: 0 };
+    }
+    return { nextLen: target.length, nextCarryBudget: 0 };
+  }
+
+  // If the trailing hidden hx-memory block hasn't started displaying yet and stream is done, finish cleanly
+  if (isStreamDone && backlog <= 12) {
+    return { nextLen: target.length, nextCarryBudget: 0 };
+  }
+
+  const charsPerSec = insideVisualFence
+    ? 760
+    : backlog > 650
+      ? 280
+      : isStreamDone && backlog > 220
+        ? 250
+        : 185;
+
+  const updatedBudget = carryBudget + (charsPerSec * clampedDt) / 1000;
+  if (updatedBudget < 1 && !(isStreamDone && backlog <= 16)) {
+    return { nextLen: displayedLen, nextCarryBudget: updatedBudget };
+  }
+
+  const wholeSteps = Math.max(1, Math.floor(updatedBudget));
+  let candidateLen = Math.min(target.length, displayedLen + wholeSteps);
+
+  if (insideVisualFence) {
+    // Allow closing fence to snap in as soon as its closing ``` arrives
+    const closeFence = target.indexOf('\n```', displayedLen);
+    if (closeFence !== -1 && closeFence + 4 <= candidateLen + 40) {
+      candidateLen = Math.min(target.length, closeFence + 4);
+      return { nextLen: candidateLen, nextCarryBudget: 0 };
+    }
+    return { nextLen: candidateLen, nextCarryBudget: updatedBudget - (candidateLen - displayedLen) };
+  }
+
+  // Align prose step cleanly to the next word boundary so words glide in whole without jagged letter-cuts
+  if (candidateLen < target.length) {
+    const aheadLimit = Math.min(target.length, candidateLen + 10);
+    let snapped = false;
+    for (let k = candidateLen; k < aheadLimit; k += 1) {
+      const ch = target[k];
+      if (ch === ' ' || ch === '\n') {
+        candidateLen = k + 1;
+        snapped = true;
+        break;
+      }
+    }
+    // Avoid jumping way past a long word if word boundary wasn't hit soon
+    if (!snapped && wholeSteps < 4 && backlog > 24) {
+      // Wait for enough budget for next short word unless this is a continuous token
+      const ch = target[candidateLen];
+      if (ch && ch !== ' ' && ch !== '\n') {
+        for (let back = candidateLen - 1; back > displayedLen; back -= 1) {
+          if (target[back] === ' ' || target[back] === '\n') {
+            candidateLen = back + 1;
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  const consumed = candidateLen - displayedLen;
+  const remainingBudget = Math.max(-6, updatedBudget - consumed);
+  return { nextLen: candidateLen, nextCarryBudget: remainingBudget };
 }

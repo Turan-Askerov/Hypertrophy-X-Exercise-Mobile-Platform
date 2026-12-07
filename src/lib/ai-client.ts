@@ -3,9 +3,14 @@ import { fetch as expoFetch } from 'expo/fetch';
 import { Platform } from 'react-native';
 
 import {
+  detectAIProviderFromApiKey,
+  validateCustomApiKeyFormat,
+} from './ai-chat-state';
+import {
   createSseEventDecoder,
   extractProviderStreamDelta,
 } from './ai-stream-parser';
+export { detectAIProviderFromApiKey, validateCustomApiKeyFormat };
 
 export type AIProviderId = 'gemini' | 'openai' | 'anthropic';
 
@@ -67,13 +72,21 @@ export async function loadAIConfig(): Promise<AIConfigState> {
 
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<AIConfigState>;
+    const keyMode: AIKeySourceMode =
+      parsed.keyMode === 'custom_byok' ? 'custom_byok' : 'app_default';
+    const customApiKey = typeof parsed.customApiKey === 'string' ? parsed.customApiKey : '';
+    const parsedProvider: AIProviderId =
+      parsed.provider === 'openai' || parsed.provider === 'anthropic'
+        ? parsed.provider
+        : 'gemini';
+    const resolvedProvider =
+      keyMode === 'custom_byok'
+        ? (detectAIProviderFromApiKey(customApiKey) ?? parsedProvider)
+        : parsedProvider;
     return {
-      keyMode: parsed.keyMode === 'custom_byok' ? 'custom_byok' : 'app_default',
-      provider:
-        parsed.provider === 'openai' || parsed.provider === 'anthropic'
-          ? parsed.provider
-          : 'gemini',
-      customApiKey: typeof parsed.customApiKey === 'string' ? parsed.customApiKey : '',
+      keyMode,
+      provider: resolvedProvider,
+      customApiKey,
     };
   } catch {
     return fallback;
@@ -91,19 +104,99 @@ export async function saveAIConfig(config: AIConfigState): Promise<void> {
   await SecureStore.setItemAsync(STORAGE_KEY_CONFIG, serialized);
 }
 
+const STORAGE_KEY_PREFS = 'hypertrophy_ai_coach_prefs_v1';
+
+export interface StoredAICoachPreferences {
+  explanationLevel: 'simple' | 'balanced' | 'technical';
+  coachTone: 'supportive' | 'concise' | 'disciplined';
+  analysisRange: '3months' | 'yearly' | 'all';
+  includeHealthContext: boolean;
+  includeNutritionContext: boolean;
+}
+
+const DEFAULT_STORED_PREFS: StoredAICoachPreferences = {
+  explanationLevel: 'simple',
+  coachTone: 'supportive',
+  analysisRange: '3months',
+  includeHealthContext: true,
+  includeNutritionContext: true,
+};
+
+export async function loadAIPreferences(): Promise<StoredAICoachPreferences> {
+  try {
+    let raw: string | null = null;
+    if (Platform.OS === 'web') {
+      raw = typeof window !== 'undefined' ? window.localStorage.getItem(STORAGE_KEY_PREFS) : null;
+    } else {
+      raw = await SecureStore.getItemAsync(STORAGE_KEY_PREFS);
+    }
+    if (!raw) return DEFAULT_STORED_PREFS;
+    const parsed = JSON.parse(raw) as Partial<StoredAICoachPreferences>;
+    const explanationLevel =
+      parsed.explanationLevel === 'balanced' || parsed.explanationLevel === 'technical'
+        ? parsed.explanationLevel
+        : 'simple';
+    const rawTone = parsed.coachTone as string | undefined;
+    const coachTone =
+      rawTone === 'concise'
+        ? 'concise'
+        : rawTone === 'disciplined' || rawTone === 'strict'
+          ? 'disciplined'
+          : 'supportive';
+    const analysisRange =
+      parsed.analysisRange === 'yearly' || parsed.analysisRange === 'all'
+        ? parsed.analysisRange
+        : '3months';
+    return {
+      explanationLevel,
+      coachTone,
+      analysisRange,
+      includeHealthContext:
+        typeof parsed.includeHealthContext === 'boolean' ? parsed.includeHealthContext : true,
+      includeNutritionContext:
+        typeof parsed.includeNutritionContext === 'boolean'
+          ? parsed.includeNutritionContext
+          : true,
+    };
+  } catch {
+    return DEFAULT_STORED_PREFS;
+  }
+}
+
+export async function saveAIPreferences(prefs: StoredAICoachPreferences): Promise<void> {
+  try {
+    const serialized = JSON.stringify(prefs);
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(STORAGE_KEY_PREFS, serialized);
+      }
+      return;
+    }
+    await SecureStore.setItemAsync(STORAGE_KEY_PREFS, serialized);
+  } catch {
+    // Sessizce yoksay; backend DB zaten kalıcı kopyayı tutar
+  }
+}
+
 export function resolveEffectiveCredentials(config: AIConfigState): {
   provider: AIProviderId;
   model: string;
   apiKey: string;
   sourceLabel: string;
+  settingsValueLabel: string;
+  drawerPlanLabel: string;
 } {
   if (config.keyMode === 'custom_byok') {
-    const meta = AI_PROVIDER_META[config.provider];
+    const resolvedProvider =
+      detectAIProviderFromApiKey(config.customApiKey) ?? config.provider;
+    const meta = AI_PROVIDER_META[resolvedProvider];
     return {
-      provider: config.provider,
+      provider: resolvedProvider,
       model: meta.model,
       apiKey: config.customApiKey.trim(),
-      sourceLabel: `${meta.label} (Kendi Anahtarın)`,
+      sourceLabel: `${meta.label} · Kendi Anahtarın`,
+      settingsValueLabel: meta.label,
+      drawerPlanLabel: `${meta.label} · Kendi Anahtarın`,
     };
   }
 
@@ -113,7 +206,81 @@ export function resolveEffectiveCredentials(config: AIConfigState): {
     model: AI_PROVIDER_META.gemini.model,
     apiKey: envKey,
     sourceLabel: envKey ? 'Gemini · Hazır Anahtar' : 'Hazır Anahtar Tanımsız',
+    settingsValueLabel: 'Gemini 3.5',
+    drawerPlanLabel: 'Gemini 3.5 · Varsayılan',
   };
+}
+
+export async function verifyCustomApiKey(
+  apiKey: string
+): Promise<
+  | { ok: true; provider: AIProviderId; cleanKey: string }
+  | { ok: false; message: string }
+> {
+  const formatCheck = validateCustomApiKeyFormat(apiKey);
+  if (!formatCheck.ok) {
+    return { ok: false, message: formatCheck.message };
+  }
+
+  const { provider, cleanKey } = formatCheck;
+  const meta = AI_PROVIDER_META[provider];
+  const controller = new AbortController();
+  const timeout = setTimeout(() => {
+    controller.abort();
+  }, 8000);
+
+  try {
+    let res: Response;
+    if (provider === 'gemini') {
+      res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models?pageSize=1&key=${encodeURIComponent(cleanKey)}`,
+        { method: 'GET', signal: controller.signal }
+      );
+    } else if (provider === 'openai') {
+      res = await fetch('https://api.openai.com/v1/models', {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${cleanKey}` },
+        signal: controller.signal,
+      });
+    } else {
+      res = await fetch('https://api.anthropic.com/v1/models', {
+        method: 'GET',
+        headers: {
+          'x-api-key': cleanKey,
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-direct-browser-access': 'true',
+        },
+        signal: controller.signal,
+      });
+    }
+
+    if (res.ok || res.status === 429) {
+      return { ok: true, provider, cleanKey };
+    }
+    if (res.status === 400 || res.status === 401 || res.status === 403) {
+      return {
+        ok: false,
+        message: `Geçersiz ${meta.label} API anahtarı. Anahtarını kontrol edip tekrar dene.`,
+      };
+    }
+    return {
+      ok: false,
+      message: `${meta.label} servisi şu an yanıt vermiyor. Lütfen biraz sonra tekrar dene.`,
+    };
+  } catch {
+    if (controller.signal.aborted) {
+      return {
+        ok: false,
+        message: `${meta.label} doğrulaması zaman aşımına uğradı. İnternet bağlantını kontrol edip tekrar dene.`,
+      };
+    }
+    return {
+      ok: false,
+      message: 'API anahtarı doğrulanırken internet bağlantısı kurulamadı.',
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 function friendlyAiHttpError(status: number): string {
@@ -450,7 +617,12 @@ export async function sendCoachMessageStream({
         const { value, done } = await reader.read();
         if (done) break;
         if (value) {
-          const chunkText = textDecoder.decode(value, { stream: true });
+          let chunkText = '';
+          try {
+            chunkText = textDecoder.decode(value, { stream: true });
+          } catch {
+            chunkText = textDecoder.decode(value);
+          }
           if (chunkText) {
             consumePayloads(sseDecoder.push(chunkText));
           }

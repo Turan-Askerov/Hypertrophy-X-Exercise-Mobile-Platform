@@ -15,14 +15,29 @@ import {
   View,
   type ScrollViewInstance,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
-import Reanimated, { SlideInLeft } from 'react-native-reanimated';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Image } from 'expo-image';
+import { useFocusEffect, useRouter } from 'expo-router';
+import {
+  GestureDetector,
+  GestureHandlerRootView,
+  usePanGesture,
+} from 'react-native-gesture-handler';
+import Reanimated, {
+  Easing,
+  Extrapolation,
+  interpolate,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
 import { expertApi } from '@/api/expert';
 import { CoachThinkingPanel } from '@/components/expert/coach-thinking-panel';
-import { PersonalIntelligenceModal } from '@/components/expert/personal-intelligence-modal';
 import { RichCoachMessage } from '@/components/expert/rich-coach-message';
 import { ExpertPreferencesGateCard } from '@/components/expert/preferences-gate';
 import { TopNeonToast, type TopNeonToastTone } from '@/components/ui/top-neon-toast';
@@ -36,10 +51,13 @@ import { useBodyMeasurements, useUser } from '@/hooks/use-user';
 import { useWorkouts } from '@/hooks/use-workouts';
 import {
   computeSessionTitle,
+  consumeReopenAISettingsPanelOnReturn,
   DEFAULT_CHAT_TITLE,
+  detectAIProviderFromApiKey,
   getPersistedAIChatState,
   mergeSidebarSessions,
   resolveActiveSession,
+  setReopenAISettingsPanelOnReturn,
   updatePersistedAIChatState,
   type AIAnalysisRangeOption,
   type ChatMessageItem,
@@ -50,9 +68,12 @@ import {
   getEnvGeminiApiKey,
   isAbortError,
   loadAIConfig,
+  loadAIPreferences,
   resolveEffectiveCredentials,
   saveAIConfig,
+  saveAIPreferences,
   sendCoachMessageStream,
+  verifyCustomApiKey,
   type AIConfigState,
   type AIKeySourceMode,
   type AIProviderId,
@@ -68,12 +89,35 @@ import {
 } from '@/lib/ai-context-builder';
 import {
   buildCoachSystemPrompt,
+  COACH_TONE_LABELS,
+  COACH_TONE_ORDER,
+  EXPLANATION_LEVEL_LABELS,
+  EXPLANATION_LEVEL_ORDER,
+  formatUserMessageWithStyleOverride,
+  getCoachStylePreview,
+  normalizeCoachTone,
   type AICoachTone,
+  type AIExplanationLevel,
 } from '@/lib/ai-skills';
+import { advanceStreamRevealCursor } from '@/lib/ai-stream-parser';
 import { hasRequiredExpertPreferences } from '@/lib/expert-recommendation';
 
-const SCREEN_HEIGHT = Dimensions.get('screen').height;
 const INITIAL_WINDOW_HEIGHT = Dimensions.get('window').height;
+const INITIAL_DRAWER_WIDTH = Math.min(
+  Math.round(Dimensions.get('window').width * 0.82),
+  316
+);
+const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
+
+function projectVelocity(velocity: number, decelerationRate = 0.998): number {
+  'worklet';
+  return ((velocity / 1000) * decelerationRate) / (1 - decelerationRate);
+}
+
+function rubberband(overshoot: number, dimension: number, constant = 0.35): number {
+  'worklet';
+  return (overshoot * dimension * constant) / (dimension + constant * Math.abs(overshoot));
+}
 
 const C = {
   bg: '#080B14',
@@ -104,11 +148,11 @@ const C = {
 };
 
 const QUICK_PROMPTS = [
-  'Hacim & MEV/MAV analizi çıkar',
-  'Eksik kas gruplarım hangileri?',
-  'e1RM & plato trendimi grafikle',
-  'Beslenme ve hipertrofi uyumum nasıl?',
-  'Deload ve toparlanma durumum nedir?',
+  'Haftalık set dengemi analiz et',
+  'Hangi kas gruplarına ağırlık vermeliyim?',
+  'Güç gelişimimi ve duraklamaları göster',
+  'Beslenme ve kas gelişimi uyumum nasıl?',
+  'Dinlenme ve toparlanma durumum nedir?',
 ] as const;
 
 type WelcomeFeatureIconKey = 'volume' | 'plateau' | 'deload' | 'nutrition';
@@ -122,27 +166,27 @@ const WELCOME_FEATURES: readonly {
 }[] = [
   {
     id: 'volume',
-    label: 'Hacim & MEV Analizi',
+    label: 'Haftalık Set Dengesi',
     color: '#34D399',
     icon: 'volume',
     prompt:
-      'Kas gruplarımın haftalık set hacmini MEV/MAV/MRV eşiklerine göre grafik ve tablo ile analiz et.',
+      'Kas gruplarımın haftalık set sayılarını ideal gelişim aralıklarına göre grafik ve tabloyla analiz et.',
   },
   {
     id: 'plateau',
-    label: 'e1RM & Plato Trendi',
+    label: 'Güç Gelişimi & Trend',
     color: '#38BDF8',
     icon: 'plateau',
     prompt:
-      'Ana hareketlerimde e1RM ilerleme trendini grafikle göster, plato varsa somut yükleme planı öner.',
+      'Ana hareketlerimdeki güç artışı trendini grafikle göster; duraklama varsa sade bir ilerleme planı öner.',
   },
   {
     id: 'deload',
-    label: 'Toparlanma & Deload',
+    label: 'Toparlanma & Yorgunluk',
     color: '#FBBF24',
     icon: 'deload',
     prompt:
-      'Haftalık hacim, RIR ve toparlanma verilerime göre deload gerekip gerekmediğini analiz et.',
+      'Haftalık antrenman yoğunluğum, set zorluğum ve toparlanma verilerime göre ekstra dinlenmeye ihtiyacım var mı incele.',
   },
   {
     id: 'nutrition',
@@ -150,20 +194,13 @@ const WELCOME_FEATURES: readonly {
     color: '#C084FC',
     icon: 'nutrition',
     prompt:
-      'Günlük protein (g/kg), kalori ve vücut ağırlığı trendimin hipertrofi hedeflerimle uyumunu değerlendir.',
+      'Günlük protein, kalori ve kilo değişimimin kas gelişimi hedeflerimle uyumunu değerlendir.',
   },
 ];
 
 const QUICK_FULL_ANALYSIS_PROMPT =
-  'Seçili dönemdeki antrenman hacmimi (MEV/MAV), e1RM progresyonumu, beslenme ve toparlanma uyumumu görsel grafikler ve net bir aksiyon planıyla analiz et.';
+  'Seçili dönemdeki haftalık set dengemi, hareketlerdeki güç artışımı, beslenme ve toparlanma uyumumu anlaşılır grafikler ve net bir sonraki hafta planıyla analiz et.';
 
-const COACH_TONE_LABELS: Record<AICoachTone, string> = {
-  scientific: 'Bilimsel',
-  concise: 'Kısa & Net',
-  strict: 'Motivasyonlu',
-};
-
-const COACH_TONE_ORDER: readonly AICoachTone[] = ['scientific', 'concise', 'strict'];
 const ANALYSIS_RANGE_ORDER: readonly AIAnalysisRangeOption[] = ['3months', 'yearly', 'all'];
 const ANALYSIS_RANGE_LABELS: Record<AIAnalysisRangeOption, string> = {
   '3months': '3 Aylık',
@@ -264,6 +301,14 @@ function StopIcon({ color = '#FFFFFF', size = 13 }: { color?: string; size?: num
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill={color}>
       <Rect x="5" y="5" width="14" height="14" rx="3" />
+    </Svg>
+  );
+}
+
+function CloseIcon({ color = C.muted, size = 18 }: { color?: string; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
+      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M18 6L6 18M6 6l12 12" />
     </Svg>
   );
 }
@@ -431,6 +476,7 @@ function NutritionToggleIcon({ color = C.emeraldLight, size = 16 }: { color?: st
 
 export default function ExpertAnalysisScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { expertData, isLoading: expertLoading } = useExpertData();
   const { workouts } = useWorkouts();
   const { user } = useUser();
@@ -445,17 +491,12 @@ export default function ExpertAnalysisScreen() {
   const {
     settings: memorySettings,
     memories,
-    isLoadingMemory,
     updateSettingsMutation: updateMemorySettingsMutation,
-    createMemoryMutation,
-    updateMemoryMutation,
-    deleteMemoryMutation,
-    clearMemoriesMutation,
     syncMemoryMutation,
   } = useAIMemory();
 
   const chatScrollRef = useRef<ScrollViewInstance | null>(null);
-  const currentUserId = expertData?.user?.id ?? null;
+  const currentUserId = user?.id ?? expertData?.user?.id ?? null;
 
   // Sohbet oturumları (sayfadan çıkıp geri dönülse bile aktif sohbet bellekte korunur)
   const [activeSessionId, setActiveSessionId] = useState<string | null>(
@@ -481,10 +522,24 @@ export default function ExpertAnalysisScreen() {
   const streamTargetTextRef = useRef('');
   const streamDisplayedTextRef = useRef('');
   const streamDoneRef = useRef(false);
+  const streamLastFrameTimeRef = useRef(0);
+  const streamCarryBudgetRef = useRef(0);
   const streamDrainResolveRef = useRef<(() => void) | null>(null);
-  const isNearBottomRef = useRef(true);
+  const autoFollowStreamRef = useRef(true);
+  const userDraggingScrollRef = useRef(false);
+  const pendingInitialScrollSessionRef = useRef<string | null>(null);
+  const lastAutoScrolledSessionRef = useRef<string | null>(null);
+  const hasUserEditedPrefsRef = useRef(false);
 
   // Modallar & Kenar Çubuğu Arama / 3 Nokta & Alt Ayar Menüsü
+  const reducedMotion = useReducedMotion();
+  const drawerWidthSv = useSharedValue(INITIAL_DRAWER_WIDTH);
+  const drawerTranslateX = useSharedValue(-INITIAL_DRAWER_WIDTH);
+  const drawerPanContext = useSharedValue(0);
+  const drawerClosingRef = useRef(false);
+  const settingsGenieProgress = useSharedValue(0);
+  const chatTransitionProgress = useSharedValue(1);
+  const lastChatViewportKeyRef = useRef<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerSearchOpen, setDrawerSearchOpen] = useState(false);
   const [drawerSearchQuery, setDrawerSearchQuery] = useState('');
@@ -496,7 +551,7 @@ export default function ExpertAnalysisScreen() {
   const [renameText, setRenameText] = useState('');
   const [chatToDelete, setChatToDelete] = useState<SidebarChatItem | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [personalIntelOpen, setPersonalIntelOpen] = useState(false);
+  const [coachStyleModalOpen, setCoachStyleModalOpen] = useState(false);
   const { showErrorNotice } = useFeedback();
   const [toastState, setToastState] = useState<{
     visible: boolean;
@@ -565,9 +620,20 @@ export default function ExpertAnalysisScreen() {
   const [draftProvider, setDraftProvider] = useState<AIProviderId>('gemini');
   const [draftApiKey, setDraftApiKey] = useState('');
   const [showApiKey, setShowApiKey] = useState(false);
-  const [coachTone, setCoachTone] = useState<AICoachTone>(
-    () => getPersistedAIChatState().coachTone
+  const [isValidatingApiKey, setIsValidatingApiKey] = useState(false);
+  const [explanationLevel, setExplanationLevel] = useState<AIExplanationLevel>(
+    () => getPersistedAIChatState().explanationLevel
   );
+  const [coachTone, setCoachTone] = useState<AICoachTone>(
+    () => normalizeCoachTone(getPersistedAIChatState().coachTone)
+  );
+  const [draftExplanationLevel, setDraftExplanationLevel] = useState<AIExplanationLevel>(
+    () => getPersistedAIChatState().explanationLevel
+  );
+  const [draftCoachTone, setDraftCoachTone] = useState<AICoachTone>(
+    () => normalizeCoachTone(getPersistedAIChatState().coachTone)
+  );
+  const [syncedStyleStamp, setSyncedStyleStamp] = useState('');
   const [analysisRange, setAnalysisRange] = useState<AIAnalysisRangeOption>(
     () => getPersistedAIChatState().analysisRange
   );
@@ -577,6 +643,21 @@ export default function ExpertAnalysisScreen() {
   const [includeNutritionContext, setIncludeNutritionContext] = useState<boolean>(
     () => getPersistedAIChatState().includeNutritionContext
   );
+  const incomingStyleStamp = memorySettings.updated_at ?? '';
+  if (incomingStyleStamp && incomingStyleStamp !== syncedStyleStamp) {
+    setSyncedStyleStamp(incomingStyleStamp);
+    setExplanationLevel(memorySettings.explanation_level);
+    setCoachTone(normalizeCoachTone(memorySettings.coach_tone));
+    if (memorySettings.analysis_range) {
+      setAnalysisRange(memorySettings.analysis_range);
+    }
+    if (typeof memorySettings.include_health === 'boolean') {
+      setIncludeHealthContext(memorySettings.include_health);
+    }
+    if (typeof memorySettings.include_nutrition === 'boolean') {
+      setIncludeNutritionContext(memorySettings.include_nutrition);
+    }
+  }
   const [trackedOwnerId, setTrackedOwnerId] = useState<number | string | null>(
     () => getPersistedAIChatState(currentUserId).ownerUserId
   );
@@ -598,6 +679,7 @@ export default function ExpertAnalysisScreen() {
       activeSessionId,
       pendingSession,
       localMessagesBySession,
+      explanationLevel,
       coachTone,
       analysisRange,
       includeHealthContext,
@@ -608,6 +690,7 @@ export default function ExpertAnalysisScreen() {
     activeSessionId,
     pendingSession,
     localMessagesBySession,
+    explanationLevel,
     coachTone,
     analysisRange,
     includeHealthContext,
@@ -622,6 +705,14 @@ export default function ExpertAnalysisScreen() {
       setDraftKeyMode(loaded.keyMode);
       setDraftProvider(loaded.provider);
       setDraftApiKey(loaded.customApiKey);
+    });
+    void loadAIPreferences().then((prefs) => {
+      if (!mounted || hasUserEditedPrefsRef.current) return;
+      setExplanationLevel(prefs.explanationLevel);
+      setCoachTone(prefs.coachTone);
+      setAnalysisRange(prefs.analysisRange);
+      setIncludeHealthContext(prefs.includeHealthContext);
+      setIncludeNutritionContext(prefs.includeNutritionContext);
     });
     return () => {
       mounted = false;
@@ -661,6 +752,70 @@ export default function ExpertAnalysisScreen() {
   const isLoadingActiveMessages =
     isActiveSavedOnServer && detailQuery.isLoading && activeMessages.length === 0;
 
+  const chatViewportKey = isLoadingActiveMessages ? 'loading' : (activeSessionId ?? 'welcome');
+
+  useEffect(() => {
+    if (lastChatViewportKeyRef.current === null) {
+      lastChatViewportKeyRef.current = chatViewportKey;
+      return;
+    }
+    if (lastChatViewportKeyRef.current !== chatViewportKey) {
+      lastChatViewportKeyRef.current = chatViewportKey;
+      if (chatViewportKey === 'loading') return;
+      chatTransitionProgress.set(reducedMotion ? 0.5 : 0);
+      chatTransitionProgress.set(
+        withTiming(1, { duration: reducedMotion ? 130 : 220, easing: EASE_OUT })
+      );
+    }
+  }, [chatTransitionProgress, chatViewportKey, reducedMotion]);
+
+  useEffect(() => {
+    if (!activeSessionId) {
+      pendingInitialScrollSessionRef.current = null;
+      lastAutoScrolledSessionRef.current = null;
+      return;
+    }
+    if (isLoadingActiveMessages || activeMessages.length === 0) {
+      pendingInitialScrollSessionRef.current = activeSessionId;
+      return;
+    }
+    if (lastAutoScrolledSessionRef.current !== activeSessionId) {
+      lastAutoScrolledSessionRef.current = activeSessionId;
+      pendingInitialScrollSessionRef.current = activeSessionId;
+      autoFollowStreamRef.current = true;
+      userDraggingScrollRef.current = false;
+
+      const raf = requestAnimationFrame(() => {
+        if (
+          pendingInitialScrollSessionRef.current === activeSessionId &&
+          !userDraggingScrollRef.current
+        ) {
+          chatScrollRef.current?.scrollToEnd({ animated: false });
+        }
+      });
+      const snapTimeout = setTimeout(() => {
+        if (
+          pendingInitialScrollSessionRef.current === activeSessionId &&
+          !userDraggingScrollRef.current
+        ) {
+          chatScrollRef.current?.scrollToEnd({ animated: false });
+        }
+      }, 120);
+      const settleTimeout = setTimeout(() => {
+        if (pendingInitialScrollSessionRef.current === activeSessionId) {
+          pendingInitialScrollSessionRef.current = null;
+        }
+      }, 450);
+
+      return () => {
+        cancelAnimationFrame(raf);
+        clearTimeout(snapTimeout);
+        clearTimeout(settleTimeout);
+      };
+    }
+    return undefined;
+  }, [activeSessionId, activeMessages.length, isLoadingActiveMessages]);
+
   const trainingContext = useMemo(
     () =>
       buildUserTrainingContext(expertData, workouts, {
@@ -669,6 +824,7 @@ export default function ExpertAnalysisScreen() {
         includeNutrition: includeNutritionContext,
         memoryEnabled: memorySettings.memory_enabled,
         personalProfileNotes: memorySettings.personal_profile_notes,
+        athleteProfile: memorySettings.athlete_profile,
         memories,
         user,
         nutritionHistory,
@@ -682,6 +838,7 @@ export default function ExpertAnalysisScreen() {
       includeHealthContext,
       includeNutritionContext,
       memories,
+      memorySettings.athlete_profile,
       memorySettings.memory_enabled,
       memorySettings.personal_profile_notes,
       nutritionHistory,
@@ -705,14 +862,234 @@ export default function ExpertAnalysisScreen() {
     return sessions.filter((s) => s.title.toLowerCase().includes(q));
   }, [drawerSearchQuery, sessions]);
 
-  const userDisplayName = expertData?.user?.username || 'Hypertrophy-X';
+  const userDisplayName =
+    user?.nickname?.trim() || user?.username || expertData?.user?.username || 'Hypertrophy-X';
   const userInitial = userDisplayName.charAt(0).toUpperCase();
+  const userAvatarUri = user?.avatar_url?.trim() || null;
 
   const scrollToBottom = useCallback((animated = true) => {
     setTimeout(() => {
       chatScrollRef.current?.scrollToEnd({ animated });
     }, 40);
   }, []);
+
+  const finishCloseDrawer = useCallback(() => {
+    drawerClosingRef.current = false;
+    setDrawerSettingsOpen(false);
+    settingsGenieProgress.set(0);
+    setDrawerOpen(false);
+  }, [settingsGenieProgress]);
+
+  const finishCloseDrawerSettings = useCallback(() => {
+    setDrawerSettingsOpen(false);
+  }, []);
+
+  const openDrawerSettings = useCallback(() => {
+    setMenuTarget(null);
+    setDrawerSettingsOpen(true);
+    if (reducedMotion) {
+      settingsGenieProgress.set(1);
+      return;
+    }
+    settingsGenieProgress.set(0);
+    settingsGenieProgress.set(
+      withSpring(1, { duration: 360, dampingRatio: 0.82 })
+    );
+  }, [reducedMotion, settingsGenieProgress]);
+
+  const closeDrawerSettings = useCallback(() => {
+    if (reducedMotion) {
+      settingsGenieProgress.set(0);
+      setDrawerSettingsOpen(false);
+      return;
+    }
+    settingsGenieProgress.set(
+      withTiming(0, { duration: 210, easing: EASE_OUT }, (finished) => {
+        if (finished) {
+          scheduleOnRN(finishCloseDrawerSettings);
+        }
+      })
+    );
+  }, [finishCloseDrawerSettings, reducedMotion, settingsGenieProgress]);
+
+  const toggleDrawerSettings = useCallback(() => {
+    if (drawerSettingsOpen) {
+      closeDrawerSettings();
+    } else {
+      openDrawerSettings();
+    }
+  }, [closeDrawerSettings, drawerSettingsOpen, openDrawerSettings]);
+
+  const openDrawer = useCallback(
+    (withSettings = false) => {
+      drawerClosingRef.current = false;
+      setDrawerOpen(true);
+      if (withSettings) {
+        openDrawerSettings();
+      }
+    },
+    [openDrawerSettings]
+  );
+
+  const closeDrawer = useCallback(
+    (immediate = false) => {
+      setMenuTarget(null);
+      setRenameTarget(null);
+      setChatToDelete(null);
+      if (immediate || reducedMotion) {
+        drawerClosingRef.current = false;
+        setDrawerSettingsOpen(false);
+        settingsGenieProgress.set(0);
+        drawerTranslateX.set(-drawerWidthSv.get());
+        setDrawerOpen(false);
+        return;
+      }
+      if (drawerClosingRef.current) return;
+      drawerClosingRef.current = true;
+      setDrawerSettingsOpen(false);
+      settingsGenieProgress.set(0);
+      const targetX = -drawerWidthSv.get();
+      drawerTranslateX.set(
+        withTiming(targetX, { duration: 220, easing: EASE_OUT }, (finished) => {
+          if (finished) {
+            scheduleOnRN(finishCloseDrawer);
+          }
+        })
+      );
+    },
+    [drawerTranslateX, drawerWidthSv, finishCloseDrawer, reducedMotion, settingsGenieProgress]
+  );
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    drawerTranslateX.set(-drawerWidthSv.get());
+    drawerTranslateX.set(
+      reducedMotion
+        ? 0
+        : withSpring(0, { duration: 300, dampingRatio: 0.88, overshootClamping: true })
+    );
+  }, [drawerOpen, drawerTranslateX, drawerWidthSv, reducedMotion]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (consumeReopenAISettingsPanelOnReturn()) {
+        const raf = requestAnimationFrame(() => {
+          openDrawer(true);
+        });
+        return () => cancelAnimationFrame(raf);
+      }
+      return undefined;
+    }, [openDrawer])
+  );
+
+  const drawerPanGesture = usePanGesture({
+    enabled: drawerOpen && !drawerSettingsOpen && !menuTarget && !renameTarget && !chatToDelete,
+    activeOffsetX: [-10, 10],
+    failOffsetY: [-14, 14],
+    onActivate: () => {
+      'worklet';
+      drawerPanContext.set(drawerTranslateX.get());
+    },
+    onUpdate: (e) => {
+      'worklet';
+      const width = Math.max(drawerWidthSv.get(), 1);
+      const next = drawerPanContext.get() + e.translationX;
+      if (next <= 0) {
+        drawerTranslateX.set(Math.max(-width, next));
+      } else {
+        drawerTranslateX.set(rubberband(next, width * 0.25, 0.35));
+      }
+    },
+    onDeactivate: (e) => {
+      'worklet';
+      const width = Math.max(drawerWidthSv.get(), 1);
+      const currentX = drawerTranslateX.get();
+      const projected = currentX + projectVelocity(e.velocityX);
+      const shouldClose =
+        !e.canceled &&
+        (e.velocityX < -550 || currentX < -width * 0.35 || projected < -width * 0.45);
+      if (shouldClose) {
+        drawerTranslateX.set(
+          withSpring(
+            -width,
+            {
+              duration: 260,
+              dampingRatio: 1,
+              velocity: e.velocityX,
+              overshootClamping: true,
+            },
+            (finished) => {
+              if (finished) {
+                scheduleOnRN(finishCloseDrawer);
+              }
+            }
+          )
+        );
+      } else {
+        drawerTranslateX.set(
+          withSpring(0, {
+            duration: 280,
+            dampingRatio: 0.85,
+            velocity: e.velocityX,
+            overshootClamping: true,
+          })
+        );
+      }
+    },
+  });
+
+  const drawerBackdropAnimatedStyle = useAnimatedStyle(() => {
+    const width = Math.max(drawerWidthSv.get(), 1);
+    const progress = interpolate(
+      drawerTranslateX.get(),
+      [-width, 0],
+      [0, 1],
+      Extrapolation.CLAMP
+    );
+    return { opacity: progress };
+  });
+
+  const drawerPanelAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: drawerTranslateX.get() }],
+  }));
+
+  const settingsGenieBackdropAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(settingsGenieProgress.get(), [0, 1], [0, 1], Extrapolation.CLAMP),
+  }));
+
+  const settingsGenieCardAnimatedStyle = useAnimatedStyle(() => {
+    const raw = settingsGenieProgress.get();
+    const p = raw < 0 ? 0 : raw;
+    if (reducedMotion) {
+      return { opacity: Math.min(p, 1) };
+    }
+    const translateY = interpolate(p, [0, 0.45, 1], [38, 8, 0], Extrapolation.CLAMP);
+    const translateX = interpolate(p, [0, 0.5, 1], [14, 4, 0], Extrapolation.CLAMP);
+    const scaleX = interpolate(p, [0, 0.35, 0.78, 1], [0.34, 0.62, 0.96, 1]);
+    const scaleY = interpolate(p, [0, 0.42, 0.82, 1], [0.16, 0.74, 0.98, 1]);
+    const opacity = interpolate(p, [0, 0.22, 1], [0, 0.92, 1], Extrapolation.CLAMP);
+    return {
+      opacity,
+      transform: [{ translateY }, { translateX }, { scaleX }, { scaleY }],
+    };
+  });
+
+  const settingsGearAnimatedStyle = useAnimatedStyle(() => {
+    if (reducedMotion) return {};
+    const deg = interpolate(settingsGenieProgress.get(), [0, 1], [0, 60], Extrapolation.CLAMP);
+    return { transform: [{ rotate: `${deg}deg` }] };
+  });
+
+  const chatTransitionAnimatedStyle = useAnimatedStyle(() => {
+    const p = chatTransitionProgress.get();
+    if (reducedMotion) {
+      return { opacity: interpolate(p, [0, 1], [0.5, 1], Extrapolation.CLAMP) };
+    }
+    return {
+      opacity: interpolate(p, [0, 1], [0, 1], Extrapolation.CLAMP),
+      transform: [{ translateY: interpolate(p, [0, 1], [10, 0], Extrapolation.CLAMP) }],
+    };
+  });
 
   const cancelActiveStream = useCallback((markUserAborted = false) => {
     const activeRunId = streamRunIdRef.current;
@@ -749,35 +1126,181 @@ export default function ExpertAnalysisScreen() {
   }, [aiConfig]);
 
   const handleSaveSettings = useCallback(async () => {
+    if (isValidatingApiKey) return;
+
+    const trimmedKey = draftApiKey.trim();
+    if (draftKeyMode === 'custom_byok') {
+      setIsValidatingApiKey(true);
+      try {
+        const verification = await verifyCustomApiKey(trimmedKey);
+        if (!verification.ok) {
+          showToast({
+            tone: 'error',
+            title: 'Geçersiz API Anahtarı',
+            message: verification.message,
+          });
+          return;
+        }
+
+        const nextConfig: AIConfigState = {
+          keyMode: 'custom_byok',
+          provider: verification.provider,
+          customApiKey: verification.cleanKey,
+        };
+        setDraftProvider(verification.provider);
+        setAiConfig(nextConfig);
+        await saveAIConfig(nextConfig);
+        setSettingsOpen(false);
+        showToast('API ayarları güncellendi');
+      } catch (err: unknown) {
+        const info = getUserErrorInfo(err, 'API ayarları kaydedilemedi.', 'Kayıt Hatası');
+        showToast({ tone: 'error', title: info.title, message: info.message });
+      } finally {
+        setIsValidatingApiKey(false);
+      }
+      return;
+    }
+
     const nextConfig: AIConfigState = {
-      keyMode: draftKeyMode,
+      keyMode: 'app_default',
       provider: draftProvider,
-      customApiKey: draftApiKey.trim(),
+      customApiKey: trimmedKey,
     };
     setAiConfig(nextConfig);
     try {
       await saveAIConfig(nextConfig);
       setSettingsOpen(false);
-      showToast('API ayarları kaydedildi');
+      showToast('API ayarları güncellendi');
     } catch (err: unknown) {
       const info = getUserErrorInfo(err, 'API ayarları kaydedilemedi.', 'Kayıt Hatası');
       showToast({ tone: 'error', title: info.title, message: info.message });
     }
-  }, [draftApiKey, draftKeyMode, draftProvider, showToast]);
+  }, [draftApiKey, draftKeyMode, draftProvider, isValidatingApiKey, showToast]);
 
-  const handleCycleCoachTone = useCallback(() => {
-    setCoachTone((curr) => {
-      const idx = COACH_TONE_ORDER.indexOf(curr);
-      return COACH_TONE_ORDER[(idx + 1) % COACH_TONE_ORDER.length];
-    });
-  }, []);
+  const persistPreferencesSnapshot = useCallback(
+    (next: {
+      explanationLevel: AIExplanationLevel;
+      coachTone: AICoachTone;
+      analysisRange: AIAnalysisRangeOption;
+      includeHealthContext: boolean;
+      includeNutritionContext: boolean;
+    }) => {
+      hasUserEditedPrefsRef.current = true;
+      const normalizedTone = normalizeCoachTone(next.coachTone);
+      void saveAIPreferences({
+        explanationLevel: next.explanationLevel,
+        coachTone: normalizedTone,
+        analysisRange: next.analysisRange,
+        includeHealthContext: next.includeHealthContext,
+        includeNutritionContext: next.includeNutritionContext,
+      });
+      return updateMemorySettingsMutation.mutateAsync({
+        explanation_level: next.explanationLevel,
+        coach_tone: normalizedTone,
+        analysis_range: next.analysisRange,
+        include_health: next.includeHealthContext,
+        include_nutrition: next.includeNutritionContext,
+      });
+    },
+    [updateMemorySettingsMutation]
+  );
+
+  const handleOpenCoachStyleModal = useCallback(() => {
+    setDraftExplanationLevel(explanationLevel);
+    setDraftCoachTone(normalizeCoachTone(coachTone));
+    closeDrawer(true);
+    setCoachStyleModalOpen(true);
+  }, [closeDrawer, coachTone, explanationLevel]);
+
+  const handleSaveCoachStyle = useCallback(async () => {
+    const nextTone = normalizeCoachTone(draftCoachTone);
+    setExplanationLevel(draftExplanationLevel);
+    setCoachTone(nextTone);
+    setCoachStyleModalOpen(false);
+    try {
+      await persistPreferencesSnapshot({
+        explanationLevel: draftExplanationLevel,
+        coachTone: nextTone,
+        analysisRange,
+        includeHealthContext,
+        includeNutritionContext,
+      });
+      showToast(
+        `Koç üslubu güncellendi (${EXPLANATION_LEVEL_LABELS[draftExplanationLevel]} · ${COACH_TONE_LABELS[nextTone]})`
+      );
+    } catch {
+      showToast({
+        message: 'Koç üslubu bu cihaza kaydedildi; sunucu bağlantısında yenilenecek',
+        tone: 'warning',
+      });
+    }
+  }, [
+    analysisRange,
+    draftCoachTone,
+    draftExplanationLevel,
+    includeHealthContext,
+    includeNutritionContext,
+    persistPreferencesSnapshot,
+    showToast,
+  ]);
 
   const handleCycleAnalysisRange = useCallback(() => {
-    setAnalysisRange((curr) => {
-      const idx = ANALYSIS_RANGE_ORDER.indexOf(curr);
-      return ANALYSIS_RANGE_ORDER[(idx + 1) % ANALYSIS_RANGE_ORDER.length];
-    });
-  }, []);
+    const idx = ANALYSIS_RANGE_ORDER.indexOf(analysisRange);
+    const nextRange = ANALYSIS_RANGE_ORDER[(idx + 1) % ANALYSIS_RANGE_ORDER.length];
+    setAnalysisRange(nextRange);
+    void persistPreferencesSnapshot({
+      explanationLevel,
+      coachTone,
+      analysisRange: nextRange,
+      includeHealthContext,
+      includeNutritionContext,
+    }).catch(() => {});
+  }, [
+    analysisRange,
+    coachTone,
+    explanationLevel,
+    includeHealthContext,
+    includeNutritionContext,
+    persistPreferencesSnapshot,
+  ]);
+
+  const handleToggleHealthContext = useCallback(() => {
+    const nextVal = !includeHealthContext;
+    setIncludeHealthContext(nextVal);
+    void persistPreferencesSnapshot({
+      explanationLevel,
+      coachTone,
+      analysisRange,
+      includeHealthContext: nextVal,
+      includeNutritionContext,
+    }).catch(() => {});
+  }, [
+    analysisRange,
+    coachTone,
+    explanationLevel,
+    includeHealthContext,
+    includeNutritionContext,
+    persistPreferencesSnapshot,
+  ]);
+
+  const handleToggleNutritionContext = useCallback(() => {
+    const nextVal = !includeNutritionContext;
+    setIncludeNutritionContext(nextVal);
+    void persistPreferencesSnapshot({
+      explanationLevel,
+      coachTone,
+      analysisRange,
+      includeHealthContext,
+      includeNutritionContext: nextVal,
+    }).catch(() => {});
+  }, [
+    analysisRange,
+    coachTone,
+    explanationLevel,
+    includeHealthContext,
+    includeNutritionContext,
+    persistPreferencesSnapshot,
+  ]);
 
   const handleCreateNewChat = useCallback(() => {
     cancelActiveStream(false);
@@ -788,8 +1311,8 @@ export default function ExpertAnalysisScreen() {
     setPendingSession(null);
     setActiveSessionId(null);
     setMenuTarget(null);
-    setDrawerOpen(false);
-  }, [cancelActiveStream]);
+    closeDrawer(false);
+  }, [cancelActiveStream, closeDrawer]);
 
   const handleDeleteChat = useCallback(
     (id: string) => {
@@ -1030,7 +1553,8 @@ export default function ExpertAnalysisScreen() {
           [targetSessionId]: nextMessagesAfterUser,
         },
       }));
-      isNearBottomRef.current = true;
+      autoFollowStreamRef.current = true;
+      userDraggingScrollRef.current = false;
       scrollToBottom(true);
 
       const aiMsgId = `a-${Date.now()}`;
@@ -1042,6 +1566,8 @@ export default function ExpertAnalysisScreen() {
       streamTargetTextRef.current = '';
       streamDisplayedTextRef.current = '';
       streamDoneRef.current = false;
+      streamLastFrameTimeRef.current = 0;
+      streamCarryBudgetRef.current = 0;
       streamDrainResolveRef.current = null;
 
       setThinkingPrompt(text);
@@ -1049,40 +1575,7 @@ export default function ExpertAnalysisScreen() {
       setStreamingMessageId(aiMsgId);
       setIsSending(true);
 
-      const computeNextRevealLength = (target: string, displayedLen: number): number => {
-        const backlog = target.length - displayedLen;
-        if (backlog <= 0) return displayedLen;
-        if (streamDoneRef.current && backlog <= 48) {
-          return target.length;
-        }
-        if (backlog <= 14) {
-          return target.length;
-        }
-
-        // Flush faster while inside an active hx-block JSON fence so visual card pops in crisply
-        const soFar = target.slice(0, displayedLen);
-        const fenceMatches = soFar.match(/```/g);
-        const insideFence = fenceMatches ? fenceMatches.length % 2 === 1 : false;
-
-        const baseStep = insideFence
-          ? Math.min(backlog, Math.max(36, Math.ceil(backlog * 0.45)))
-          : Math.max(7, Math.ceil(backlog * 0.24));
-
-        let nextLen = Math.min(target.length, displayedLen + baseStep);
-        if (!insideFence && nextLen < target.length) {
-          // Snap slightly forward to word boundary so prose flows cleanly
-          for (let k = nextLen; k < Math.min(target.length, nextLen + 5); k += 1) {
-            const ch = target[k];
-            if (ch === ' ' || ch === '\n') {
-              nextLen = k + 1;
-              break;
-            }
-          }
-        }
-        return nextLen;
-      };
-
-      const stepStreamFrame = () => {
+      const stepStreamFrame = (frameTimestamp: number) => {
         streamRafRef.current = null;
         if (streamRunIdRef.current !== runId) {
           if (streamDrainResolveRef.current) {
@@ -1093,14 +1586,33 @@ export default function ExpertAnalysisScreen() {
           return;
         }
 
+        const dtMs =
+          streamLastFrameTimeRef.current > 0
+            ? frameTimestamp - streamLastFrameTimeRef.current
+            : 16.6;
+        streamLastFrameTimeRef.current = frameTimestamp;
+
         const target = streamTargetTextRef.current;
         const displayedLen = streamDisplayedTextRef.current.length;
 
         if (displayedLen < target.length) {
-          const nextLen = computeNextRevealLength(target, displayedLen);
-          const nextText = target.slice(0, nextLen);
-          streamDisplayedTextRef.current = nextText;
-          upsertStreamingMessage(targetSessionId, nextMessagesAfterUser, aiMsgId, nextText);
+          const { nextLen, nextCarryBudget } = advanceStreamRevealCursor({
+            target,
+            displayedLen,
+            dtMs,
+            isStreamDone: streamDoneRef.current,
+            carryBudget: streamCarryBudgetRef.current,
+          });
+          streamCarryBudgetRef.current = nextCarryBudget;
+
+          if (nextLen > displayedLen) {
+            const nextText = target.slice(0, nextLen);
+            streamDisplayedTextRef.current = nextText;
+            upsertStreamingMessage(targetSessionId, nextMessagesAfterUser, aiMsgId, nextText);
+            if (autoFollowStreamRef.current) {
+              chatScrollRef.current?.scrollToEnd({ animated: false });
+            }
+          }
         }
 
         if (streamDisplayedTextRef.current.length < streamTargetTextRef.current.length) {
@@ -1115,6 +1627,7 @@ export default function ExpertAnalysisScreen() {
       const kickStreamLoop = () => {
         if (streamRunIdRef.current !== runId) return;
         if (streamRafRef.current === null) {
+          streamLastFrameTimeRef.current = 0;
           streamRafRef.current = requestAnimationFrame(stepStreamFrame);
         }
       };
@@ -1122,18 +1635,26 @@ export default function ExpertAnalysisScreen() {
       try {
         const systemPrompt = buildCoachSystemPrompt({
           userContextText: contextPromptText,
+          explanationLevel,
           coachTone,
+          appLanguage: 'tr',
           includeHealth: includeHealthContext,
           includeNutrition: includeNutritionContext,
           memoryEnabled: memorySettings.memory_enabled,
           coachInstructions: memorySettings.coach_instructions,
         });
 
+        const outgoingUserText = formatUserMessageWithStyleOverride(text, {
+          explanationLevel,
+          coachTone,
+          hasPreviousHistory: previousHistory.length > 0,
+        });
+
         const finalReply = await sendCoachMessageStream({
           provider: effectiveCreds.provider,
           apiKey: effectiveCreds.apiKey,
           systemPrompt,
-          messages: [...previousHistory, { role: 'user', content: text }],
+          messages: [...previousHistory, { role: 'user', content: outgoingUserText }],
           signal: controller.signal,
           onThought: () => {
             if (streamRunIdRef.current !== runId) return;
@@ -1341,7 +1862,7 @@ export default function ExpertAnalysisScreen() {
           setStreamingMessageId(null);
           setHasLiveThought(false);
         }
-        if (isNearBottomRef.current) {
+        if (autoFollowStreamRef.current) {
           scrollToBottom(true);
         }
       }
@@ -1356,6 +1877,7 @@ export default function ExpertAnalysisScreen() {
       effectiveCreds.apiKey,
       effectiveCreds.model,
       effectiveCreds.provider,
+      explanationLevel,
       includeHealthContext,
       includeNutritionContext,
       inputText,
@@ -1375,7 +1897,7 @@ export default function ExpertAnalysisScreen() {
       <View style={styles.headerRow}>
         <View style={styles.headerLeft}>
           <TouchableOpacity
-            onPress={() => setDrawerOpen(true)}
+            onPress={() => openDrawer(false)}
             style={styles.iconBtn}
             activeOpacity={0.75}
             accessibilityLabel="Kenar çubuğunu aç"
@@ -1447,6 +1969,7 @@ export default function ExpertAnalysisScreen() {
             </View>
           ) : null}
 
+          <Reanimated.View style={[styles.flexOne, chatTransitionAnimatedStyle]}>
           {isLoadingActiveMessages ? (
             <View style={styles.centerBox}>
               <ActivityIndicator size="large" color={C.purpleLight} />
@@ -1489,10 +2012,10 @@ export default function ExpertAnalysisScreen() {
                     <TouchableOpacity
                       style={styles.heroModePill}
                       activeOpacity={0.75}
-                      onPress={handleCycleCoachTone}
+                      onPress={handleOpenCoachStyleModal}
                     >
                       <Text style={styles.heroModePillText}>
-                        {COACH_TONE_LABELS[coachTone]} ▾
+                        {`${EXPLANATION_LEVEL_LABELS[explanationLevel]} · ${COACH_TONE_LABELS[coachTone]}`} ▾
                       </Text>
                     </TouchableOpacity>
 
@@ -1557,15 +2080,36 @@ export default function ExpertAnalysisScreen() {
                     contentContainerStyle={styles.chatContent}
                     showsVerticalScrollIndicator={false}
                     keyboardShouldPersistTaps="handled"
-                    scrollEventThrottle={32}
+                    scrollEventThrottle={16}
+                    onScrollBeginDrag={() => {
+                      userDraggingScrollRef.current = true;
+                      pendingInitialScrollSessionRef.current = null;
+                    }}
+                    onScrollEndDrag={() => {
+                      userDraggingScrollRef.current = false;
+                    }}
+                    onMomentumScrollEnd={() => {
+                      userDraggingScrollRef.current = false;
+                    }}
                     onScroll={(e) => {
                       const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
                       const distanceFromBottom =
                         contentSize.height - (contentOffset.y + layoutMeasurement.height);
-                      isNearBottomRef.current = distanceFromBottom < 90;
+                      if (userDraggingScrollRef.current && distanceFromBottom > 64) {
+                        autoFollowStreamRef.current = false;
+                      } else if (distanceFromBottom <= 44) {
+                        autoFollowStreamRef.current = true;
+                      }
                     }}
                     onContentSizeChange={() => {
-                      if (isSending && isNearBottomRef.current) {
+                      const shouldSnapInitial =
+                        pendingInitialScrollSessionRef.current !== null &&
+                        pendingInitialScrollSessionRef.current === activeSessionId &&
+                        !userDraggingScrollRef.current;
+                      if (
+                        shouldSnapInitial ||
+                        ((isSending || streamingMessageId !== null) && autoFollowStreamRef.current)
+                      ) {
                         chatScrollRef.current?.scrollToEnd({ animated: false });
                       }
                     }}
@@ -1627,7 +2171,10 @@ export default function ExpertAnalysisScreen() {
                             <TouchableOpacity
                               style={styles.memoryUpdatedPill}
                               activeOpacity={0.78}
-                              onPress={() => setPersonalIntelOpen(true)}
+                              onPress={() => {
+                                setReopenAISettingsPanelOnReturn(false);
+                                router.push('/(app)/expert/personalization?tab=memory' as never);
+                              }}
                             >
                               <SparkleIcon size={12} color={C.purpleLight} />
                               <Text style={styles.memoryUpdatedText} numberOfLines={1}>
@@ -1731,6 +2278,7 @@ export default function ExpertAnalysisScreen() {
               </View>
             </>
           )}
+          </Reanimated.View>
         </KeyboardAvoidingView>
       )}
 
@@ -1739,16 +2287,32 @@ export default function ExpertAnalysisScreen() {
         visible={drawerOpen}
         transparent
         statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => {
-          setMenuTarget(null);
-          setRenameTarget(null);
-          setDrawerSettingsOpen(false);
-          setDrawerOpen(false);
-        }}
+        animationType="none"
+        onRequestClose={() => (drawerSettingsOpen ? closeDrawerSettings() : closeDrawer(false))}
       >
-        <View style={styles.drawerBackdrop}>
-          <Reanimated.View entering={SlideInLeft.duration(200)} style={styles.drawerPanel}>
+        <GestureHandlerRootView style={styles.flexOne}>
+          <GestureDetector gesture={drawerPanGesture}>
+            <View style={styles.drawerBackdrop}>
+              <Reanimated.View
+                pointerEvents="none"
+                style={[StyleSheet.absoluteFill, styles.drawerScrim, drawerBackdropAnimatedStyle]}
+              />
+              <Reanimated.View
+                style={[
+                  styles.drawerPanel,
+                  {
+                    paddingTop: Math.max(insets.top + 12, 48),
+                    paddingBottom: Math.max(insets.bottom + 14, 20),
+                  },
+                  drawerPanelAnimatedStyle,
+                ]}
+                onLayout={(e) => {
+                  const w = e.nativeEvent.layout.width;
+                  if (w > 0) {
+                    drawerWidthSv.set(w);
+                  }
+                }}
+              >
             {/* Üst Marka + Arama + Kenar Çubuğu Kapatma İkonu */}
             <View style={styles.drawerHead}>
               <View style={styles.drawerBrandRow}>
@@ -1772,12 +2336,7 @@ export default function ExpertAnalysisScreen() {
                 <TouchableOpacity
                   style={styles.drawerCollapseBtn}
                   activeOpacity={0.75}
-                  onPress={() => {
-                    setMenuTarget(null);
-                    setRenameTarget(null);
-                    setDrawerSettingsOpen(false);
-                    setDrawerOpen(false);
-                  }}
+                  onPress={() => closeDrawer(false)}
                   accessibilityLabel="Kenar çubuğunu kapat"
                 >
                   <SidebarIcon size={17} color={C.text} />
@@ -1828,14 +2387,17 @@ export default function ExpertAnalysisScreen() {
                     style={[styles.chatHistoryItem, isActive && styles.chatHistoryItemActive]}
                     activeOpacity={0.72}
                     onPress={() => {
+                      const alreadyActive = session.id === activeSessionId;
                       cancelActiveStream(false);
                       setIsSending(false);
                       setStreamingMessageId(null);
                       setHasLiveThought(false);
                       setAnimatingMessageId(null);
                       setActiveSessionId(session.id);
-                      setMenuTarget(null);
-                      setDrawerOpen(false);
+                      closeDrawer(false);
+                      if (alreadyActive) {
+                        scrollToBottom(true);
+                      }
                     }}
                   >
                     <Text
@@ -1876,16 +2438,22 @@ export default function ExpertAnalysisScreen() {
             <View style={styles.drawerFooter}>
               <View style={styles.drawerUserRow}>
                 <View style={styles.drawerUserAvatar}>
-                  <Text style={styles.drawerUserAvatarText}>{userInitial}</Text>
+                  {userAvatarUri ? (
+                    <Image
+                      source={{ uri: userAvatarUri }}
+                      style={styles.drawerUserAvatarImage}
+                      contentFit="cover"
+                    />
+                  ) : (
+                    <Text style={styles.drawerUserAvatarText}>{userInitial}</Text>
+                  )}
                 </View>
                 <View style={styles.drawerUserMeta}>
                   <Text style={styles.drawerUserName} numberOfLines={1}>
                     {userDisplayName}
                   </Text>
                   <Text style={styles.drawerUserPlan} numberOfLines={1}>
-                    {aiConfig.keyMode === 'custom_byok'
-                      ? AI_PROVIDER_META[aiConfig.provider].label
-                      : 'Gemini 3.5 · Varsayılan'}
+                    {effectiveCreds.drawerPlanLabel}
                   </Text>
                 </View>
               </View>
@@ -1893,50 +2461,60 @@ export default function ExpertAnalysisScreen() {
               <TouchableOpacity
                 style={styles.drawerIconBtn}
                 activeOpacity={0.7}
-                onPress={() => {
-                  setMenuTarget(null);
-                  setDrawerSettingsOpen((prev) => !prev);
-                }}
+                onPress={toggleDrawerSettings}
                 accessibilityLabel="AI Ayarları"
               >
-                <SettingsIcon
-                  size={17}
-                  color={drawerSettingsOpen ? C.purpleLight : C.muted}
-                />
+                <Reanimated.View style={settingsGearAnimatedStyle}>
+                  <SettingsIcon
+                    size={17}
+                    color={drawerSettingsOpen ? C.purpleLight : C.muted}
+                  />
+                </Reanimated.View>
               </TouchableOpacity>
             </View>
           </Reanimated.View>
           <Pressable
             style={styles.drawerDismissArea}
-            onPress={() => {
-              setMenuTarget(null);
-              setRenameTarget(null);
-              setDrawerSettingsOpen(false);
-              setDrawerOpen(false);
-            }}
+            onPress={() => closeDrawer(false)}
           />
+            </View>
+          </GestureDetector>
 
           {/* ─── Kenar Çubuğu Alt Ayarlar Menüsü (Gemini Stili Gruplu Yüzen Pano) ─── */}
           {drawerSettingsOpen ? (
             <View style={styles.popoverOverlay}>
+              <Reanimated.View
+                pointerEvents="none"
+                style={[
+                  StyleSheet.absoluteFill,
+                  styles.drawerSettingsScrim,
+                  settingsGenieBackdropAnimatedStyle,
+                ]}
+              />
               <Pressable
                 style={StyleSheet.absoluteFill}
-                onPress={() => setDrawerSettingsOpen(false)}
+                onPress={closeDrawerSettings}
               />
-              <View style={styles.drawerSettingsCard}>
-                {/* Grup 1: Kişisel Zeka & AI Bağlantısı */}
-                <Text style={styles.drawerSettingsSection}>Kişisel Zeka & AI</Text>
+              <Reanimated.View
+                style={[
+                  styles.drawerSettingsCard,
+                  { bottom: Math.max(insets.bottom, 12) + 64 },
+                  settingsGenieCardAnimatedStyle,
+                ]}
+              >
+                {/* Grup 1: Kişiselleştirme ve Hafıza & AI */}
+                <Text style={styles.drawerSettingsSection}>Kişiselleştirme & AI</Text>
                 <TouchableOpacity
                   style={styles.drawerSettingsRow}
                   activeOpacity={0.72}
                   onPress={() => {
-                    setDrawerSettingsOpen(false);
-                    setDrawerOpen(false);
-                    setPersonalIntelOpen(true);
+                    setReopenAISettingsPanelOnReturn(true);
+                    closeDrawer(true);
+                    router.push('/(app)/expert/personalization' as never);
                   }}
                 >
                   <SparkleIcon size={16} color={C.purpleLight} />
-                  <Text style={styles.drawerSettingsLabel}>Kişisel Zeka & Hafıza</Text>
+                  <Text style={styles.drawerSettingsLabel}>Kişiselleştirme ve Hafıza</Text>
                   <Text
                     style={[
                       styles.drawerSettingsValue,
@@ -1956,17 +2534,14 @@ export default function ExpertAnalysisScreen() {
                   style={styles.drawerSettingsRow}
                   activeOpacity={0.72}
                   onPress={() => {
-                    setDrawerSettingsOpen(false);
-                    setDrawerOpen(false);
+                    closeDrawer(true);
                     handleOpenSettings();
                   }}
                 >
                   <KeyIcon size={16} color={C.purpleLight} />
                   <Text style={styles.drawerSettingsLabel}>API Anahtarı & Model</Text>
                   <Text style={styles.drawerSettingsValue} numberOfLines={1}>
-                    {aiConfig.keyMode === 'custom_byok'
-                      ? AI_PROVIDER_META[aiConfig.provider].label
-                      : 'Gemini 3.5'}
+                    {effectiveCreds.settingsValueLabel}
                   </Text>
                 </TouchableOpacity>
 
@@ -1977,11 +2552,13 @@ export default function ExpertAnalysisScreen() {
                 <TouchableOpacity
                   style={styles.drawerSettingsRow}
                   activeOpacity={0.72}
-                  onPress={handleCycleCoachTone}
+                  onPress={handleOpenCoachStyleModal}
                 >
                   <SlidersInlineIcon size={16} color={C.text} />
                   <Text style={styles.drawerSettingsLabel}>Koç Üslubu</Text>
-                  <Text style={styles.drawerSettingsValue}>{COACH_TONE_LABELS[coachTone]}</Text>
+                  <Text style={styles.drawerSettingsValue} numberOfLines={1}>
+                    {`${EXPLANATION_LEVEL_LABELS[explanationLevel]} · ${COACH_TONE_LABELS[coachTone]}`}
+                  </Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
@@ -2003,7 +2580,7 @@ export default function ExpertAnalysisScreen() {
                 <TouchableOpacity
                   style={styles.drawerSettingsRow}
                   activeOpacity={0.72}
-                  onPress={() => setIncludeHealthContext((prev) => !prev)}
+                  onPress={handleToggleHealthContext}
                 >
                   <ShieldCheckIcon
                     size={16}
@@ -2025,7 +2602,7 @@ export default function ExpertAnalysisScreen() {
                 <TouchableOpacity
                   style={styles.drawerSettingsRow}
                   activeOpacity={0.72}
-                  onPress={() => setIncludeNutritionContext((prev) => !prev)}
+                  onPress={handleToggleNutritionContext}
                 >
                   <NutritionToggleIcon
                     size={16}
@@ -2043,7 +2620,7 @@ export default function ExpertAnalysisScreen() {
                     {includeNutritionContext ? 'Açık' : 'Kapalı'}
                   </Text>
                 </TouchableOpacity>
-              </View>
+              </Reanimated.View>
             </View>
           ) : null}
 
@@ -2198,7 +2775,7 @@ export default function ExpertAnalysisScreen() {
             tone={toastState.tone}
             onDismiss={dismissToast}
           />
-        </View>
+        </GestureHandlerRootView>
       </Modal>
 
       {/* ─── API ANAHTARI & MODEL ORTALANMIŞ PANO ─── */}
@@ -2207,12 +2784,20 @@ export default function ExpertAnalysisScreen() {
         transparent
         statusBarTranslucent
         animationType="fade"
-        onRequestClose={() => setSettingsOpen(false)}
+        onRequestClose={() => {
+          if (!isValidatingApiKey) {
+            setSettingsOpen(false);
+          }
+        }}
       >
         <View style={styles.centerModalBackdrop}>
           <Pressable
             style={StyleSheet.absoluteFill}
-            onPress={() => setSettingsOpen(false)}
+            onPress={() => {
+              if (!isValidatingApiKey) {
+                setSettingsOpen(false);
+              }
+            }}
           />
           <KeyboardAvoidingView
             behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -2227,118 +2812,107 @@ export default function ExpertAnalysisScreen() {
               contentContainerStyle={styles.sheetScrollContent}
               keyboardShouldPersistTaps="handled"
             >
-              {/* 1. Anahtar Kaynağı Modu */}
-              <Text style={styles.fieldLabel}>API ANAHTARI KAYNAĞI</Text>
-              <View style={styles.segmentRow}>
-                <TouchableOpacity
-                  style={[
-                    styles.segmentBtn,
-                    draftKeyMode === 'app_default' && styles.segmentBtnActive,
-                  ]}
-                  onPress={() => setDraftKeyMode('app_default')}
-                  activeOpacity={0.75}
-                >
+              {/* Üst Kart: Hazır Anahtar */}
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={() => setDraftKeyMode('app_default')}
+                style={[
+                  styles.apiOptionCard,
+                  draftKeyMode === 'app_default' && styles.apiOptionCardDefaultActive,
+                ]}
+              >
+                <View style={styles.apiCardHeaderRow}>
                   <Text
                     style={[
-                      styles.segmentBtnText,
-                      draftKeyMode === 'app_default' && styles.segmentBtnTextActive,
+                      styles.apiCardTitle,
+                      { color: hasEnvKey ? C.emeraldLight : C.amberLight },
                     ]}
+                    numberOfLines={1}
                   >
-                    Hazır Anahtar
+                    {hasEnvKey
+                      ? '✓ Hazır Anahtar Aktif'
+                      : '⚠ Hazır Anahtar Aktif Değil'}
                   </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[
-                    styles.segmentBtn,
-                    draftKeyMode === 'custom_byok' && styles.segmentBtnActive,
-                  ]}
-                  onPress={() => setDraftKeyMode('custom_byok')}
-                  activeOpacity={0.75}
-                >
-                  <Text
-                    style={[
-                      styles.segmentBtnText,
-                      draftKeyMode === 'custom_byok' && styles.segmentBtnTextActive,
-                    ]}
-                  >
+                  <View style={styles.apiBadgeGreen}>
+                    <Text style={styles.apiBadgeGreenText}>Hazır Anahtar</Text>
+                  </View>
+                </View>
+                <Text style={styles.apiCardDesc}>
+                  Uygulamanın varsayılan Gemini 3.5 Flash Lite servisini kullanır. Dilersen
+                  alttaki karttan kendi API anahtarını da tanımlayabilirsin.
+                </Text>
+              </TouchableOpacity>
+
+              {/* Alt Kart: Kendi API Anahtarım */}
+              <Pressable
+                onPress={() => setDraftKeyMode('custom_byok')}
+                style={[
+                  styles.apiOptionCard,
+                  styles.apiOptionCardLast,
+                  draftKeyMode === 'custom_byok' && styles.apiOptionCardCustomActive,
+                ]}
+              >
+                <View style={styles.apiCardHeaderRow}>
+                  <Text style={styles.apiCardTitleLight} numberOfLines={1}>
                     Kendi API Anahtarım
                   </Text>
-                </TouchableOpacity>
-              </View>
-
-              {draftKeyMode === 'app_default' ? (
-                <View style={styles.envInfoBox}>
-                  <Text style={styles.envInfoTitle}>
-                    {hasEnvKey
-                      ? '✓ Hazır Yapay Zeka Anahtarı Aktif'
-                      : '⚠ Hazır Anahtar Şu An Aktif Değil'}
-                  </Text>
-                  <Text style={styles.envInfoDesc}>
-                    Uygulamanın varsayılan Gemini 3.5 Flash Lite servisini kullanır. Dilersen
-                    yukarıdan kendi API anahtarını da tanımlayabilirsin.
-                  </Text>
+                  <View style={styles.apiBadgePurple}>
+                    <Text style={styles.apiBadgePurpleText}>API Anahtarı</Text>
+                  </View>
                 </View>
-              ) : (
-                <>
-                  {/* 2. Sağlayıcı Seçimi */}
-                  <Text style={styles.fieldLabel}>AI SAĞLAYICI</Text>
-                  <View style={styles.providerRow}>
-                    {(['gemini', 'openai', 'anthropic'] as AIProviderId[]).map((pid) => {
-                      const active = draftProvider === pid;
-                      return (
-                        <TouchableOpacity
-                          key={pid}
-                          style={[styles.providerChip, active && styles.providerChipActive]}
-                          onPress={() => setDraftProvider(pid)}
-                          activeOpacity={0.75}
-                        >
-                          <Text
-                            style={[
-                              styles.providerChipText,
-                              active && styles.providerChipTextActive,
-                            ]}
-                            numberOfLines={1}
-                          >
-                            {AI_PROVIDER_META[pid].label}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </View>
 
-                  {/* 3. API Key Input */}
-                  <View style={styles.inputLabelRow}>
-                    <Text style={styles.fieldLabel}>
-                      API ANAHTARI ({AI_PROVIDER_META[draftProvider].model})
-                    </Text>
-                    <TouchableOpacity onPress={() => setShowApiKey((v) => !v)} hitSlop={8}>
-                      <Text style={styles.toggleMaskText}>
-                        {showApiKey ? 'Gizle' : 'Göster'}
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
+                <View style={styles.apiKeyInputRow}>
                   <TextInput
-                    style={styles.apiKeyInput}
+                    style={styles.apiKeyInputField}
                     value={draftApiKey}
-                    onChangeText={setDraftApiKey}
-                    placeholder={AI_PROVIDER_META[draftProvider].placeholder}
+                    onFocus={() => setDraftKeyMode('custom_byok')}
+                    onChangeText={(val) => {
+                      setDraftApiKey(val);
+                      if (val.trim().length > 0) {
+                        setDraftKeyMode('custom_byok');
+                      }
+                      const detected = detectAIProviderFromApiKey(val);
+                      if (detected) {
+                        setDraftProvider(detected);
+                      }
+                    }}
+                    placeholder="AIzaSy... · sk-... · sk-ant-..."
                     placeholderTextColor={C.dim}
                     secureTextEntry={!showApiKey}
                     autoCapitalize="none"
                     autoCorrect={false}
                     selectionColor={C.purple}
                   />
-                  <Text style={styles.helperNote}>
-                    Anahtarın yalnızca cihazındaki güvenli depolamada (SecureStore) saklanır.
+                  <TouchableOpacity
+                    onPress={() => setShowApiKey((v) => !v)}
+                    hitSlop={8}
+                    style={styles.apiMaskBtn}
+                  >
+                    <Text style={styles.toggleMaskText}>
+                      {showApiKey ? 'Gizle' : 'Göster'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                {detectAIProviderFromApiKey(draftApiKey) ? (
+                  <Text style={styles.apiDetectedText}>
+                    {`Algılanan sağlayıcı: ${AI_PROVIDER_META[detectAIProviderFromApiKey(draftApiKey)!].label} (${AI_PROVIDER_META[detectAIProviderFromApiKey(draftApiKey)!].model})`}
                   </Text>
-                </>
-              )}
+                ) : null}
+
+                <Text style={styles.apiCardDesc}>
+                  Google AI Studio, OpenAI veya Anthropic hesabından aldığın API anahtarını buraya
+                  girebilirsin. Anahtarın yalnızca cihazındaki güvenli depolamada (SecureStore)
+                  saklanır.
+                </Text>
+              </Pressable>
             </ScrollView>
 
             <View style={styles.settingsFooterRow}>
               <TouchableOpacity
                 style={styles.settingsCloseBtn}
                 activeOpacity={0.75}
+                disabled={isValidatingApiKey}
                 onPress={() => setSettingsOpen(false)}
               >
                 <Text style={styles.settingsCloseBtnText}>Kapat</Text>
@@ -2347,9 +2921,12 @@ export default function ExpertAnalysisScreen() {
               <TouchableOpacity
                 style={styles.saveSettingsBtn}
                 activeOpacity={0.8}
+                disabled={isValidatingApiKey}
                 onPress={() => void handleSaveSettings()}
               >
-                <Text style={styles.saveSettingsBtnText}>Kaydet</Text>
+                <Text style={styles.saveSettingsBtnText}>
+                  {isValidatingApiKey ? 'Doğrulanıyor...' : 'Kaydet'}
+                </Text>
               </TouchableOpacity>
             </View>
           </KeyboardAvoidingView>
@@ -2363,42 +2940,119 @@ export default function ExpertAnalysisScreen() {
         </View>
       </Modal>
 
-      <PersonalIntelligenceModal
-        visible={personalIntelOpen}
-        onClose={() => setPersonalIntelOpen(false)}
-        settings={memorySettings}
-        memories={memories}
-        isLoading={isLoadingMemory}
-        includeHealth={includeHealthContext}
-        onToggleHealth={() => setIncludeHealthContext((prev) => !prev)}
-        includeNutrition={includeNutritionContext}
-        onToggleNutrition={() => setIncludeNutritionContext((prev) => !prev)}
-        analysisRangeLabel={ANALYSIS_RANGE_LABELS[analysisRange]}
-        onCycleAnalysisRange={handleCycleAnalysisRange}
-        onSaveSettings={async (patch) => {
-          await updateMemorySettingsMutation.mutateAsync(patch);
-        }}
-        onCreateMemory={async (data) => {
-          await createMemoryMutation.mutateAsync(data);
-        }}
-        onUpdateMemory={async (memoryId, data) => {
-          await updateMemoryMutation.mutateAsync({ memoryId, data });
-        }}
-        onDeleteMemory={async (memoryId) => {
-          await deleteMemoryMutation.mutateAsync(memoryId);
-        }}
-        onClearAllMemories={async () => {
-          await clearMemoriesMutation.mutateAsync();
-        }}
-        onShowNotice={(msg, tone = 'success') => {
-          showToast({ message: msg, tone });
-        }}
-        toast={toastState}
-        onDismissToast={dismissToast}
-      />
+      {/* ─── İKİ AŞAMALI KOÇ ÜSLUBU PANOSU ─── */}
+      <Modal
+        visible={coachStyleModalOpen}
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        onRequestClose={() => setCoachStyleModalOpen(false)}
+      >
+        <View style={styles.centerModalBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setCoachStyleModalOpen(false)}
+          />
+          <View style={styles.centerModalCard}>
+            <View style={styles.sheetHead}>
+              <Text style={styles.sheetTitle}>Koç Üslubu & Anlatım</Text>
+              <TouchableOpacity
+                onPress={() => setCoachStyleModalOpen(false)}
+                hitSlop={10}
+                accessibilityLabel="Kapat"
+              >
+                <CloseIcon size={20} color={C.muted} />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={styles.fieldLabel}>1. ANLATIM DİLİ</Text>
+            <View style={styles.segmentRow}>
+              {EXPLANATION_LEVEL_ORDER.map((lvl) => {
+                const active = draftExplanationLevel === lvl;
+                return (
+                  <TouchableOpacity
+                    key={lvl}
+                    style={[styles.segmentBtn, active && styles.segmentBtnActive]}
+                    onPress={() => setDraftExplanationLevel(lvl)}
+                    activeOpacity={0.75}
+                  >
+                    <Text
+                      style={[
+                        styles.segmentBtnText,
+                        active && styles.segmentBtnTextActive,
+                      ]}
+                    >
+                      {EXPLANATION_LEVEL_LABELS[lvl]}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            <Text style={styles.styleHintText}>
+              {draftExplanationLevel === 'simple'
+                ? 'Teknik kısaltmalar olmadan herkesin kolayca anlayacağı günlük spor salonu Türkçesi.'
+                : draftExplanationLevel === 'balanced'
+                  ? 'Akıcı günlük anlatımın yanında kritik terimlerin kısa Türkçe karşılıklarını verir.'
+                  : 'Bilimsel terimleri net ve anlaşılır pratik anlamlarıyla birlikte kullanır.'}
+            </Text>
+
+            <Text style={[styles.fieldLabel, { marginTop: 12 }]}>2. KOÇ TAVRI</Text>
+            <View style={styles.segmentRow}>
+              {COACH_TONE_ORDER.map((toneOpt) => {
+                const active = draftCoachTone === toneOpt;
+                return (
+                  <TouchableOpacity
+                    key={toneOpt}
+                    style={[styles.segmentBtn, active && styles.segmentBtnActive]}
+                    onPress={() => setDraftCoachTone(toneOpt)}
+                    activeOpacity={0.75}
+                  >
+                    <Text
+                      style={[
+                        styles.segmentBtnText,
+                        active && styles.segmentBtnTextActive,
+                      ]}
+                    >
+                      {COACH_TONE_LABELS[toneOpt]}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <View style={styles.stylePreviewBox}>
+              <Text style={styles.stylePreviewLabel}>ÖRNEK YANIT ÖNİZLEMESİ</Text>
+              <Text style={styles.stylePreviewBody}>
+                {getCoachStylePreview({
+                  explanationLevel: draftExplanationLevel,
+                  coachTone: draftCoachTone,
+                })}
+              </Text>
+            </View>
+
+            <View style={styles.settingsFooterRow}>
+              <TouchableOpacity
+                style={styles.settingsCloseBtn}
+                activeOpacity={0.75}
+                onPress={() => setCoachStyleModalOpen(false)}
+              >
+                <Text style={styles.settingsCloseBtnText}>Kapat</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.saveSettingsBtn}
+                activeOpacity={0.8}
+                onPress={() => void handleSaveCoachStyle()}
+              >
+                <Text style={styles.saveSettingsBtnText}>Kaydet</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       <TopNeonToast
-        visible={toastState.visible && !drawerOpen && !settingsOpen && !personalIntelOpen}
+        visible={toastState.visible && !drawerOpen && !settingsOpen && !coachStyleModalOpen}
         title={toastState.title}
         message={toastState.message}
         tone={toastState.tone}
@@ -2817,18 +3471,16 @@ const styles = StyleSheet.create({
 
   // ─── Sol Kenar Çubuğu (Gemini Stili) ───
   drawerBackdrop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: SCREEN_HEIGHT,
+    flex: 1,
     flexDirection: 'row',
+  },
+  drawerScrim: {
     backgroundColor: 'rgba(3, 5, 12, 0.72)',
   },
   drawerPanel: {
     width: '82%',
     maxWidth: 316,
-    height: INITIAL_WINDOW_HEIGHT,
+    height: '100%',
     backgroundColor: '#0E121D',
     borderRightWidth: 1,
     borderRightColor: 'rgba(255, 255, 255, 0.08)',
@@ -3089,11 +3741,15 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: C.emeraldLight,
   },
+  drawerSettingsScrim: {
+    backgroundColor: 'rgba(3, 5, 12, 0.28)',
+  },
   drawerSettingsCard: {
     position: 'absolute',
     bottom: 72,
     right: 16,
     width: 264,
+    transformOrigin: ['76%', '100%', 0],
     backgroundColor: '#161B2E',
     borderRadius: 18,
     borderWidth: 1,
@@ -3133,7 +3789,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     color: C.purpleLight,
-    maxWidth: 108,
+    maxWidth: 124,
   },
   drawerSettingsValueActive: {
     color: C.emeraldLight,
@@ -3173,6 +3829,11 @@ const styles = StyleSheet.create({
     borderColor: C.purpleBorder,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  drawerUserAvatarImage: {
+    width: '100%',
+    height: '100%',
   },
   drawerUserAvatarText: {
     fontSize: 13.5,
@@ -3262,77 +3923,103 @@ const styles = StyleSheet.create({
   segmentBtnTextActive: {
     color: C.purpleLight,
   },
-  envInfoBox: {
-    padding: 12,
-    borderRadius: 12,
+  apiOptionCard: {
+    padding: 14,
+    borderRadius: 14,
     backgroundColor: C.cardInner,
     borderWidth: 1,
     borderColor: C.border,
-    gap: 4,
+    gap: 10,
+    marginBottom: 12,
   },
-  envInfoTitle: {
-    fontSize: 12.5,
+  apiOptionCardLast: {
+    marginBottom: 0,
+  },
+  apiOptionCardDefaultActive: {
+    borderColor: C.emerald,
+    backgroundColor: 'rgba(16, 185, 129, 0.06)',
+  },
+  apiOptionCardCustomActive: {
+    borderColor: C.purple,
+    backgroundColor: 'rgba(139, 92, 246, 0.06)',
+  },
+  apiCardHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  apiCardTitle: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  apiCardTitleLight: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: C.text,
+  },
+  apiBadgeGreen: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: C.emeraldBg,
+    borderWidth: 1,
+    borderColor: C.emeraldBorder,
+  },
+  apiBadgeGreenText: {
+    fontSize: 10.5,
     fontWeight: '800',
     color: C.emeraldLight,
   },
-  envInfoDesc: {
+  apiBadgePurple: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: C.purpleBg,
+    borderWidth: 1,
+    borderColor: C.purpleBorder,
+  },
+  apiBadgePurpleText: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: C.purpleLight,
+  },
+  apiCardDesc: {
     fontSize: 11.5,
     color: C.muted,
     lineHeight: 17,
   },
-  providerRow: {
+  apiKeyInputRow: {
     flexDirection: 'row',
-    gap: 7,
-    marginBottom: 12,
-  },
-  providerChip: {
-    flex: 1,
-    paddingVertical: 9,
-    paddingHorizontal: 6,
-    borderRadius: 10,
-    backgroundColor: C.cardInner,
+    alignItems: 'center',
+    backgroundColor: '#070A12',
     borderWidth: 1,
-    borderColor: C.border,
-    alignItems: 'center',
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    borderRadius: 11,
+    paddingLeft: 12,
+    paddingRight: 10,
   },
-  providerChipActive: {
-    backgroundColor: C.purpleBg,
-    borderColor: C.purple,
+  apiKeyInputField: {
+    flex: 1,
+    paddingVertical: 11,
+    color: C.text,
+    fontSize: 13,
   },
-  providerChipText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: C.muted,
-  },
-  providerChipTextActive: {
-    color: C.purpleLight,
-  },
-  inputLabelRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+  apiMaskBtn: {
+    paddingVertical: 6,
+    paddingLeft: 8,
   },
   toggleMaskText: {
     fontSize: 11.5,
     fontWeight: '700',
     color: C.purpleLight,
-    marginBottom: 7,
   },
-  apiKeyInput: {
-    backgroundColor: C.cardInner,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.14)',
-    borderRadius: 11,
-    paddingHorizontal: 12,
-    paddingVertical: 11,
-    color: C.text,
-    fontSize: 13,
-  },
-  helperNote: {
+  apiDetectedText: {
     fontSize: 11,
-    color: C.dim,
-    marginTop: 6,
-    lineHeight: 16,
+    fontWeight: '700',
+    color: C.emeraldLight,
   },
   settingsFooterRow: {
     flexDirection: 'row',
@@ -3438,5 +4125,31 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     fontWeight: '800',
     color: '#FCA5A5',
+  },
+  styleHintText: {
+    fontSize: 11.5,
+    color: C.muted,
+    lineHeight: 16.5,
+    marginTop: -4,
+  },
+  stylePreviewBox: {
+    marginTop: 10,
+    backgroundColor: C.cardInner,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: C.purpleBorder,
+    padding: 12,
+    gap: 6,
+  },
+  stylePreviewLabel: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: C.purpleLight,
+    letterSpacing: 0.5,
+  },
+  stylePreviewBody: {
+    fontSize: 12.5,
+    lineHeight: 18.5,
+    color: C.text,
   },
 });

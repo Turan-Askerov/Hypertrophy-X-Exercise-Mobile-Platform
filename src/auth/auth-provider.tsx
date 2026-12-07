@@ -5,6 +5,7 @@ import { authApi } from "@/api/auth";
 import { setUnauthorizedHandler } from "@/api/client";
 import { usersApi } from "@/api/users";
 import { USER_QUERY_KEY } from "@/hooks/use-user";
+import { resetPersistedAIChatState } from "@/lib/ai-chat-state";
 
 import { createSessionService, type SessionState } from "./create-session-service";
 import { tokenStorage } from "./token-storage";
@@ -55,6 +56,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUnauthorizedHandler(() => {
       service.signOut().then((next) => {
         queryClient.clear();
+        resetPersistedAIChatState(null);
         setShowVerifiedWelcome(false);
         setState(next);
       });
@@ -64,6 +66,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const applySignedInState = (next: SessionState) => {
     queryClient.clear();
+    resetPersistedAIChatState(next.status === "signedIn" ? next.user.id : null);
     if (next.status === "signedIn") {
       queryClient.setQueryData(USER_QUERY_KEY, next.user);
     }
@@ -102,6 +105,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     signOut: async () => {
       const next = await service.signOut();
       queryClient.clear();
+      resetPersistedAIChatState(null);
       setShowVerifiedWelcome(false);
       setState(next);
     },

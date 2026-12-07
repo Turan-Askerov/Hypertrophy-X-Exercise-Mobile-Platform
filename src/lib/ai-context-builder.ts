@@ -4,7 +4,11 @@ import {
   normalizeMemoryLookupKey,
 } from './ai-memory.ts';
 import { parseCustomProgramWeeks, WEEKDAYS } from './custom-program.ts';
-import type { AIMemoryItem, ExpertDataState } from '../types/expert.ts';
+import type {
+  AIAthleteProfile,
+  AIMemoryItem,
+  ExpertDataState,
+} from '../types/expert.ts';
 import type { NutritionHistoryItem, NutritionLog } from '../types/nutrition.ts';
 import type { BodyMeasurementsResponse, User } from '../types/user.ts';
 import type { Workout } from '../types/workout.ts';
@@ -106,6 +110,7 @@ export interface AIUserTrainingContext {
   memory: {
     enabled: boolean;
     personal_profile_notes: string;
+    athlete_profile: AIAthleteProfile;
     active_memories: CoachMemoryContextEntry[];
   };
   profile: {
@@ -149,6 +154,7 @@ export interface BuildTrainingContextOptions {
   includeNutrition?: boolean;
   memoryEnabled?: boolean;
   personalProfileNotes?: string;
+  athleteProfile?: AIAthleteProfile | null;
   memories?: AIMemoryItem[];
   user?: User | null;
   nutritionHistory?: NutritionHistoryItem[];
@@ -626,6 +632,21 @@ export function buildUserTrainingContext(
   const personalProfileNotes = memoryEnabled
     ? String(options.personalProfileNotes ?? '').trim()
     : '';
+  const athleteProfile: AIAthleteProfile = memoryEnabled && options.athleteProfile
+    ? {
+        training_time: String(options.athleteProfile.training_time ?? '').trim(),
+        session_duration: String(options.athleteProfile.session_duration ?? '').trim(),
+        sleep_tempo: String(options.athleteProfile.sleep_tempo ?? '').trim(),
+        training_styles: Array.isArray(options.athleteProfile.training_styles)
+          ? options.athleteProfile.training_styles.filter((s) => typeof s === 'string' && s.trim().length > 0)
+          : [],
+      }
+    : {
+        training_time: '',
+        session_duration: '',
+        sleep_tempo: '',
+        training_styles: [],
+      };
   const activeMemories = filterMemoriesForPrompt(options.memories ?? [], {
     memoryEnabled,
     includeHealth,
@@ -977,6 +998,7 @@ export function buildUserTrainingContext(
     memory: {
       enabled: memoryEnabled,
       personal_profile_notes: personalProfileNotes,
+      athlete_profile: athleteProfile,
       active_memories: activeMemories.map((m) => ({
         id: m.id,
         category: m.category,
@@ -1032,13 +1054,33 @@ export function formatTrainingContextForPrompt(context: AIUserTrainingContext): 
   const lines: string[] = [];
   const { profile, training_summary, nutrition, body, active_program, health, memory } = context;
 
+  const hasStructuredAthleteProfile =
+    memory.athlete_profile.training_time.length > 0 ||
+    memory.athlete_profile.session_duration.length > 0 ||
+    memory.athlete_profile.sleep_tempo.length > 0 ||
+    memory.athlete_profile.training_styles.length > 0;
+
   lines.push(`### KULLANICI ANTRENMAN BAĞLAMI (${context.range_label})`);
   if (
     memory.enabled &&
-    (memory.personal_profile_notes.length > 0 || memory.active_memories.length > 0)
+    (hasStructuredAthleteProfile ||
+      memory.personal_profile_notes.length > 0 ||
+      memory.active_memories.length > 0)
   ) {
     lines.push('');
     lines.push('#### Kalıcı Koç Hafızası & Kişisel Sporcu Notları (ÖNCELİKLİ)');
+    if (memory.athlete_profile.training_time) {
+      lines.push(`- Tercih Edilen Antrenman Saati: ${memory.athlete_profile.training_time}`);
+    }
+    if (memory.athlete_profile.session_duration) {
+      lines.push(`- Hedef Seans Süresi: ${memory.athlete_profile.session_duration}`);
+    }
+    if (memory.athlete_profile.sleep_tempo) {
+      lines.push(`- Uyku ve Günlük Tempo: ${memory.athlete_profile.sleep_tempo}`);
+    }
+    if (memory.athlete_profile.training_styles.length > 0) {
+      lines.push(`- Antrenman Tarzı: ${memory.athlete_profile.training_styles.join(', ')}`);
+    }
     if (memory.personal_profile_notes.length > 0) {
       lines.push(`- Kişisel Sporcu Notu: ${memory.personal_profile_notes}`);
     }

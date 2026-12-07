@@ -2,13 +2,17 @@ import assert from 'node:assert/strict';
 
 import {
   computeSessionTitle,
+  consumeReopenAISettingsPanelOnReturn,
   DEFAULT_CHAT_TITLE,
   dedupeMessages,
+  detectAIProviderFromApiKey,
   getPersistedAIChatState,
   mergeSidebarSessions,
   resetPersistedAIChatState,
   resolveActiveSession,
+  setReopenAISettingsPanelOnReturn,
   updatePersistedAIChatState,
+  validateCustomApiKeyFormat,
   type ChatMessageItem,
   type SidebarChatItem,
 } from '../src/lib/ai-chat-state.ts';
@@ -139,6 +143,68 @@ const resetState = resetPersistedAIChatState();
 assert.equal(resetState.ownerUserId, null);
 assert.equal(resetState.activeSessionId, null);
 assert.equal(resetState.analysisRange, '3months');
-assert.equal(resetState.coachTone, 'scientific');
+assert.equal(resetState.explanationLevel, 'simple');
+assert.equal(resetState.coachTone, 'supportive');
+
+// 10. Kişiselleştirme dönüş bayrağı tek sefer tüketilmeli
+assert.equal(consumeReopenAISettingsPanelOnReturn(), false);
+setReopenAISettingsPanelOnReturn(true);
+assert.equal(consumeReopenAISettingsPanelOnReturn(), true);
+assert.equal(consumeReopenAISettingsPanelOnReturn(), false);
+
+// 11. Yeniden girişte aynı kullanıcı için bile aktif sohbet temizlenmeli (temiz hoş geldiniz ekranı)
+updatePersistedAIChatState({
+  ownerUserId: 7,
+  activeSessionId: 'chat-202',
+  pendingSession: sessionToPersist,
+});
+const freshLoginSameUser = resetPersistedAIChatState(7);
+assert.equal(freshLoginSameUser.ownerUserId, 7);
+assert.equal(freshLoginSameUser.activeSessionId, null);
+assert.equal(freshLoginSameUser.pendingSession, null);
+assert.deepEqual(freshLoginSameUser.localMessagesBySession, {});
+
+// 12. API anahtarından sağlayıcı otomatik algılama
+assert.equal(detectAIProviderFromApiKey('  AIzaSyDemoKey123  '), 'gemini');
+assert.equal(detectAIProviderFromApiKey('sk-proj-openai123'), 'openai');
+assert.equal(detectAIProviderFromApiKey('sk-ant-api03-xyz'), 'anthropic');
+assert.equal(detectAIProviderFromApiKey(''), null);
+assert.equal(detectAIProviderFromApiKey('custom-unknown-token'), null);
+
+// 13. API anahtarı biçim doğrulama kuralları
+const emptyValidation = validateCustomApiKeyFormat('   ');
+assert.equal(emptyValidation.ok, false);
+if (!emptyValidation.ok) assert.equal(emptyValidation.reason, 'empty');
+
+const spaceValidation = validateCustomApiKeyFormat('AIzaSyDemoKey 1234567890123456789012345');
+assert.equal(spaceValidation.ok, false);
+if (!spaceValidation.ok) assert.equal(spaceValidation.reason, 'whitespace');
+
+const unknownValidation = validateCustomApiKeyFormat('1234567890abcdef');
+assert.equal(unknownValidation.ok, false);
+if (!unknownValidation.ok) assert.equal(unknownValidation.reason, 'unrecognized_format');
+
+const shortGemini = validateCustomApiKeyFormat('AIza123');
+assert.equal(shortGemini.ok, false);
+if (!shortGemini.ok) assert.equal(shortGemini.reason, 'too_short');
+
+const shortOpenAi = validateCustomApiKeyFormat('sk-short');
+assert.equal(shortOpenAi.ok, false);
+if (!shortOpenAi.ok) assert.equal(shortOpenAi.reason, 'too_short');
+
+const validGemini = validateCustomApiKeyFormat('  AIzaSyD123456789012345678901234567890  ');
+assert.equal(validGemini.ok, true);
+if (validGemini.ok) {
+  assert.equal(validGemini.provider, 'gemini');
+  assert.equal(validGemini.cleanKey, 'AIzaSyD123456789012345678901234567890');
+}
+
+const validOpenAi = validateCustomApiKeyFormat('sk-proj-12345678901234567890123456789012');
+assert.equal(validOpenAi.ok, true);
+if (validOpenAi.ok) assert.equal(validOpenAi.provider, 'openai');
+
+const validAnthropic = validateCustomApiKeyFormat('sk-ant-api03-1234567890123456789012345678');
+assert.equal(validAnthropic.ok, true);
+if (validAnthropic.ok) assert.equal(validAnthropic.provider, 'anthropic');
 
 console.log('ai-chat-state testleri geçti ✅');

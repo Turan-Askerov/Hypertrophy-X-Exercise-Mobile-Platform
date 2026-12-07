@@ -134,16 +134,112 @@ export function getDefaultEnabledSkillIds(): AISkillId[] {
   );
 }
 
-export type AICoachTone = 'scientific' | 'concise' | 'strict';
+export type AIExplanationLevel = 'simple' | 'balanced' | 'technical';
+export type AICoachTonePrimary = 'supportive' | 'concise' | 'disciplined';
+export type AICoachTone = AICoachTonePrimary | 'scientific' | 'strict';
 
-const TONE_DIRECTIVES: Record<AICoachTone, string> = {
-  scientific:
-    'KOÇ ÜSLUBU (BİLİMSEL): Açıklamalarını kanıta dayalı hipertrofi bilimiyle (MEV/MAV/MRV, mekanik gerilim, RIR, e1RM, protein sentezi) destekle. Düzenli tablolar, net grafik blokları ve analitik emojiler (📊, 🧬, 📈, ✅, ⚠️, 🎯) kullan.',
-  concise:
-    'KOÇ ÜSLUBU (KISA & NET): Gereksiz giriş ve tekrarı kes; doğrudan yüksek sinyalli kısa maddeler, kompakt tablo veya aksiyon bloğu ile net emojiler (⚡, 📌, ✅, 🎯) kullan.',
-  strict:
-    'KOÇ ÜSLUBU (MOTİVASYONLU): Enerjik, destekleyici ve pozitif bir hipertrofi koçu ol! Kazanımları, PR artışlarını ve istikrarı kutla; eksikleri ise yapıcı, motive edici ve uygulanabilir sonraki adımlarla sun. Güçlü emojiler (🔥, 💪, 🚀, 🏆, ⚡) kullan.',
+export const EXPLANATION_LEVEL_ORDER: readonly AIExplanationLevel[] = [
+  'simple',
+  'balanced',
+  'technical',
+];
+
+export const COACH_TONE_ORDER: readonly AICoachTonePrimary[] = [
+  'supportive',
+  'concise',
+  'disciplined',
+];
+
+export const EXPLANATION_LEVEL_LABELS: Record<AIExplanationLevel, string> = {
+  simple: 'Sade',
+  balanced: 'Dengeli',
+  technical: 'Teknik',
 };
+
+export const COACH_TONE_LABELS: Record<AICoachTone, string> = {
+  supportive: 'Destekleyici',
+  concise: 'Kısa & Net',
+  disciplined: 'Disiplinli',
+  scientific: 'Destekleyici',
+  strict: 'Disiplinli',
+};
+
+export function normalizeCoachTone(tone?: string | null): AICoachTonePrimary {
+  switch (tone) {
+    case 'concise':
+      return 'concise';
+    case 'disciplined':
+    case 'strict':
+      return 'disciplined';
+    case 'supportive':
+    case 'scientific':
+    default:
+      return 'supportive';
+  }
+}
+
+const EXPLANATION_DIRECTIVES: Record<AIExplanationLevel, string> = {
+  simple: [
+    'ANLATIM DİLİ (SADE — HERKESİN ANLAYACAĞI GÜNLÜK SPOR DİLİ, ZORUNLU):',
+    '- MEV, MAV, MRV, e1RM, RIR, RPE, DOMS gibi teknik kısaltmaları HAM HALİYLE KULLANMA.',
+    '- Bunun yerine günlük spor salonu Türkçesi kullan: "haftalık set sayın gelişim için biraz az / ideal aralıkta / yorgunluk sınırına yakın", "tahmini maksimum tek tekrar gücün", "tükenişe 2 tekrar kala", "kas ağrısı".',
+    '- Bağlamdaki sayısal değerleri ve tabloları sade başlıklarla aktar (örn. tablo veya kartta `İlk e1RM` yerine `Başlangıç Gücü`, `Son e1RM` yerine `Güncel Güç`, `MEV Altı` yerine `Gelişim İçin Az`).',
+  ].join('\n'),
+  balanced: [
+    'ANLATIM DİLİ (DENGELİ — GÜNLÜK ANLATIM + KISA TERİM KARŞILIĞI):',
+    '- Ana anlatımı akıcı günlük dille kur; bilimsel bir terim geçeceğinde ilk kullanımda parantez içinde kısa ve net Türkçesini yaz (örn. "tahmini maksimum gücün (e1RM)", "tükenişe yakınlık payı (RIR)").',
+    '- Akademik/kitabi cümleler kurma; her bilginin sporcunun sıradaki antrenmanında ne işe yaradığını hemen söyle.',
+  ].join('\n'),
+  technical: [
+    'ANLATIM DİLİ (TEKNİK — BİLİMSEL AMA ANLAŞILIR):',
+    '- Hipertrofi terminolojisini (MEV/MAV/MRV, e1RM, RIR, mekanik gerilim, protein sentezi) kullanabilirsin; ancak ASLA karmaşık ve okunması zor akademik metin duvarı yazma.',
+    '- Her kritik terimin veya metriğin yanında 3–5 kelimelik pratik anlamını ve somut uygulama kararını ver.',
+  ].join('\n'),
+};
+
+const TONE_DIRECTIVES: Record<AICoachTonePrimary, string> = {
+  supportive:
+    'KOÇ TAVRI (DESTEKLEYİCİ): Enerjik, yapıcı ve pozitif bir antrenör ol! Güç artışlarını ve istikrarı öne çıkar; eksikleri korkutmadan, uygulanabilir küçük adımlarla sun. Doğal ve zevkli emojiler (💪, ✅, 📈, 🎯, 🔥) kullan.',
+  concise:
+    'KOÇ TAVRI (KISA & NET): Gereksiz giriş ve tekrarları kes; doğrudan en önemli bulguları kısa maddeler, sade tablo veya aksiyon adımlarıyla net emojiler (⚡, 📌, ✅, 🎯) eşliğinde ver.',
+  disciplined:
+    'KOÇ TAVRI (DİSİPLİNLİ): Ölçülü, bahanesiz ve net performans koçu ol! Eksikleri, eksik setleri ve yarım kalan progresyonu doğrudan ama yapıcı biçimde söyle; somut hedef koy. Net emojiler (🎯, 📊, ⚠️, 🚀) kullan.',
+};
+
+export function getCoachStylePreview({
+  explanationLevel,
+  coachTone,
+}: {
+  explanationLevel: AIExplanationLevel;
+  coachTone: AICoachTone;
+}): string {
+  const tone = normalizeCoachTone(coachTone);
+  if (explanationLevel === 'simple') {
+    if (tone === 'concise') {
+      return '⚡ Göğüste haftalık 14 setle ideal gelişim aralığındasın. Yan omuzda set sayısı gelişim için az kalmış — haftaya +3 set ekleyerek dengeleyebilirsin.';
+    }
+    if (tone === 'disciplined') {
+      return '🎯 Göğüs gelişimin yolunda, mevcut ağırlıkları koruyup haftaya +1 tekrar zorla. Yan omuzda haftalık 6 set yetersiz; sıradaki itiş gününe 3 set daha ekle.';
+    }
+    return '💪 Harika ilerliyorsun! Göğüs antrenmanların ideal gelişim aralığında ve tahmini maksimum gücün son haftalarda istikrarlı yükselmiş. Yan omuz için haftalık +3 set eklemek omuz görünümünü hızla öne çıkarır.';
+  }
+  if (explanationLevel === 'balanced') {
+    if (tone === 'concise') {
+      return '⚡ Göğüste haftalık 14 setle ideal gelişim bandındasın; tahmini tek tekrar gücün (e1RM) +6.5% arttı. Yan omuza +3 set ekle.';
+    }
+    if (tone === 'disciplined') {
+      return '🎯 Göğüs gücün (e1RM) +6.5% artışta ancak yan omuz hacmin minimum eşiğin (MEV) altında kalmış. Haftaya 2 güne bölünmüş +3 set zorunlu ekle.';
+    }
+    return '📈 Göğüs bölgesinde tahmini tek tekrar gücün (e1RM) +6.5% yükseldi ve setlerin tükenişe 2 tekrar kala (2 RIR) çok verimli ilerliyor. Yan omuza +3 set ekleyip aynı kaliteyi koruyalım.';
+  }
+  if (tone === 'concise') {
+    return '⚡ Göğüs 14 set (MAV içi), Bench e1RM +6.5% (ort. RIR 1.8). Yan omuz 6 set (< MEV); haftalık +3 set artır.';
+  }
+  if (tone === 'disciplined') {
+    return '📊 Göğüs MAV bandında (14 set, RIR 1.8) fakat yan omuz MEV altında kaldığı için mekanik gerilim hacmi eksik. Haftaya +3 kontrollü set ekle ve RIR 2 içinde kal.';
+  }
+  return '🧬 Göğüs hacmin 14 set ile verimli MAV bandında ve Bench e1RM değerin +6.5% artarak mekanik gerilim artışını doğruluyor. Yan omuzu MEV eşiğine çıkarmak için +3 set ekleyelim!';
+}
 
 export interface BuildCoachSystemPromptOptions {
   /** Kullanıcının aktif ettiği skill ID'leri (kilitli skill'ler otomatik dahil edilir) */
@@ -152,26 +248,40 @@ export interface BuildCoachSystemPromptOptions {
   userContextText?: string;
   /** Geriye dönük uyumluluk: paketlenmiş JSON bağlamı */
   userContextJson?: string;
-  /** Koç üslubu */
+  /** Anlatım dili seviyesi (varsayılan 'simple') */
+  explanationLevel?: AIExplanationLevel;
+  /** Koç tavrı */
   coachTone?: AICoachTone;
+  /** Aktif uygulama dili kodu (varsayılan 'tr') */
+  appLanguage?: string;
   /** Sağlık/sakatlık/DOMS verilerinin paylaşıma açık olup olmadığı (varsayılan true) */
   includeHealth?: boolean;
   /** Beslenme/kalori/makro verilerinin paylaşıma açık olup olmadığı (varsayılan true) */
   includeNutrition?: boolean;
   /** Kalıcı koç hafızasının aktif olup olmadığı (varsayılan true) */
   memoryEnabled?: boolean;
-  /** Kullanıcının Kişisel Zeka panelinden girdiği özel koç talimatları */
+  /** Kullanıcının Kişiselleştirme panelinden girdiği özel koç talimatları */
   coachInstructions?: string;
 }
 
+const APP_LANGUAGE_NAMES: Record<string, string> = {
+  tr: 'Türkçe',
+  en: 'English',
+  az: 'Azərbaycan dili',
+};
+
 /**
- * Seçili gömülü skills + koç üslubu + gizlilik kuralı + hafıza protokolü + kullanıcı bağlamını tek sistem promptunda birleştirir.
+ * Seçili gömülü skills + 2 aşamalı koç üslubu + gizlilik kuralı + hafıza protokolü + kullanıcı bağlamını tek sistem promptunda birleştirir.
  */
 export function buildCoachSystemPrompt(options: BuildCoachSystemPromptOptions = {}): string {
   const includeHealth = options.includeHealth ?? true;
   const includeNutrition = options.includeNutrition ?? true;
   const memoryEnabled = options.memoryEnabled ?? true;
   const coachInstructions = (options.coachInstructions ?? '').trim();
+  const explanationLevel: AIExplanationLevel = options.explanationLevel ?? 'simple';
+  const normalizedTone = normalizeCoachTone(options.coachTone);
+  const langCode = (options.appLanguage || 'tr').trim().toLowerCase();
+  const langLabel = APP_LANGUAGE_NAMES[langCode] ?? 'Türkçe';
 
   const requestedSet = new Set<AISkillId>(
     options.enabledSkillIds ?? getDefaultEnabledSkillIds()
@@ -184,12 +294,10 @@ export function buildCoachSystemPrompt(options: BuildCoachSystemPromptOptions = 
     return skill.locked || requestedSet.has(skill.id);
   });
 
-  const toneDirective = TONE_DIRECTIVES[options.coachTone ?? 'scientific'];
-
   const sections: string[] = [
     '=== HYPERTROPHY-X BİLİMSEL ANALİZ SİSTEM KURALLARI ===',
+    `UYGULAMA DİLİ KURALI: Aktif uygulama dili "${langLabel}" (${langCode}). Tüm yanıtlarını, grafik/tablo başlıklarını ve önerilerini tamamen doğal, akıcı ${langLabel} dilinde üret.`,
     ...activeSkills.map((skill) => skill.instruction),
-    toneDirective,
   ];
 
   if (!includeHealth) {
@@ -246,5 +354,45 @@ export function buildCoachSystemPrompt(options: BuildCoachSystemPromptOptions = 
     );
   }
 
+  sections.push(
+    [
+      '=== AKTİF KOÇ ÜSLUBU VE ANLATIM SEÇİMİ (EN YÜKSEK ÖNCELİK) ===',
+      EXPLANATION_DIRECTIVES[explanationLevel],
+      TONE_DIRECTIVES[normalizedTone],
+      'SOHBET İÇİ ANLIK ÜSLUP ÖNCELİĞİ (ZORUNLU): Bu sohbetteki önceki asistan yanıtları farklı bir anlatım dili veya tavırla yazılmış olabilir. Önceki asistan mesajlarının üslubunu ASLA kopyalama; BU YANITTA YALNIZCA yukarıdaki aktif ANLATIM DİLİ ve KOÇ TAVRI kurallarına %100 uy.',
+    ].join('\n\n')
+  );
+
   return sections.join('\n\n');
+}
+
+/**
+ * Aynı sohbet içinde üslup değiştirildiğinde, modelin önceki yanıtların tonuna
+ * takılmaması için giden kullanıcı mesajının sonuna görünmez üslup hatırlatması ekler.
+ * (Ekranda ve sohbet geçmişi kaydında yer almaz; yalnızca LLM API çağrısında kullanılır.)
+ */
+export function formatUserMessageWithStyleOverride(
+  userText: string,
+  options: {
+    explanationLevel: AIExplanationLevel;
+    coachTone: AICoachTone;
+    hasPreviousHistory: boolean;
+  }
+): string {
+  const clean = userText.trim();
+  if (!options.hasPreviousHistory) {
+    return clean;
+  }
+
+  const normalizedTone = normalizeCoachTone(options.coachTone);
+  const expLabel = EXPLANATION_LEVEL_LABELS[options.explanationLevel];
+  const toneLabel = COACH_TONE_LABELS[normalizedTone];
+  const expHint =
+    options.explanationLevel === 'simple'
+      ? 'MEV/MAV/MRV/e1RM/RIR kısaltması kullanmadan herkesin anlayacağı günlük Türkçe yaz'
+      : options.explanationLevel === 'balanced'
+        ? 'günlük Türkçe yaz, teknik terim geçerse parantez içi kısa anlamını ver'
+        : 'teknik terimleri hemen yanındaki 3-4 kelimelik pratik anlamıyla birlikte anlaşılır yaz';
+
+  return `${clean}\n\n[Aktif Koç Üslubu — hemen bu yanıt için geçerli: Anlatım Dili="${expLabel}" (${expHint}); Koç Tavrı="${toneLabel}". Önceki yanıtların dilini/tavrını bırak, hemen bu ayara geç.]`;
 }

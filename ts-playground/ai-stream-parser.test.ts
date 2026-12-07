@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  advanceStreamRevealCursor,
   buildThinkingStages,
   createSseEventDecoder,
   extractProviderStreamDelta,
@@ -151,7 +152,7 @@ test('buildThinkingStages adapts to prompt intent, analysis range, and health to
     includeNutrition: false,
   });
   assert.ok(!hiddenNutritionStages.some((s) => s.sourceIcon === 'nutrition'));
-  assert.ok(hiddenNutritionStages.some((s) => s.sourceLabel === 'Toparlanma & Deload'));
+  assert.ok(hiddenNutritionStages.some((s) => s.sourceLabel === 'Toparlanma & Yorgunluk'));
 
   const generalHiddenNutritionStages = buildThinkingStages({
     prompt: 'Genel hipertrofi gidişatımı yorumla',
@@ -161,4 +162,55 @@ test('buildThinkingStages adapts to prompt intent, analysis range, and health to
   });
   assert.ok(!generalHiddenNutritionStages.some((s) => s.sourceIcon === 'nutrition'));
   assert.ok(generalHiddenNutritionStages.some((s) => s.sourceLabel === 'Toparlanma & RIR'));
+});
+
+test('advanceStreamRevealCursor paces words evenly across 60Hz and 120Hz and skips hx-memory fast', () => {
+  const sampleProse =
+    'Göğüs antrenmanların ideal gelişim aralığında ilerliyor ve haftalık set hacmin dengeli görünüyor.';
+
+  // Simulate 500ms at 120Hz (60 frames of 8.33ms) vs 500ms at 60Hz (30 frames of 16.67ms)
+  let len120 = 0;
+  let budget120 = 0;
+  for (let i = 0; i < 60; i += 1) {
+    const res = advanceStreamRevealCursor({
+      target: sampleProse,
+      displayedLen: len120,
+      dtMs: 8.33,
+      isStreamDone: false,
+      carryBudget: budget120,
+    });
+    len120 = res.nextLen;
+    budget120 = res.nextCarryBudget;
+  }
+
+  let len60 = 0;
+  let budget60 = 0;
+  for (let i = 0; i < 30; i += 1) {
+    const res = advanceStreamRevealCursor({
+      target: sampleProse,
+      displayedLen: len60,
+      dtMs: 16.67,
+      isStreamDone: false,
+      carryBudget: budget60,
+    });
+    len60 = res.nextLen;
+    budget60 = res.nextCarryBudget;
+  }
+
+  // Both should reveal roughly ~85-95 chars in 500ms (~185 chars/sec), completely frame-rate independent
+  assert.ok(Math.abs(len120 - len60) <= 16, `120Hz (${len120}) and 60Hz (${len60}) should stay synced`);
+  assert.ok(len120 >= 65 && len120 <= sampleProse.length);
+
+  // Inside ```hx-memory fence skips immediately to the end without waiting
+  const withHiddenMem =
+    'Özet tamam.\n```hx-memory\n{"operations":[{"action":"upsert","category":"preference","summary":"Sabah çalışıyor"}]}\n```';
+  const fenceStart = withHiddenMem.indexOf('```hx-memory') + '```hx-memory\n{"op'.length;
+  const memRes = advanceStreamRevealCursor({
+    target: withHiddenMem,
+    displayedLen: fenceStart,
+    dtMs: 8.33,
+    isStreamDone: false,
+    carryBudget: 0,
+  });
+  assert.equal(memRes.nextLen, withHiddenMem.length);
 });
