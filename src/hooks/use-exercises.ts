@@ -10,6 +10,8 @@ export function useExercises() {
     queryKey: EXERCISES_QUERY_KEY,
     queryFn: () => exercisesApi.listExercises(),
     staleTime: 1000 * 60 * 60, // Katalog nadiren değiştiği için 1 saat cache
+    gcTime: 1000 * 60 * 60,
+    refetchOnWindowFocus: false,
   });
 
   return {

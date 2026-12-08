@@ -75,7 +75,7 @@ export function mergeSidebarSessions(
   return Array.from(map.values()).sort((a, b) => {
     const pinDiff = Number(b.isPinned) - Number(a.isPinned);
     if (pinDiff !== 0) return pinDiff;
-    return b.updatedAt.localeCompare(a.updatedAt);
+    return b.updatedAt < a.updatedAt ? -1 : b.updatedAt > a.updatedAt ? 1 : 0;
   });
 }
 

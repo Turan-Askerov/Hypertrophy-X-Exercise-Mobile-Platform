@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { workoutsApi } from '@/api/workouts';
+import { PROGRESS_KEY } from '@/hooks/use-progress';
 import type { Workout, WorkoutCreate, WorkoutUpdate } from '@/types/workout';
 
 export const WORKOUTS_QUERY_KEY = ['workouts', 'list'];
@@ -20,6 +21,7 @@ export function useWorkouts() {
     mutationFn: (newWorkout: WorkoutCreate) => workoutsApi.saveWorkout(newWorkout),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: WORKOUTS_QUERY_KEY });
+      queryClient.invalidateQueries({ queryKey: PROGRESS_KEY });
     },
   });
 
@@ -28,6 +30,7 @@ export function useWorkouts() {
       workoutsApi.updateWorkout(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: WORKOUTS_QUERY_KEY });
+      queryClient.invalidateQueries({ queryKey: PROGRESS_KEY });
     },
   });
 
@@ -35,6 +38,7 @@ export function useWorkouts() {
     mutationFn: (id: number) => workoutsApi.deleteWorkout(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: WORKOUTS_QUERY_KEY });
+      queryClient.invalidateQueries({ queryKey: PROGRESS_KEY });
     },
   });
 

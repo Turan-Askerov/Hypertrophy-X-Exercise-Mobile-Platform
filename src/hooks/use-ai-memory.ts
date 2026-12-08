@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { expertApi } from '@/api/expert';
 import type {
@@ -12,6 +12,15 @@ import type {
 } from '@/types/expert';
 
 export const AI_MEMORY_QUERY_KEY = ['expert', 'ai-memory'] as const;
+
+export function prefetchAIMemory(queryClient: QueryClient): Promise<void> {
+  return queryClient.prefetchQuery({
+    queryKey: AI_MEMORY_QUERY_KEY,
+    queryFn: () => expertApi.getAIMemory(),
+    staleTime: 1000 * 60 * 5,
+    gcTime: 1000 * 60 * 30,
+  });
+}
 
 export const DEFAULT_AI_MEMORY_SETTINGS: AIMemorySettings = {
   memory_enabled: true,
@@ -38,6 +47,7 @@ export function useAIMemory() {
     queryFn: () => expertApi.getAIMemory(),
     staleTime: 1000 * 60 * 5,
     gcTime: 1000 * 60 * 30,
+    refetchOnWindowFocus: false,
   });
 
   const updateSettingsMutation = useMutation({

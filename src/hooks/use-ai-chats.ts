@@ -32,6 +32,7 @@ export function useAIChatSessions() {
     queryFn: () => expertApi.listAIChatSessions(),
     staleTime: 1000 * 60 * 5,
     gcTime: 1000 * 60 * 30,
+    refetchOnWindowFocus: false,
   });
 
   const appendMessagesMutation = useMutation({
@@ -170,5 +171,6 @@ export function useAIChatSessionDetail(sessionId: string | null, enabled: boolea
     enabled: Boolean(sessionId) && enabled,
     staleTime: 1000 * 60 * 5,
     gcTime: 1000 * 60 * 30,
+    refetchOnWindowFocus: false,
   });
 }

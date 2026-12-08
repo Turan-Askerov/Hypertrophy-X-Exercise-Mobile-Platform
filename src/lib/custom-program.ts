@@ -34,10 +34,21 @@ export const DEFAULT_WEEKLY_SCHEDULE: DashboardProgramDay[] = [
   { day: 'Pazar', type: 'Pull Day', focus: 'Latissimus, Üst Sırt, Biceps', isRest: false },
 ];
 
+const TR_LOWER_MAP: Record<string, string> = {
+  İ: 'i',
+  I: 'ı',
+  Ü: 'ü',
+  Ğ: 'ğ',
+  Ş: 'ş',
+  Ö: 'ö',
+  Ç: 'ç',
+};
+
 export function isRestDayLabel(value?: string | null): boolean {
   if (!value) return false;
   const text = value
-    .toLocaleLowerCase('tr-TR')
+    .replace(/[İIÜĞŞÖÇ]/g, (ch) => TR_LOWER_MAP[ch] ?? ch)
+    .toLowerCase()
     .replace(/[^a-z0-9ğüşıöç]/g, ' ')
     .trim();
   if (!text) return false;

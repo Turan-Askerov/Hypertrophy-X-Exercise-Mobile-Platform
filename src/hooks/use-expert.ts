@@ -22,7 +22,9 @@ export function useExpertData() {
   const query = useQuery<ExpertDataState>({
     queryKey: EXPERT_DATA_QUERY_KEY,
     queryFn: () => expertApi.getExpertData(),
-    staleTime: 1000 * 60 * 2, // 2 dk
+    staleTime: 1000 * 60 * 5, // 5 dk
+    gcTime: 1000 * 60 * 30,
+    refetchOnWindowFocus: false,
   });
 
   const createGymMutation = useMutation({
@@ -79,11 +81,10 @@ export function useExpertData() {
 
   const saveDomsBatchMutation = useMutation({
     mutationFn: async (items: SaveDomsRequest[]) => {
-      let latestState: ExpertDataState | null = null;
-      for (const item of items) {
-        latestState = await expertApi.upsertDoms(item);
+      if (!items || items.length === 0) {
+        return expertApi.getExpertData();
       }
-      return latestState ?? (await expertApi.getExpertData());
+      return expertApi.upsertDomsBatch(items);
     },
     onSuccess: (updatedState) => {
       queryClient.setQueryData(EXPERT_DATA_QUERY_KEY, updatedState);

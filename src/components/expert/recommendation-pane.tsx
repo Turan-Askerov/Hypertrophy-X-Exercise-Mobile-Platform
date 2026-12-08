@@ -1043,13 +1043,14 @@ export function RecommendationTabPane({
 
       {/* ─── MODALLAR ─── */}
       {/* 1. Taslağı Yenile / Döngü Hafta Seçim Modalı */}
-      <Modal
-        visible={refreshModalVisible}
-        transparent
-        animationType="fade"
-        statusBarTranslucent
-        onRequestClose={() => setRefreshModalVisible(false)}
-      >
+      {refreshModalVisible ? (
+        <Modal
+          visible
+          transparent
+          animationType="fade"
+          statusBarTranslucent
+          onRequestClose={() => setRefreshModalVisible(false)}
+        >
         <Pressable style={styles.modalBackdrop} onPress={() => setRefreshModalVisible(false)}>
           <Pressable style={styles.modalCard} onPress={(e) => e.stopPropagation()}>
             <View style={styles.modalHead}>
@@ -1111,15 +1112,17 @@ export function RecommendationTabPane({
           </Pressable>
         </Pressable>
       </Modal>
+      ) : null}
 
       {/* 2. Minimalist Set & Tekrar Düzenleme Modalı */}
-      <Modal
-        visible={editSetsModal !== null}
-        transparent
-        animationType="fade"
-        statusBarTranslucent
-        onRequestClose={() => setEditSetsModal(null)}
-      >
+      {editSetsModal !== null ? (
+        <Modal
+          visible
+          transparent
+          animationType="fade"
+          statusBarTranslucent
+          onRequestClose={() => setEditSetsModal(null)}
+        >
         <Pressable style={styles.compactModalBackdrop} onPress={() => setEditSetsModal(null)}>
           <Pressable style={styles.compactModalCard} onPress={(e) => e.stopPropagation()}>
             <View style={styles.modalHead}>
@@ -1225,15 +1228,17 @@ export function RecommendationTabPane({
           </Pressable>
         </Pressable>
       </Modal>
+      ) : null}
 
       {/* 3. Yeni Hareket Ekle Modalı */}
-      <Modal
-        visible={addExModal !== null}
-        transparent
-        animationType="fade"
-        statusBarTranslucent
-        onRequestClose={() => setAddExModal(null)}
-      >
+      {addExModal !== null ? (
+        <Modal
+          visible
+          transparent
+          animationType="fade"
+          statusBarTranslucent
+          onRequestClose={() => setAddExModal(null)}
+        >
         <Pressable style={styles.modalBackdrop} onPress={() => setAddExModal(null)}>
           <Pressable style={styles.modalCard} onPress={(e) => e.stopPropagation()}>
             <View style={styles.modalHead}>
@@ -1535,6 +1540,7 @@ export function RecommendationTabPane({
           </Pressable>
         </Pressable>
       </Modal>
+      ) : null}
 
       {/* 4. Gün Kartı 3 Nokta Seçenek Panosu */}
       <DayOptionsSheet

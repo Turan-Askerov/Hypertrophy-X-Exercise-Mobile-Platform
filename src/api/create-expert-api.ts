@@ -32,16 +32,18 @@ import type {
 } from '../types/expert';
 import type { ApiCaller } from './create-auth-api';
 
+const NO_SESSIONS_QUERY = '?include_sessions=false';
+
 export function createExpertApi(client: ApiCaller) {
   function getExpertData(): Promise<ExpertDataState> {
-    return client.call<ExpertDataState>('/api/expert-data', {
+    return client.call<ExpertDataState>(`/api/expert-data${NO_SESSIONS_QUERY}`, {
       method: 'GET',
       auth: true,
     });
   }
 
   function createGym(data: SaveGymRequest): Promise<ExpertDataState> {
-    return client.call<ExpertDataState>('/api/expert-data/gyms', {
+    return client.call<ExpertDataState>(`/api/expert-data/gyms${NO_SESSIONS_QUERY}`, {
       method: 'POST',
       body: data,
       auth: true,
@@ -49,7 +51,7 @@ export function createExpertApi(client: ApiCaller) {
   }
 
   function updateGym(gymId: string, data: SaveGymRequest): Promise<ExpertDataState> {
-    return client.call<ExpertDataState>(`/api/expert-data/gyms/${gymId}`, {
+    return client.call<ExpertDataState>(`/api/expert-data/gyms/${gymId}${NO_SESSIONS_QUERY}`, {
       method: 'PUT',
       body: data,
       auth: true,
@@ -57,7 +59,7 @@ export function createExpertApi(client: ApiCaller) {
   }
 
   function deleteGym(gymId: string): Promise<ExpertDataState> {
-    return client.call<ExpertDataState>(`/api/expert-data/gyms/${gymId}`, {
+    return client.call<ExpertDataState>(`/api/expert-data/gyms/${gymId}${NO_SESSIONS_QUERY}`, {
       method: 'DELETE',
       auth: true,
     });
@@ -66,25 +68,31 @@ export function createExpertApi(client: ApiCaller) {
   function saveEquipmentPreferences(
     data: SaveEquipmentPreferencesRequest
   ): Promise<ExpertDataState> {
-    return client.call<ExpertDataState>('/api/expert-data/equipment-preferences', {
-      method: 'PUT',
-      body: data,
-      auth: true,
-    });
+    return client.call<ExpertDataState>(
+      `/api/expert-data/equipment-preferences${NO_SESSIONS_QUERY}`,
+      {
+        method: 'PUT',
+        body: data,
+        auth: true,
+      }
+    );
   }
 
   function saveMovementPreferences(
     data: SaveMovementPreferencesRequest
   ): Promise<ExpertDataState> {
-    return client.call<ExpertDataState>('/api/expert-data/movement-preferences', {
-      method: 'PUT',
-      body: data,
-      auth: true,
-    });
+    return client.call<ExpertDataState>(
+      `/api/expert-data/movement-preferences${NO_SESSIONS_QUERY}`,
+      {
+        method: 'PUT',
+        body: data,
+        auth: true,
+      }
+    );
   }
 
   function saveGoals(data: SaveGoalsRequest): Promise<ExpertDataState> {
-    return client.call<ExpertDataState>('/api/expert-data/goals', {
+    return client.call<ExpertDataState>(`/api/expert-data/goals${NO_SESSIONS_QUERY}`, {
       method: 'PUT',
       body: data,
       auth: true,
@@ -92,9 +100,17 @@ export function createExpertApi(client: ApiCaller) {
   }
 
   function upsertDoms(data: SaveDomsRequest): Promise<ExpertDataState> {
-    return client.call<ExpertDataState>('/api/expert-data/doms', {
+    return client.call<ExpertDataState>(`/api/expert-data/doms${NO_SESSIONS_QUERY}`, {
       method: 'PUT',
       body: data,
+      auth: true,
+    });
+  }
+
+  function upsertDomsBatch(items: SaveDomsRequest[]): Promise<ExpertDataState> {
+    return client.call<ExpertDataState>(`/api/expert-data/doms/batch${NO_SESSIONS_QUERY}`, {
+      method: 'PUT',
+      body: { items },
       auth: true,
     });
   }
@@ -105,7 +121,7 @@ export function createExpertApi(client: ApiCaller) {
     data: UpdateDomsEntryRequest
   ): Promise<ExpertDataState> {
     return client.call<ExpertDataState>(
-      `/api/expert-data/doms/${encodeURIComponent(reportDate)}/${encodeURIComponent(muscleGroup)}`,
+      `/api/expert-data/doms/${encodeURIComponent(reportDate)}/${encodeURIComponent(muscleGroup)}${NO_SESSIONS_QUERY}`,
       {
         method: 'PUT',
         body: data,
@@ -116,7 +132,7 @@ export function createExpertApi(client: ApiCaller) {
 
   function deleteDomsEntry(reportDate: string, muscleGroup: string): Promise<ExpertDataState> {
     return client.call<ExpertDataState>(
-      `/api/expert-data/doms/${encodeURIComponent(reportDate)}/${encodeURIComponent(muscleGroup)}`,
+      `/api/expert-data/doms/${encodeURIComponent(reportDate)}/${encodeURIComponent(muscleGroup)}${NO_SESSIONS_QUERY}`,
       {
         method: 'DELETE',
         auth: true,
@@ -125,7 +141,7 @@ export function createExpertApi(client: ApiCaller) {
   }
 
   function createInjury(data: SaveInjuryRequest): Promise<ExpertDataState> {
-    return client.call<ExpertDataState>('/api/expert-data/injuries', {
+    return client.call<ExpertDataState>(`/api/expert-data/injuries${NO_SESSIONS_QUERY}`, {
       method: 'POST',
       body: data,
       auth: true,
@@ -133,18 +149,24 @@ export function createExpertApi(client: ApiCaller) {
   }
 
   function updateInjury(injuryId: string, data: SaveInjuryRequest): Promise<ExpertDataState> {
-    return client.call<ExpertDataState>(`/api/expert-data/injuries/${encodeURIComponent(injuryId)}`, {
-      method: 'PUT',
-      body: data,
-      auth: true,
-    });
+    return client.call<ExpertDataState>(
+      `/api/expert-data/injuries/${encodeURIComponent(injuryId)}${NO_SESSIONS_QUERY}`,
+      {
+        method: 'PUT',
+        body: data,
+        auth: true,
+      }
+    );
   }
 
   function deleteInjury(injuryId: string): Promise<ExpertDataState> {
-    return client.call<ExpertDataState>(`/api/expert-data/injuries/${encodeURIComponent(injuryId)}`, {
-      method: 'DELETE',
-      auth: true,
-    });
+    return client.call<ExpertDataState>(
+      `/api/expert-data/injuries/${encodeURIComponent(injuryId)}${NO_SESSIONS_QUERY}`,
+      {
+        method: 'DELETE',
+        auth: true,
+      }
+    );
   }
 
   function generateRecommendation(
@@ -325,6 +347,7 @@ export function createExpertApi(client: ApiCaller) {
     saveMovementPreferences,
     saveGoals,
     upsertDoms,
+    upsertDomsBatch,
     updateDomsEntry,
     deleteDomsEntry,
     createInjury,

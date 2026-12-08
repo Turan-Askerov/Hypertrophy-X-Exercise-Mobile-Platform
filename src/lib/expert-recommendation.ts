@@ -7,6 +7,7 @@ import type {
   RecommendationWeek,
 } from '../types/expert';
 import type { Workout } from '../types/workout';
+import { compareTR, fastLowerTR } from './tr-text.ts';
 
 export const RECOMMENDATION_WEEKDAYS = [
   'Pazartesi',
@@ -816,10 +817,7 @@ const DETAILED_MUSCLE_EXPAND: Record<string, readonly string[]> = {
 function expandDetailedMuscleTokens(values: readonly string[] | undefined | null): Set<string> {
   const result = new Set<string>();
   for (const val of values ?? []) {
-    const cleaned = String(val ?? '')
-      .trim()
-      .toLocaleLowerCase('tr-TR')
-      .replace(/\u0307/g, '');
+    const cleaned = fastLowerTR(String(val ?? '').trim()).replace(/\u0307/g, '');
     if (!cleaned) continue;
     result.add(cleaned);
     const expanded = DETAILED_MUSCLE_EXPAND[cleaned];
@@ -847,9 +845,7 @@ export function resolveSessionTargetMuscles(
   existingExercises: ResolvedRecommendationExercise[],
   exercisesCatalog: Exercise[]
 ): string[] | null {
-  const normalizedType = String(dayType ?? '')
-    .trim()
-    .toLocaleLowerCase('tr-TR');
+  const normalizedType = fastLowerTR(String(dayType ?? '').trim());
 
   if (
     normalizedType.includes('full body') ||
@@ -895,9 +891,9 @@ export function resolveSessionTargetMuscles(
   }
 
   // Tekil kas başlıkları veya odak metni (ör. "Göğüs & Triceps") üzerinden eşleştir
-  const combinedHint = `${normalizedType} ${String(dayFocus ?? '').toLocaleLowerCase('tr-TR')}`;
+  const combinedHint = `${normalizedType} ${fastLowerTR(dayFocus)}`;
   for (const muscle of KNOWN_DISPLAY_MUSCLES) {
-    if (combinedHint.includes(muscle.toLocaleLowerCase('tr-TR'))) {
+    if (combinedHint.includes(fastLowerTR(muscle))) {
       pushAll([muscle]);
     }
   }
@@ -961,7 +957,7 @@ export function getSessionCatalogCandidates(params: {
     exercisesCatalog
   );
   const targetMuscleSet = targetMuscles ? new Set(targetMuscles) : null;
-  const normalizedDayType = String(dayType ?? '').toLocaleLowerCase('tr-TR');
+  const normalizedDayType = fastLowerTR(dayType);
   const isLegLikeSession =
     normalizedDayType.includes('leg') ||
     normalizedDayType.includes('lower') ||
@@ -1027,7 +1023,7 @@ export function getSessionCatalogCandidates(params: {
   }
   const blockedMuscleSet = expandDetailedMuscleTokens(blockedRawMuscles);
 
-  const q = query.trim().toLocaleLowerCase('tr-TR');
+  const q = fastLowerTR(query.trim());
 
   const filtered = exercisesCatalog.filter((ex) => {
     const exId = String(ex.id);
@@ -1038,17 +1034,17 @@ export function getSessionCatalogCandidates(params: {
       const displayGroups = getExerciseDisplayGroups(ex);
       const matchesMuscle = displayGroups.some((g) => targetMuscleSet.has(g));
       const deadliftException =
-        isLegLikeSession && ex.name.toLocaleLowerCase('tr-TR').includes('deadlift');
+        isLegLikeSession && fastLowerTR(ex.name).includes('deadlift');
       if (!matchesMuscle && !deadliftException) return false;
     }
 
     if (q) {
       const displayGroups = getExerciseDisplayGroups(ex);
       const matchesQuery =
-        ex.name.toLocaleLowerCase('tr-TR').includes(q) ||
-        String(ex.muscle ?? '').toLocaleLowerCase('tr-TR').includes(q) ||
-        String(ex.muscle_group ?? '').toLocaleLowerCase('tr-TR').includes(q) ||
-        displayGroups.some((g) => g.toLocaleLowerCase('tr-TR').includes(q));
+        fastLowerTR(ex.name).includes(q) ||
+        fastLowerTR(ex.muscle).includes(q) ||
+        fastLowerTR(ex.muscle_group).includes(q) ||
+        displayGroups.some((g) => fastLowerTR(g).includes(q));
       if (!matchesQuery) return false;
     }
 
@@ -1112,7 +1108,7 @@ export function getSessionCatalogCandidates(params: {
 
   scored.sort((a, b) => {
     if (b.score !== a.score) return b.score - a.score;
-    return a.exercise.name.localeCompare(b.exercise.name, 'tr-TR');
+    return compareTR(a.exercise.name, b.exercise.name);
   });
 
   let recommendedQuota = 5;

@@ -4,6 +4,7 @@ import {
   normalizeMemoryLookupKey,
 } from './ai-memory.ts';
 import { parseCustomProgramWeeks, WEEKDAYS } from './custom-program.ts';
+import { fastLowerTR } from './tr-text.ts';
 import type {
   AIAthleteProfile,
   AIMemoryItem,
@@ -268,7 +269,7 @@ function getMonthBucket(dateStr: string): { key: string; label: string } | null 
 }
 
 function classifyVolumeBand(avgWeeklySets: number, muscleGroup: string): VolumeBandLabel {
-  const lower = muscleGroup.toLocaleLowerCase('tr-TR');
+  const lower = fastLowerTR(muscleGroup);
   const isSmall = SMALL_MUSCLE_TOKENS.some((token) => lower.includes(token));
   const mevThreshold = isSmall ? 6 : 10;
   const mrvThreshold = isSmall ? 16 : 18;
@@ -413,7 +414,9 @@ function buildNutritionSummary(
     }
   }
 
-  const entries = Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
+  const entries = Array.from(byDate.values()).sort((a, b) =>
+    a.date < b.date ? -1 : a.date > b.date ? 1 : 0
+  );
   const loggedDays = entries.length;
 
   let avgCalories: number | null = null;
@@ -454,7 +457,7 @@ function buildNutritionSummary(
     if (targetCalories === null) {
       const heightCm = positiveFinite(options.user?.height);
       const age = positiveFinite(options.user?.age) ?? 25;
-      const genderLower = (options.user?.gender || '').toLocaleLowerCase('tr-TR');
+      const genderLower = fastLowerTR(options.user?.gender);
       const isFemale =
         genderLower.includes('kadın') ||
         genderLower.includes('kadin') ||
@@ -492,7 +495,7 @@ function buildNutritionSummary(
   }
 
   const weeklyTrend: NutritionWeeklyTrendPoint[] = Array.from(weekMap.entries())
-    .sort(([a], [b]) => a.localeCompare(b))
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .slice(-8)
     .map(([, v]) => ({
       label: v.label,
@@ -523,7 +526,9 @@ function buildBodyMeasurementsSummary(
 
   const allLogs = [...(bm?.logs || [])]
     .filter((log) => Number(log.weight_kg) > 0 && Boolean(log.recorded_date))
-    .sort((a, b) => a.recorded_date.localeCompare(b.recorded_date));
+    .sort((a, b) =>
+      a.recorded_date < b.recorded_date ? -1 : a.recorded_date > b.recorded_date ? 1 : 0
+    );
 
   const periodLogs = cutoffIso
     ? allLogs.filter((log) => log.recorded_date.slice(0, 10) >= cutoffIso)
@@ -667,7 +672,11 @@ export function buildUserTrainingContext(
 
   const periodWorkouts = [...workouts]
     .filter((w) => !cutoffIso || (w.date || '') >= cutoffIso)
-    .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.id ?? 0) - (b.id ?? 0));
+    .sort((a, b) => {
+      const da = a.date || '';
+      const db = b.date || '';
+      return (da < db ? -1 : da > db ? 1 : 0) || (a.id ?? 0) - (b.id ?? 0);
+    });
 
   const last7Workouts = workouts.filter((w) => (w.date || '') >= cutoff7);
   const activeWeeks = computeActiveWeeksSpan(periodWorkouts, range);
@@ -918,7 +927,7 @@ export function buildUserTrainingContext(
     });
 
   const trendSeries: TrainingTrendBucket[] = Array.from(trendMap.entries())
-    .sort(([a], [b]) => a.localeCompare(b))
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .slice(-12)
     .map(([, b]) => ({
       label: b.label,

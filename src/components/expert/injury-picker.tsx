@@ -13,6 +13,7 @@ import Svg, { Circle, Path } from 'react-native-svg';
 import Reanimated from 'react-native-reanimated';
 
 import { ModernSwitch } from '@/components/ui/modern-switch';
+import { fastLowerTR } from '@/lib/tr-text';
 import { getUserErrorMessage } from '@/lib/user-error';
 import type { InjuryRecord, SaveInjuryRequest } from '@/types/expert';
 import {
@@ -192,9 +193,9 @@ export function InjuriesHealthPane({
   const todayIso = getLocalTodayIso();
 
   const filteredAreas = useMemo(() => {
-    const q = areaQuery.trim().toLocaleLowerCase('tr-TR');
+    const q = fastLowerTR(areaQuery.trim());
     if (!q) return availableAreas;
-    return availableAreas.filter((area) => area.toLocaleLowerCase('tr-TR').includes(q));
+    return availableAreas.filter((area) => fastLowerTR(area).includes(q));
   }, [availableAreas, areaQuery]);
 
   const handleStartAdd = () => {
@@ -742,13 +743,14 @@ export function InjuriesHealthPane({
       </Reanimated.View>
 
       {/* Bölge Seçim Modalı */}
-      <Modal
-        visible={areaModalVisible}
-        transparent
-        animationType="fade"
-        statusBarTranslucent
-        onRequestClose={() => setAreaModalVisible(false)}
-      >
+      {areaModalVisible ? (
+        <Modal
+          visible
+          transparent
+          animationType="fade"
+          statusBarTranslucent
+          onRequestClose={() => setAreaModalVisible(false)}
+        >
         <Pressable
           style={styles.modalBackdrop}
           onPress={() => setAreaModalVisible(false)}
@@ -817,15 +819,17 @@ export function InjuriesHealthPane({
           </Pressable>
         </Pressable>
       </Modal>
+      ) : null}
 
       {/* Sakatlık / Kısıt Türü Seçim Modalı */}
-      <Modal
-        visible={typeModalVisible}
-        transparent
-        animationType="fade"
-        statusBarTranslucent
-        onRequestClose={() => setTypeModalVisible(false)}
-      >
+      {typeModalVisible ? (
+        <Modal
+          visible
+          transparent
+          animationType="fade"
+          statusBarTranslucent
+          onRequestClose={() => setTypeModalVisible(false)}
+        >
         <Pressable
           style={styles.modalBackdrop}
           onPress={() => setTypeModalVisible(false)}
@@ -886,6 +890,7 @@ export function InjuriesHealthPane({
           </Pressable>
         </Pressable>
       </Modal>
+      ) : null}
     </>
   );
 }

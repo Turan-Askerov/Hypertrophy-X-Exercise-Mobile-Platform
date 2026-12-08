@@ -147,7 +147,11 @@ export function flattenDomsHistory(daily?: Record<string, DomsDailyEntry[]>): Do
         : []
     )
     .filter((entry) => entry.muscle_group.length > 0)
-    .sort((a, b) => String(b.report_date).localeCompare(String(a.report_date)));
+    .sort((a, b) => {
+      const da = String(a.report_date);
+      const db = String(b.report_date);
+      return db < da ? -1 : db > da ? 1 : 0;
+    });
 }
 
 export function buildChangedDomsBatch(

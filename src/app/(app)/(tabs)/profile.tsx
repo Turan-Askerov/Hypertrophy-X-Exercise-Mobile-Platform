@@ -1,13 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Animated,
-  Dimensions,
-  Easing,
   Keyboard,
   KeyboardAvoidingView,
   Modal,
-  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -18,13 +14,18 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Feather } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
-import Svg, { Path, Circle, Rect } from 'react-native-svg';
 
 import { authApi } from '@/api/auth';
 import { useAuth } from '@/auth/auth-provider';
 import { ProfileAvatarViewerModal } from '@/components/profile/profile-avatar-viewer-modal';
+import {
+  AboutBottomSheetModal,
+  ThemeBottomSheetModal,
+  UnitsBottomSheetModal,
+} from '@/components/profile/profile-settings-modals';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { AccountDeletedModal, AppNoticeModal, ConfirmDialog } from '@/components/ui/alert-panels';
@@ -33,7 +34,6 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { TopNeonToast, type TopNeonToastTone } from '@/components/ui/top-neon-toast';
 import { Spacing } from '@/constants/theme';
 import { useExercises } from '@/hooks/use-exercises';
-import { useExpertData } from '@/hooks/use-expert';
 import { useUser } from '@/hooks/use-user';
 import { useWorkouts } from '@/hooks/use-workouts';
 import { useFeedback } from '@/providers/feedback-provider';
@@ -92,424 +92,6 @@ const colors = {
   modalHandle: '#334155',
 };
 
-// ─── SVG İkonları ───
-
-function BackIcon({ color = colors.text, size = 20 }: { color?: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M15 19l-7-7 7-7" />
-    </Svg>
-  );
-}
-
-function EditPencilIcon({ color = colors.purpleLight, size = 18 }: { color?: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="2"
-        d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"
-      />
-    </Svg>
-  );
-}
-
-function ChevronRightIcon({ color = colors.textDim, size = 18 }: { color?: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
-    </Svg>
-  );
-}
-
-function UserIcon({ color = colors.purpleLight, size = 20 }: { color?: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="2"
-        d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
-      />
-    </Svg>
-  );
-}
-
-function BellIcon({ color = colors.purpleLight, size = 20 }: { color?: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="2"
-        d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"
-      />
-    </Svg>
-  );
-}
-
-function SoundIcon({ color = colors.emeraldLight, size = 20 }: { color?: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="2"
-        d="M15.536 8.464a5 5 0 010 7.072M18.364 5.636a9 9 0 010 12.728M11 5L6 9H2v6h4l5 4V5z"
-      />
-    </Svg>
-  );
-}
-
-function TrophyIcon({ color = colors.amberLight, size = 20 }: { color?: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 21h8m-4-4v4M5 4h14v4a7 7 0 01-14 0V4z" />
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 6H3a2 2 0 00-2 2v1a4 4 0 004 4h0m14-7h2a2 2 0 012 2v1a4 4 0 01-4 4h0" />
-    </Svg>
-  );
-}
-
-function ExpertPulseIcon({ color = colors.emeraldLight, size = 20 }: { color?: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="2"
-        d="M3 12h4l3-7 4 14 3-7h4"
-      />
-    </Svg>
-  );
-}
-
-function DumbbellIcon({ color = colors.cyan, size = 20 }: { color?: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 5v14M18 5v14M2 9v6M22 9v6M6 12h12" />
-    </Svg>
-  );
-}
-
-function ScaleIcon({ color = colors.purpleLight, size = 20 }: { color?: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 6l9-4 9 4M12 2v20M5 18h14M6 18l-3-7h6l-3 7zm12 0l-3-7h6l-3 7z" />
-    </Svg>
-  );
-}
-
-function RulerIcon({ color = colors.cyan, size = 18 }: { color?: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Rect x="2" y="7" width="20" height="10" rx="2" strokeWidth="2" />
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 7v4M10 7v3M14 7v4M18 7v3" />
-    </Svg>
-  );
-}
-
-function GlobeIcon({ color = colors.cyan, size = 20 }: { color?: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Circle cx="12" cy="12" r="10" strokeWidth="2" />
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z" />
-    </Svg>
-  );
-}
-
-function MoonIcon({ color = colors.amberLight, size = 20 }: { color?: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="2"
-        d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"
-      />
-    </Svg>
-  );
-}
-
-function SunIcon({ color = colors.amberLight, size = 20 }: { color?: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Circle cx="12" cy="12" r="5" strokeWidth="2" />
-      <Path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="2"
-        d="M12 1v2m0 18v2M4.22 4.22l1.42 1.42m12.72 12.72l1.42 1.42M1 12h2m18 0h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"
-      />
-    </Svg>
-  );
-}
-
-function SystemThemeIcon({ color = colors.cyan, size = 20 }: { color?: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Rect x="5" y="2" width="14" height="20" rx="3" strokeWidth="2" />
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 18h.01" />
-    </Svg>
-  );
-}
-
-function ThemePaletteIcon({ color = colors.purpleLight, size = 20 }: { color?: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="2"
-        d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01"
-      />
-    </Svg>
-  );
-}
-
-function MailIcon({ color = colors.purpleLight, size = 20 }: { color?: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Rect x="3" y="5" width="18" height="14" rx="2" strokeWidth="2" />
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 7l9 6 9-6" />
-    </Svg>
-  );
-}
-
-function InfoIcon({ color = colors.textDim, size = 20 }: { color?: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Circle cx="12" cy="12" r="10" strokeWidth="2" />
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 16v-4m0-4h.01" />
-    </Svg>
-  );
-}
-
-function ShieldIcon({ color = colors.emeraldLight, size = 20 }: { color?: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-    </Svg>
-  );
-}
-
-function LogoutIcon({ color = colors.amberLight, size = 20 }: { color?: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-    </Svg>
-  );
-}
-
-function TrashIcon({ color = colors.danger, size = 20 }: { color?: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-    </Svg>
-  );
-}
-
-function CalendarIcon({ color = '#C084FC', size = 20 }: { color?: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="2"
-        d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
-      />
-      <Circle cx="9" cy="15" r="1" fill={color} />
-      <Circle cx="12" cy="15" r="1" fill={color} />
-      <Circle cx="15" cy="15" r="1" fill={color} />
-    </Svg>
-  );
-}
-
-function SummaryFlameIcon({ color = '#34D399', size = 20 }: { color?: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="2"
-        d="M17.657 18.657A8 8 0 016.343 7.343S7 9 9 10c0-2 .5-5 2.986-7C14 5 16.09 5.777 17.656 7.343A7.975 7.975 0 0120 13a7.975 7.975 0 01-2.343 5.657z"
-      />
-      <Path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="2"
-        d="M9.879 16.121A3 3 0 1012.015 11L11 14H9.879z"
-      />
-    </Svg>
-  );
-}
-
-function TrendingUpIcon({ color = '#C084FC', size = 20 }: { color?: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="2.4"
-        d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"
-      />
-    </Svg>
-  );
-}
-
-function CheckCircleFill({ size = 20, color = colors.purpleLight }: { size?: number; color?: string }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Circle cx="12" cy="12" r="10" fill={color} />
-      <Path stroke="#ffffff" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" d="M8 12l2.5 2.5L16 9" />
-    </Svg>
-  );
-}
-
-function RadioUnchecked({ size = 20, color = 'rgba(255, 255, 255, 0.2)' }: { size?: number; color?: string }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Circle cx="12" cy="12" r="9" stroke={color} strokeWidth="2" />
-    </Svg>
-  );
-}
-
-function SeedlingIcon({ size = 20, color = colors.emeraldLight }: { size?: number; color?: string }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 22V12m0 0a5 5 0 015-5h2a5 5 0 01-5 5zm0 0a5 5 0 00-5-5H5a5 5 0 005 5z" />
-    </Svg>
-  );
-}
-
-function LightningIcon({ size = 20, color = colors.purpleLight }: { size?: number; color?: string }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" />
-    </Svg>
-  );
-}
-
-function MuscleIcon({ size = 20, color = colors.purpleLight }: { size?: number; color?: string }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 19v-2a4 4 0 014-4h8a4 4 0 014 4v2M12 3a4 4 0 100 8 4 4 0 000-8z" />
-    </Svg>
-  );
-}
-
-function FlameIcon({ size = 20, color = colors.danger }: { size?: number; color?: string }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
-    </Svg>
-  );
-}
-
-function BoltIcon({ size = 20, color = colors.cyan }: { size?: number; color?: string }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
-    </Svg>
-  );
-}
-
-// ─── Sabit Seçenekler ───
-
-const FITNESS_LEVELS = [
-  {
-    key: 'Beginner',
-    title: 'Başlangıç Seviyesi',
-    badge: '0 - 1 Yıl',
-    desc: 'Temel bileşik hareket kalıpları, form stabilitesi ve nöromüsküler adaptasyon.',
-    icon: SeedlingIcon,
-    accent: colors.emeraldLight,
-  },
-  {
-    key: 'Intermediate',
-    title: 'Orta Seviye',
-    badge: '1 - 3 Yıl',
-    desc: 'Aşamalı aşırı yüklenme (progressive overload), hacim döngüleri ve hipertrofi.',
-    icon: LightningIcon,
-    accent: colors.purpleLight,
-  },
-  {
-    key: 'Advanced',
-    title: 'İleri Seviye (Elite)',
-    badge: '3+ Yıl',
-    desc: 'Yüksek yoğunluklu setler, RPE/RIR hassasiyeti, plato aşımı ve mikro döngüler.',
-    icon: TrophyIcon,
-    accent: colors.amberLight,
-  },
-] as const;
-
-const GOAL_OPTIONS = [
-  {
-    key: 'hypertrophy',
-    title: 'Kas Odaklı (Hipertrofi)',
-    badge: 'Lif Büyümesi',
-    desc: 'Mekanik gerilim ve metabolik stres ile hedef kas lifi mikroyırtığı ve optimum büyüme.',
-    icon: MuscleIcon,
-    accent: colors.purpleLight,
-  },
-  {
-    key: 'bulk',
-    title: 'Hacim & Kütle (Bulk)',
-    badge: 'MAV Hacim',
-    desc: 'Kontrollü kalori fazlası ve maksimum hipertrofi hacmi ile net kas kütlesi inşası.',
-    icon: DumbbellIcon,
-    accent: colors.cyan,
-  },
-  {
-    key: 'cut',
-    title: 'Definasyon & Yağ Yakımı (Cut)',
-    badge: 'MEV Yağ Yakımı',
-    desc: 'Kalori açığında kas kütlesini azami seviyede koruyan minimum etkili hacim.',
-    icon: FlameIcon,
-    accent: colors.danger,
-  },
-  {
-    key: 'strength',
-    title: 'Maksimal Güç (Kuvvet)',
-    badge: '1RM & MSS',
-    desc: 'Düşük tekrar, yüksek yoğunluklu nöromüsküler patlayıcı kuvvet adaptasyonu.',
-    icon: BoltIcon,
-    accent: colors.cyan,
-  },
-  {
-    key: 'maintain',
-    title: 'Form Koruma & Rekomp',
-    badge: 'MV Denge',
-    desc: 'Yorulma birikimi olmadan mevcut kas kütlesini koruma ve metabolik zindelik.',
-    icon: ShieldIcon,
-    accent: colors.emeraldLight,
-  },
-] as const;
-
-// RPG & XP hesaplaması Web ile 1:1 uyumlu ortak `src/lib/rpg.ts` modülüne taşındı.
-// Gelecek planı (Seçenek 2 — Backend API merkezileştirme) notu `src/lib/rpg.ts` ve `docs/` altındadır.
-
-function normalizeFitnessLevel(raw?: string | null): string {
-  if (!raw) return 'Intermediate';
-  const l = raw.toLowerCase();
-  if (l.includes('adv') || l.includes('ileri')) return 'Advanced';
-  if (l.includes('inter') || l.includes('orta')) return 'Intermediate';
-  if (l.includes('beg') || l.includes('başlangıç') || l.includes('baslangic')) return 'Beginner';
-  return 'Intermediate';
-}
-
-function normalizeGoal(raw?: string | null): string {
-  if (!raw) return 'hypertrophy';
-  const g = raw.toLowerCase();
-  if (g.includes('hypertrophy') || g.includes('kas')) return 'hypertrophy';
-  if (g.includes('bulk') || g.includes('kilo alma')) return 'bulk';
-  if (g.includes('cut') || g.includes('yağ') || g.includes('yag')) return 'cut';
-  if (g.includes('strength') || g.includes('güç') || g.includes('guc')) return 'strength';
-  if (g.includes('maintain') || g.includes('koruma')) return 'maintain';
-  return g;
-}
-
 // ─── Ayar Satırı Bileşeni (Görseldeki Yuvarlatılmış Pill Tasarımı) ───
 
 type SettingItemProps = {
@@ -522,7 +104,7 @@ type SettingItemProps = {
   rightElement?: React.ReactNode;
 };
 
-function SettingItem({
+const SettingItem = React.memo(function SettingItem({
   icon,
   title,
   subtitle,
@@ -560,1065 +142,28 @@ function SettingItem({
                 <Text style={styles.badgeText}>{valueBadge}</Text>
               </View>
             ) : null}
-            <ChevronRightIcon color={destructive ? '#ef4444' : '#64748b'} size={18} />
+            <Feather
+              name="chevron-right"
+              size={18}
+              color={destructive ? '#ef4444' : '#64748b'}
+            />
           </>
         )}
       </View>
     </TouchableOpacity>
   );
-}
-
-// ─── Otomatik Klavye Kaydırma Hesaplayıcı ───
-function calculateAutoKeyboardShift(params: {
-  keyboardScreenY?: number;
-  keyboardHeight: number;
-  containerLayoutY: number;
-  containerHeight: number;
-  sheetHeight: number;
-  statusBarInset?: number;
-}): number {
-  const {
-    keyboardScreenY = 0,
-    keyboardHeight,
-    containerLayoutY,
-    containerHeight,
-    sheetHeight,
-    statusBarInset = 44,
-  } = params;
-
-  if (keyboardHeight <= 0) return 0;
-
-  const screenH = Dimensions.get('screen').height;
-  const windowH = Dimensions.get('window').height;
-  const baseScreenHeight = Math.max(screenH, windowH);
-
-  // 1. Android / Sistem adjustResize Kontrolü:
-  const isAlreadyResizedBySystem = containerHeight <= baseScreenHeight - keyboardHeight * 0.7;
-  if (isAlreadyResizedBySystem) {
-    return 0;
-  }
-
-  // 2. Ekran Geometrisi:
-  const actualKeyboardTop =
-    keyboardScreenY > 0 && keyboardScreenY < baseScreenHeight
-      ? keyboardScreenY
-      : baseScreenHeight - keyboardHeight;
-
-  const containerScreenBottom = containerLayoutY + containerHeight;
-  const overlap = Math.max(0, containerScreenBottom - actualKeyboardTop);
-  if (overlap <= 0) return 0;
-
-  // 3. Tavan Güvenliği:
-  const maxAllowedShift = Math.max(0, containerHeight - sheetHeight - statusBarInset);
-
-  return Math.min(overlap, maxAllowedShift);
-}
-
-// ─── Sürüklenebilir Hakkında Alt Panosu ───
-function AboutBottomSheetModal({
-  visible,
-  onClose,
-}: {
-  visible: boolean;
-  onClose: () => void;
-}) {
-  const estimatedSheetHeight = 360;
-  const [sheetHeight, setSheetHeight] = useState(estimatedSheetHeight);
-
-  const [translateY] = useState(() => new Animated.Value(estimatedSheetHeight));
-  const [backdropAnim] = useState(() => new Animated.Value(0));
-
-  const openSheet = useCallback(() => {
-    translateY.setValue(sheetHeight || estimatedSheetHeight);
-    backdropAnim.setValue(0);
-
-    Animated.parallel([
-      Animated.timing(backdropAnim, {
-        toValue: 1,
-        duration: 250,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: false,
-      }),
-      Animated.spring(translateY, {
-        toValue: 0,
-        damping: 24,
-        mass: 0.8,
-        stiffness: 220,
-        restDisplacementThreshold: 0.1,
-        restSpeedThreshold: 0.1,
-        useNativeDriver: false,
-      }),
-    ]).start();
-  }, [backdropAnim, estimatedSheetHeight, sheetHeight, translateY]);
-
-  const closeSheet = useCallback(() => {
-    Animated.parallel([
-      Animated.timing(translateY, {
-        toValue: sheetHeight || estimatedSheetHeight,
-        duration: 220,
-        easing: Easing.bezier(0.25, 0.1, 0.25, 1),
-        useNativeDriver: false,
-      }),
-      Animated.timing(backdropAnim, {
-        toValue: 0,
-        duration: 180,
-        easing: Easing.out(Easing.quad),
-        useNativeDriver: false,
-      }),
-    ]).start(({ finished }) => {
-      if (finished) {
-        onClose();
-      }
-    });
-  }, [backdropAnim, estimatedSheetHeight, onClose, sheetHeight, translateY]);
-
-  useEffect(() => {
-    if (visible) {
-      openSheet();
-    }
-  }, [visible, openSheet]);
-
-  const panResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onStartShouldSetPanResponderCapture: () => false,
-        onMoveShouldSetPanResponder: (_, gestureState) => {
-          return gestureState.dy > 1 || Math.abs(gestureState.dy) > 2;
-        },
-        onMoveShouldSetPanResponderCapture: (_, gestureState) => {
-          return gestureState.dy > 1 || Math.abs(gestureState.dy) > 2;
-        },
-        onPanResponderGrant: () => {
-          translateY.stopAnimation();
-        },
-        onPanResponderMove: (_, gestureState) => {
-          if (gestureState.dy > 0) {
-            translateY.setValue(gestureState.dy);
-            const fade = Math.max(0.2, 1 - gestureState.dy / (sheetHeight * 1.1));
-            backdropAnim.setValue(fade);
-          } else {
-            translateY.setValue(gestureState.dy * 0.18);
-          }
-        },
-        onPanResponderRelease: (_, gestureState) => {
-          const shouldDismiss = gestureState.dy > 70 || gestureState.vy > 0.4;
-          if (shouldDismiss) {
-            closeSheet();
-          } else {
-            Animated.parallel([
-              Animated.spring(translateY, {
-                toValue: 0,
-                damping: 22,
-                mass: 0.8,
-                stiffness: 240,
-                useNativeDriver: false,
-              }),
-              Animated.timing(backdropAnim, {
-                toValue: 1,
-                duration: 160,
-                easing: Easing.out(Easing.quad),
-                useNativeDriver: false,
-              }),
-            ]).start();
-          }
-        },
-      }),
-    [backdropAnim, closeSheet, sheetHeight, translateY]
-  );
-
-  return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="none"
-      onRequestClose={closeSheet}
-      statusBarTranslucent
-    >
-      <View style={styles.modalRootContainer}>
-        <Animated.View style={[styles.modalBackdrop, { opacity: backdropAnim }]}>
-          <Pressable style={styles.modalBackdropTapInner} onPress={closeSheet} />
-        </Animated.View>
-
-        <Animated.View
-          style={[
-            styles.modalSheet,
-            {
-              transform: [{ translateY }],
-            },
-          ]}
-          onLayout={(e) => {
-            const h = e.nativeEvent.layout.height;
-            if (h > 0 && Math.abs(h - sheetHeight) > 2) {
-              setSheetHeight(h);
-            }
-          }}
-        >
-          {/* Sürükleme Tutamaç Alanı */}
-          <View {...panResponder.panHandlers} style={styles.modalDragHandleZone}>
-            <View style={styles.modalHandle} />
-          </View>
-
-          {/* Başlık Satırı (Aynı zamanda sürüklenebilir) */}
-          <View style={styles.modalHeaderRow}>
-            <View {...panResponder.panHandlers} style={{ flex: 1 }}>
-              <Text style={styles.modalTitle}>Hypertrophy-X Hakkında</Text>
-              <Text style={styles.modalDesc}>
-                Aşağı sürükleyerek kapatabilirsiniz
-              </Text>
-            </View>
-          </View>
-
-          <Text style={{ fontSize: 13, color: colors.textMuted, lineHeight: 18, marginBottom: 14 }}>
-            Hipertrofi odaklı bilimsel antrenman, RIR/RPE takibi, progresif aşırı yükleme ve hacim optimizasyon platformu.
-          </Text>
-
-          <View style={styles.aboutRow}>
-            <Text style={styles.aboutLabel}>Sürüm</Text>
-            <Text style={styles.aboutVal}>v4.0.0 (Production)</Text>
-          </View>
-          <View style={styles.aboutRow}>
-            <Text style={styles.aboutLabel}>Framework</Text>
-            <Text style={styles.aboutVal}>Expo SDK 58 / React Native</Text>
-          </View>
-          <View style={styles.aboutRow}>
-            <Text style={styles.aboutLabel}>Geliştirici</Text>
-            <Text style={styles.aboutVal}>Turan Asgarlı</Text>
-          </View>
-
-          <View style={styles.sheetBottomExtension} pointerEvents="none" />
-        </Animated.View>
-      </View>
-    </Modal>
-  );
-}
-
-// ─── Modern & Sürüklenebilir Tema Tercihi Alt Panosu ───
-function ThemeBottomSheetModal({
-  visible,
-  onClose,
-  currentTheme,
-  onSelectTheme,
-}: {
-  visible: boolean;
-  onClose: () => void;
-  currentTheme: 'Koyu' | 'Açık' | 'Sistem';
-  onSelectTheme: (theme: 'Koyu' | 'Açık' | 'Sistem') => void;
-}) {
-  const estimatedSheetHeight = 490;
-  const [sheetHeight, setSheetHeight] = useState(estimatedSheetHeight);
-  const [containerHeight, setContainerHeight] = useState(0);
-  const [containerLayoutY, setContainerLayoutY] = useState(0);
-
-  const [translateY] = useState(() => new Animated.Value(estimatedSheetHeight));
-  const [backdropAnim] = useState(() => new Animated.Value(0));
-  const [keyboardShiftAnim] = useState(() => new Animated.Value(0));
-
-  const openSheet = useCallback(() => {
-    translateY.setValue(sheetHeight || estimatedSheetHeight);
-    backdropAnim.setValue(0);
-    keyboardShiftAnim.setValue(0);
-
-    Animated.parallel([
-      Animated.timing(backdropAnim, {
-        toValue: 1,
-        duration: 250,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: false,
-      }),
-      Animated.spring(translateY, {
-        toValue: 0,
-        damping: 24,
-        mass: 0.8,
-        stiffness: 220,
-        restDisplacementThreshold: 0.1,
-        restSpeedThreshold: 0.1,
-        useNativeDriver: false,
-      }),
-    ]).start();
-  }, [backdropAnim, estimatedSheetHeight, keyboardShiftAnim, sheetHeight, translateY]);
-
-  const closeSheet = useCallback(() => {
-    Keyboard.dismiss();
-    Animated.parallel([
-      Animated.timing(translateY, {
-        toValue: sheetHeight || estimatedSheetHeight,
-        duration: 220,
-        easing: Easing.bezier(0.25, 0.1, 0.25, 1),
-        useNativeDriver: false,
-      }),
-      Animated.timing(backdropAnim, {
-        toValue: 0,
-        duration: 180,
-        easing: Easing.out(Easing.quad),
-        useNativeDriver: false,
-      }),
-      Animated.timing(keyboardShiftAnim, {
-        toValue: 0,
-        duration: 180,
-        easing: Easing.out(Easing.quad),
-        useNativeDriver: false,
-      }),
-    ]).start(({ finished }) => {
-      if (finished) {
-        onClose();
-      }
-    });
-  }, [backdropAnim, estimatedSheetHeight, keyboardShiftAnim, onClose, sheetHeight, translateY]);
-
-  useEffect(() => {
-    if (visible) {
-      openSheet();
-    }
-  }, [visible, openSheet]);
-
-  // Klavye Dinamik Takipçi & Otomatik Hesaplama (Klavye Açıldığında Panoyu Klavyenin Üzerine Taşır)
-  useEffect(() => {
-    if (!visible) {
-      keyboardShiftAnim.setValue(0);
-      return;
-    }
-
-    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-
-    const onShow = (e: any) => {
-      const kHeight = e?.endCoordinates?.height || 0;
-      const kScreenY = e?.endCoordinates?.screenY;
-      const duration = e?.duration || 220;
-
-      const targetShift = calculateAutoKeyboardShift({
-        keyboardScreenY: kScreenY,
-        keyboardHeight: kHeight,
-        containerLayoutY,
-        containerHeight,
-        sheetHeight,
-        statusBarInset: 44,
-      });
-
-      Animated.timing(keyboardShiftAnim, {
-        toValue: targetShift,
-        duration: Math.max(160, duration),
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: false,
-      }).start();
-    };
-
-    const onHide = (e: any) => {
-      const duration = e?.duration || 200;
-      Animated.timing(keyboardShiftAnim, {
-        toValue: 0,
-        duration: Math.max(140, duration),
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: false,
-      }).start();
-    };
-
-    const subShow = Keyboard.addListener(showEvent, onShow);
-    const subHide = Keyboard.addListener(hideEvent, onHide);
-
-    return () => {
-      subShow.remove();
-      subHide.remove();
-    };
-  }, [containerHeight, containerLayoutY, keyboardShiftAnim, sheetHeight, visible]);
-
-  const panResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onStartShouldSetPanResponderCapture: () => false,
-        onMoveShouldSetPanResponder: (_, gestureState) => {
-          return gestureState.dy > 1 || Math.abs(gestureState.dy) > 2;
-        },
-        onMoveShouldSetPanResponderCapture: (_, gestureState) => {
-          return gestureState.dy > 1 || Math.abs(gestureState.dy) > 2;
-        },
-        onPanResponderGrant: () => {
-          translateY.stopAnimation();
-        },
-        onPanResponderMove: (_, gestureState) => {
-          if (gestureState.dy > 0) {
-            translateY.setValue(gestureState.dy);
-            const fade = Math.max(0.2, 1 - gestureState.dy / (sheetHeight * 1.1));
-            backdropAnim.setValue(fade);
-          } else {
-            translateY.setValue(gestureState.dy * 0.18);
-          }
-        },
-        onPanResponderRelease: (_, gestureState) => {
-          const shouldDismiss = gestureState.dy > 70 || gestureState.vy > 0.4;
-          if (shouldDismiss) {
-            closeSheet();
-          } else {
-            Animated.parallel([
-              Animated.spring(translateY, {
-                toValue: 0,
-                damping: 22,
-                mass: 0.8,
-                stiffness: 240,
-                useNativeDriver: false,
-              }),
-              Animated.timing(backdropAnim, {
-                toValue: 1,
-                duration: 160,
-                easing: Easing.out(Easing.quad),
-                useNativeDriver: false,
-              }),
-            ]).start();
-          }
-        },
-      }),
-    [backdropAnim, closeSheet, sheetHeight, translateY]
-  );
-
-  const themeOptions: {
-    id: 'Koyu' | 'Açık' | 'Sistem';
-    title: string;
-    subtitle: string;
-    badge?: string;
-    badgeBg?: string;
-    badgeBorder?: string;
-    badgeColor?: string;
-    icon: () => React.ReactNode;
-    iconBg: string;
-    iconBorder: string;
-    preview: () => React.ReactNode;
-  }[] = [
-    {
-      id: 'Koyu',
-      title: 'Koyu Tema',
-      subtitle: 'OLED derin siyahı & neon mor vurgular',
-      badge: 'Tavsiye Edilen',
-      badgeBg: 'rgba(139, 92, 246, 0.14)',
-      badgeBorder: 'rgba(139, 92, 246, 0.4)',
-      badgeColor: colors.purpleLight,
-      iconBg: colors.purpleBg,
-      iconBorder: colors.purpleBorder,
-      icon: () => <MoonIcon color={colors.purpleLight} size={22} />,
-      preview: () => (
-        <View style={themeModalStyles.previewDarkBox}>
-          <View style={themeModalStyles.previewDarkHeader} />
-          <View style={themeModalStyles.previewDarkLine1} />
-          <View style={themeModalStyles.previewDarkLine2} />
-        </View>
-      ),
-    },
-    {
-      id: 'Açık',
-      title: 'Açık Tema',
-      subtitle: 'Yüksek aydınlıkta maksimum netlik ve kontrast',
-      badge: 'Yüksek Kontrast',
-      badgeBg: 'rgba(245, 158, 11, 0.14)',
-      badgeBorder: 'rgba(245, 158, 11, 0.35)',
-      badgeColor: colors.amberLight,
-      iconBg: 'rgba(245, 158, 11, 0.12)',
-      iconBorder: 'rgba(245, 158, 11, 0.35)',
-      icon: () => <SunIcon color={colors.amberLight} size={22} />,
-      preview: () => (
-        <View style={themeModalStyles.previewLightBox}>
-          <View style={themeModalStyles.previewLightHeader} />
-          <View style={themeModalStyles.previewLightLine1} />
-          <View style={themeModalStyles.previewLightLine2} />
-        </View>
-      ),
-    },
-    {
-      id: 'Sistem',
-      title: 'Sistem Teması',
-      subtitle: 'Cihaz ayarlarınızla otomatik senkronize olur',
-      badge: 'Otomatik',
-      badgeBg: 'rgba(56, 189, 248, 0.12)',
-      badgeBorder: 'rgba(56, 189, 248, 0.35)',
-      badgeColor: colors.cyan,
-      iconBg: colors.cyanBg,
-      iconBorder: colors.cyanBorder,
-      icon: () => <SystemThemeIcon color={colors.cyan} size={22} />,
-      preview: () => (
-        <View style={themeModalStyles.previewSplitBox}>
-          <View style={themeModalStyles.previewSplitLeft}>
-            <View style={themeModalStyles.previewDarkHeader} />
-            <View style={themeModalStyles.previewDarkLine1} />
-          </View>
-          <View style={themeModalStyles.previewSplitRight}>
-            <View style={themeModalStyles.previewLightHeader} />
-            <View style={themeModalStyles.previewLightLine1} />
-          </View>
-        </View>
-      ),
-    },
-  ];
-
-  const handleSelect = (id: 'Koyu' | 'Açık' | 'Sistem') => {
-    onSelectTheme(id);
-    setTimeout(() => {
-      closeSheet();
-    }, 180);
-  };
-
-  return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="none"
-      onRequestClose={closeSheet}
-      statusBarTranslucent
-    >
-      <View
-        style={styles.modalRootContainer}
-        onLayout={(e) => {
-          const { y, height } = e.nativeEvent.layout;
-          setContainerLayoutY(y);
-          setContainerHeight(height);
-        }}
-      >
-        <Animated.View style={[styles.modalBackdrop, { opacity: backdropAnim }]}>
-          <Pressable style={styles.modalBackdropTapInner} onPress={closeSheet} />
-        </Animated.View>
-
-        <Animated.View
-          style={[
-            styles.modalSheet,
-            {
-              transform: [
-                {
-                  translateY: Animated.subtract(translateY, keyboardShiftAnim),
-                },
-              ],
-            },
-          ]}
-          onLayout={(e) => {
-            const h = e.nativeEvent.layout.height;
-            if (h > 0 && Math.abs(h - sheetHeight) > 2) {
-              setSheetHeight(h);
-            }
-          }}
-        >
-          {/* Sürükleme Tutamaç Alanı */}
-          <View {...panResponder.panHandlers} style={styles.modalDragHandleZone}>
-            <View style={styles.modalHandle} />
-          </View>
-
-          {/* Başlık Satırı */}
-          <View style={styles.modalHeaderRow}>
-            <View {...panResponder.panHandlers} style={{ flex: 1 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <ThemePaletteIcon size={20} color={colors.purpleLight} />
-                <Text style={styles.modalTitle}>Tema Tercihi</Text>
-              </View>
-              <Text style={styles.modalDesc}>
-                Uygulama arayüzünün görsel görünümünü seçin
-              </Text>
-            </View>
-          </View>
-
-          {/* Tema Seçenek Kartları */}
-          <View style={{ gap: 10, marginTop: 4, marginBottom: 14 }}>
-            {themeOptions.map((opt) => {
-              const isSelected = currentTheme === opt.id;
-              return (
-                <TouchableOpacity
-                  key={opt.id}
-                  style={[
-                    themeModalStyles.themeCard,
-                    isSelected && themeModalStyles.themeCardSelected,
-                  ]}
-                  onPress={() => handleSelect(opt.id)}
-                  activeOpacity={0.75}
-                >
-                  {/* İkon */}
-                  <View
-                    style={[
-                      themeModalStyles.themeIconBox,
-                      { backgroundColor: opt.iconBg, borderColor: opt.iconBorder },
-                    ]}
-                  >
-                    {opt.icon()}
-                  </View>
-
-                  {/* Metinler */}
-                  <View style={themeModalStyles.themeInfoCol}>
-                    <View style={themeModalStyles.themeTitleRow}>
-                      <Text style={themeModalStyles.themeTitle}>{opt.title}</Text>
-                      {opt.badge ? (
-                        <View
-                          style={[
-                            themeModalStyles.themeBadge,
-                            {
-                              backgroundColor: opt.badgeBg,
-                              borderColor: opt.badgeBorder,
-                            },
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              themeModalStyles.themeBadgeText,
-                              { color: opt.badgeColor },
-                            ]}
-                          >
-                            {opt.badge}
-                          </Text>
-                        </View>
-                      ) : null}
-                    </View>
-                    <Text style={themeModalStyles.themeSubtitle} numberOfLines={2}>
-                      {opt.subtitle}
-                    </Text>
-                  </View>
-
-                  {/* Mini Önizleme Maketi */}
-                  <View style={themeModalStyles.previewContainer}>
-                    {opt.preview()}
-                  </View>
-
-                  {/* Radio Çemberi */}
-                  <View
-                    style={[
-                      themeModalStyles.radioOuter,
-                      isSelected && themeModalStyles.radioOuterSelected,
-                    ]}
-                  >
-                    {isSelected ? <View style={themeModalStyles.radioInner} /> : null}
-                  </View>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-
-          {/* Alt Bilgi İpucu Kutusu */}
-          <View style={themeModalStyles.tipBox}>
-            <Text style={themeModalStyles.tipIcon}>💡</Text>
-            <Text style={themeModalStyles.tipText}>
-              {"Cyber Dark teması AMOLED ekranlarda %30'a kadar pil tasarrufu sağlar ve antrenman sırasında odaklanmanızı artırır."}
-            </Text>
-          </View>
-
-          <View style={styles.sheetBottomExtension} pointerEvents="none" />
-        </Animated.View>
-      </View>
-    </Modal>
-  );
-}
-
-// ─── Modern & Sürüklenebilir Birim Tercihleri Alt Panosu ───
-function UnitsBottomSheetModal({
-  visible,
-  onClose,
-  weightUnit,
-  bodyMeasurementUnit,
-  onSave,
-}: {
-  visible: boolean;
-  onClose: () => void;
-  weightUnit: 'kg' | 'lbs';
-  bodyMeasurementUnit: 'cm' | 'in';
-  onSave: (units: {
-    weight: 'kg' | 'lbs';
-    body: 'cm' | 'in';
-  }) => void;
-}) {
-  const estimatedSheetHeight = 310;
-  const [sheetHeight, setSheetHeight] = useState(estimatedSheetHeight);
-  const [containerHeight, setContainerHeight] = useState(0);
-  const [containerLayoutY, setContainerLayoutY] = useState(0);
-
-  // Yerel seçim state'leri
-  const [selectedWeight, setSelectedWeight] = useState<'kg' | 'lbs'>(weightUnit);
-  const [selectedBody, setSelectedBody] = useState<'cm' | 'in'>(bodyMeasurementUnit);
-
-  const [translateY] = useState(() => new Animated.Value(estimatedSheetHeight));
-  const [backdropAnim] = useState(() => new Animated.Value(0));
-  const [keyboardShiftAnim] = useState(() => new Animated.Value(0));
-
-
-  const openSheet = useCallback(() => {
-    translateY.setValue(sheetHeight || estimatedSheetHeight);
-    backdropAnim.setValue(0);
-    keyboardShiftAnim.setValue(0);
-
-    Animated.parallel([
-      Animated.timing(backdropAnim, {
-        toValue: 1,
-        duration: 250,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: false,
-      }),
-      Animated.spring(translateY, {
-        toValue: 0,
-        damping: 24,
-        mass: 0.8,
-        stiffness: 220,
-        restDisplacementThreshold: 0.1,
-        restSpeedThreshold: 0.1,
-        useNativeDriver: false,
-      }),
-    ]).start();
-  }, [backdropAnim, estimatedSheetHeight, keyboardShiftAnim, sheetHeight, translateY]);
-
-  const closeSheet = useCallback(() => {
-    Keyboard.dismiss();
-    Animated.parallel([
-      Animated.timing(translateY, {
-        toValue: sheetHeight || estimatedSheetHeight,
-        duration: 220,
-        easing: Easing.bezier(0.25, 0.1, 0.25, 1),
-        useNativeDriver: false,
-      }),
-      Animated.timing(backdropAnim, {
-        toValue: 0,
-        duration: 180,
-        easing: Easing.out(Easing.quad),
-        useNativeDriver: false,
-      }),
-      Animated.timing(keyboardShiftAnim, {
-        toValue: 0,
-        duration: 180,
-        easing: Easing.out(Easing.quad),
-        useNativeDriver: false,
-      }),
-    ]).start(({ finished }) => {
-      if (finished) {
-        onClose();
-      }
-    });
-  }, [backdropAnim, estimatedSheetHeight, keyboardShiftAnim, onClose, sheetHeight, translateY]);
-
-  useEffect(() => {
-    if (visible) {
-      openSheet();
-    }
-  }, [visible, openSheet]);
-
-  // Klavye Dinamik Takipçi & Otomatik Hesaplama
-  useEffect(() => {
-    if (!visible) {
-      keyboardShiftAnim.setValue(0);
-      return;
-    }
-
-    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-
-    const onShow = (e: any) => {
-      const kHeight = e?.endCoordinates?.height || 0;
-      const kScreenY = e?.endCoordinates?.screenY;
-      const duration = e?.duration || 220;
-
-      const targetShift = calculateAutoKeyboardShift({
-        keyboardScreenY: kScreenY,
-        keyboardHeight: kHeight,
-        containerLayoutY,
-        containerHeight,
-        sheetHeight,
-        statusBarInset: 44,
-      });
-
-      Animated.timing(keyboardShiftAnim, {
-        toValue: targetShift,
-        duration: Math.max(160, duration),
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: false,
-      }).start();
-    };
-
-    const onHide = (e: any) => {
-      const duration = e?.duration || 200;
-      Animated.timing(keyboardShiftAnim, {
-        toValue: 0,
-        duration: Math.max(140, duration),
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: false,
-      }).start();
-    };
-
-    const subShow = Keyboard.addListener(showEvent, onShow);
-    const subHide = Keyboard.addListener(hideEvent, onHide);
-
-    return () => {
-      subShow.remove();
-      subHide.remove();
-    };
-  }, [containerHeight, containerLayoutY, keyboardShiftAnim, sheetHeight, visible]);
-
-  const panResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onStartShouldSetPanResponderCapture: () => false,
-        onMoveShouldSetPanResponder: (_, gestureState) => {
-          return gestureState.dy > 1 || Math.abs(gestureState.dy) > 2;
-        },
-        onMoveShouldSetPanResponderCapture: (_, gestureState) => {
-          return gestureState.dy > 1 || Math.abs(gestureState.dy) > 2;
-        },
-        onPanResponderGrant: () => {
-          translateY.stopAnimation();
-        },
-        onPanResponderMove: (_, gestureState) => {
-          if (gestureState.dy > 0) {
-            translateY.setValue(gestureState.dy);
-            const fade = Math.max(0.2, 1 - gestureState.dy / (sheetHeight * 1.1));
-            backdropAnim.setValue(fade);
-          } else {
-            translateY.setValue(gestureState.dy * 0.18);
-          }
-        },
-        onPanResponderRelease: (_, gestureState) => {
-          const shouldDismiss = gestureState.dy > 70 || gestureState.vy > 0.4;
-          if (shouldDismiss) {
-            closeSheet();
-          } else {
-            Animated.parallel([
-              Animated.spring(translateY, {
-                toValue: 0,
-                damping: 22,
-                mass: 0.8,
-                stiffness: 240,
-                useNativeDriver: false,
-              }),
-              Animated.timing(backdropAnim, {
-                toValue: 1,
-                duration: 160,
-                easing: Easing.out(Easing.quad),
-                useNativeDriver: false,
-              }),
-            ]).start();
-          }
-        },
-      }),
-    [backdropAnim, closeSheet, sheetHeight, translateY]
-  );
-
-  const handleSave = () => {
-    onSave({
-      weight: selectedWeight,
-      body: selectedBody,
-    });
-    closeSheet();
-  };
-
-  return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="none"
-      onRequestClose={closeSheet}
-      statusBarTranslucent
-    >
-      <View
-        style={styles.modalRootContainer}
-        onLayout={(e) => {
-          const { y, height } = e.nativeEvent.layout;
-          setContainerLayoutY(y);
-          setContainerHeight(height);
-        }}
-      >
-        <Animated.View style={[styles.modalBackdrop, { opacity: backdropAnim }]}>
-          <Pressable style={styles.modalBackdropTapInner} onPress={closeSheet} />
-        </Animated.View>
-
-        <Animated.View
-          style={[
-            styles.modalSheet,
-            {
-              transform: [
-                {
-                  translateY: Animated.subtract(translateY, keyboardShiftAnim),
-                },
-              ],
-            },
-          ]}
-          onLayout={(e) => {
-            const h = e.nativeEvent.layout.height;
-            if (h > 0 && Math.abs(h - sheetHeight) > 2) {
-              setSheetHeight(h);
-            }
-          }}
-        >
-          {/* Sürükleme Tutamaç Alanı */}
-          <View {...panResponder.panHandlers} style={styles.modalDragHandleZone}>
-            <View style={styles.modalHandle} />
-          </View>
-
-          {/* Başlık Satırı */}
-          <View style={styles.modalHeaderRow}>
-            <View {...panResponder.panHandlers} style={{ flex: 1 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <ScaleIcon size={20} color={colors.purpleLight} />
-                <Text style={styles.modalTitle}>Birim Tercihleri</Text>
-              </View>
-              <Text style={styles.modalDesc}>
-                Ağırlık ve vücut ölçüleri formatını seçin
-              </Text>
-            </View>
-          </View>
-
-          <View style={{ gap: 14, marginVertical: 6 }}>
-            {/* 1. BÖLÜM: AĞIRLIK BİRİMİ */}
-            <View style={unitsModalStyles.groupBlock}>
-              <View style={unitsModalStyles.groupHeader}>
-                <DumbbellIcon size={14} color={colors.amberLight} />
-                <Text style={unitsModalStyles.groupTitle}>AĞIRLIK BİRİMİ</Text>
-              </View>
-              <View style={unitsModalStyles.optionsRow}>
-                <TouchableOpacity
-                  style={[
-                    unitsModalStyles.unitBtn,
-                    selectedWeight === 'kg' && unitsModalStyles.unitBtnSelected,
-                  ]}
-                  onPress={() => setSelectedWeight('kg')}
-                  activeOpacity={0.75}
-                >
-                  <Text
-                    style={[
-                      unitsModalStyles.unitBtnSymbol,
-                      selectedWeight === 'kg' && unitsModalStyles.unitBtnSymbolSelected,
-                    ]}
-                  >
-                    kg
-                  </Text>
-                  <Text
-                    style={[
-                      unitsModalStyles.unitBtnName,
-                      selectedWeight === 'kg' && unitsModalStyles.unitBtnNameSelected,
-                    ]}
-                  >
-                    Kilogram
-                  </Text>
-                  {selectedWeight === 'kg' ? (
-                    <Text style={unitsModalStyles.unitBtnCheck}>✓</Text>
-                  ) : null}
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[
-                    unitsModalStyles.unitBtn,
-                    selectedWeight === 'lbs' && unitsModalStyles.unitBtnSelected,
-                  ]}
-                  onPress={() => setSelectedWeight('lbs')}
-                  activeOpacity={0.75}
-                >
-                  <Text
-                    style={[
-                      unitsModalStyles.unitBtnSymbol,
-                      selectedWeight === 'lbs' && unitsModalStyles.unitBtnSymbolSelected,
-                    ]}
-                  >
-                    lbs
-                  </Text>
-                  <Text
-                    style={[
-                      unitsModalStyles.unitBtnName,
-                      selectedWeight === 'lbs' && unitsModalStyles.unitBtnNameSelected,
-                    ]}
-                  >
-                    Pound
-                  </Text>
-                  {selectedWeight === 'lbs' ? (
-                    <Text style={unitsModalStyles.unitBtnCheck}>✓</Text>
-                  ) : null}
-                </TouchableOpacity>
-              </View>
-            </View>
-
-            {/* 2. BÖLÜM: VÜCUT ÖLÇÜLERİ */}
-            <View style={unitsModalStyles.groupBlock}>
-              <View style={unitsModalStyles.groupHeader}>
-                <RulerIcon size={14} color={colors.cyan} />
-                <Text style={unitsModalStyles.groupTitle}>VÜCUT ÖLÇÜLERİ</Text>
-              </View>
-              <View style={unitsModalStyles.optionsRow}>
-                <TouchableOpacity
-                  style={[
-                    unitsModalStyles.unitBtn,
-                    selectedBody === 'cm' && unitsModalStyles.unitBtnSelected,
-                  ]}
-                  onPress={() => setSelectedBody('cm')}
-                  activeOpacity={0.75}
-                >
-                  <Text
-                    style={[
-                      unitsModalStyles.unitBtnSymbol,
-                      selectedBody === 'cm' && unitsModalStyles.unitBtnSymbolSelected,
-                    ]}
-                  >
-                    cm
-                  </Text>
-                  <Text
-                    style={[
-                      unitsModalStyles.unitBtnName,
-                      selectedBody === 'cm' && unitsModalStyles.unitBtnNameSelected,
-                    ]}
-                  >
-                    Santimetre
-                  </Text>
-                  {selectedBody === 'cm' ? (
-                    <Text style={unitsModalStyles.unitBtnCheck}>✓</Text>
-                  ) : null}
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[
-                    unitsModalStyles.unitBtn,
-                    selectedBody === 'in' && unitsModalStyles.unitBtnSelected,
-                  ]}
-                  onPress={() => setSelectedBody('in')}
-                  activeOpacity={0.75}
-                >
-                  <Text
-                    style={[
-                      unitsModalStyles.unitBtnSymbol,
-                      selectedBody === 'in' && unitsModalStyles.unitBtnSymbolSelected,
-                    ]}
-                  >
-                    in
-                  </Text>
-                  <Text
-                    style={[
-                      unitsModalStyles.unitBtnName,
-                      selectedBody === 'in' && unitsModalStyles.unitBtnNameSelected,
-                    ]}
-                  >
-                    İnç
-                  </Text>
-                  {selectedBody === 'in' ? (
-                    <Text style={unitsModalStyles.unitBtnCheck}>✓</Text>
-                  ) : null}
-                </TouchableOpacity>
-              </View>
-            </View>
-          </View>
-
-          {/* Yeşil Kaydet Butonu (Vazgeç Yok) */}
-          <View style={unitsModalStyles.actionBox}>
-            <TouchableOpacity
-              style={unitsModalStyles.saveBtnGreen}
-              onPress={handleSave}
-              activeOpacity={0.75}
-            >
-              <Text style={unitsModalStyles.saveBtnGreenText}>Kaydet</Text>
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.sheetBottomExtension} pointerEvents="none" />
-        </Animated.View>
-      </View>
-    </Modal>
-  );
-}
+});
 
 export default function ProfileScreen() {
   const router = useRouter();
   const { signOut, state: authState } = useAuth();
   const { workouts } = useWorkouts();
   const { exercises: catalogExercises } = useExercises();
-  const { expertData } = useExpertData();
   const {
     user,
     loading,
     error,
     refetch,
-    updateProfile,
     requestDeleteAccount,
     isRequestingDeleteAccount,
     deleteAccount,
@@ -1636,14 +181,7 @@ export default function ProfileScreen() {
 
   // Modal Durumları
   const [activeModal, setActiveModal] = useState<
-    | 'fitnessLevel'
-    | 'goal'
-    | 'units'
-    | 'language'
-    | 'theme'
-    | 'about'
-    | 'deleteAccount'
-    | null
+    'units' | 'language' | 'theme' | 'about' | 'deleteAccount' | null
   >(null);
 
   // Hesap Silme (Şifre & OTP Doğrulama) State'leri
@@ -1767,9 +305,8 @@ export default function ProfileScreen() {
         workouts,
         exercises: catalogExercises,
         user,
-        expertRecommendation: expertData?.recommendation,
       }),
-    [workouts, catalogExercises, user, expertData?.recommendation]
+    [workouts, catalogExercises, user]
   );
 
   // ─── Dinamik Kullanıcı Antrenman & Devamlılık İstatistikleri ───
@@ -1777,30 +314,33 @@ export default function ProfileScreen() {
     const list = Array.isArray(workouts) ? workouts : [];
     const totalCount = list.length;
 
-    // 1. Bu Hafta tamamlanan seanslar (Pazartesi 00:00 - Pazar 23:59 yerel saat aralığı)
+    // 1. Bu Hafta tamamlanan seanslar (O(N) string aralığı karşılaştırması)
     const now = new Date();
-    const dayOfWeek = now.getDay(); // 0: Pazar, 1: Pazartesi, ...
+    const dayOfWeek = now.getDay();
     const diffToMonday = (dayOfWeek === 0 ? -6 : 1) - dayOfWeek;
     const monday = new Date(now);
     monday.setDate(now.getDate() + diffToMonday);
-    monday.setHours(0, 0, 0, 0);
-
     const sunday = new Date(monday);
     sunday.setDate(monday.getDate() + 6);
-    sunday.setHours(23, 59, 59, 999);
 
-    const thisWeekCount = list.filter((w) => {
-      if (!w || !w.date) return false;
-      const dateStr = String(w.date).trim();
-      const d = new Date(dateStr.includes('T') ? dateStr : `${dateStr}T12:00:00`);
-      return !isNaN(d.getTime()) && d >= monday && d <= sunday;
-    }).length;
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const toIsoDay = (d: Date) =>
+      `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const mondayIso = toIsoDay(monday);
+    const sundayIso = toIsoDay(sunday);
+
+    let thisWeekCount = 0;
+    for (const w of list) {
+      if (!w || !w.date) continue;
+      const dateKey = String(w.date).trim().slice(0, 10);
+      if (dateKey.length === 10 && dateKey >= mondayIso && dateKey <= sundayIso) {
+        thisWeekCount++;
+      }
+    }
 
     // 2. Devamlılık Yüzdesi: Üyelik başlangıcından (user.created_at) bu yana kaçırılan antrenmanlara göre
-    let hasConsistencyData = false;
     let consistencyRate = 0;
-
-    if (user?.created_at) {
+    if (user?.created_at && totalCount > 0) {
       const regDate = new Date(user.created_at);
       if (!isNaN(regDate.getTime())) {
         const diffMs = Math.max(0, now.getTime() - regDate.getTime());
@@ -1809,29 +349,16 @@ export default function ProfileScreen() {
         const targetDaysPerWeek = Number(user.days_per_week) || 4;
         const totalTarget = elapsedWeeks * targetDaysPerWeek;
 
-        if (totalTarget > 0 && totalCount > 0) {
+        if (totalTarget > 0) {
           consistencyRate = Math.min(100, Math.max(0, Math.round((totalCount / totalTarget) * 100)));
-          hasConsistencyData = true;
         }
-      }
-    }
-
-    // 3. Veri bulunamıyorsa veya 0 ise BMI (Vücut Kitle İndeksi) yedeği
-    let bmiValue: string | null = null;
-    if (user?.height && user?.weight && user.height > 0 && user.weight > 0) {
-      const heightM = user.height / 100;
-      const bmiCalc = user.weight / (heightM * heightM);
-      if (bmiCalc > 10 && bmiCalc < 80) {
-        bmiValue = bmiCalc.toFixed(1);
       }
     }
 
     return {
       thisWeekCount,
       totalCount,
-      hasConsistencyData,
       consistencyRate,
-      bmiValue,
     };
   }, [workouts, user]);
 
@@ -1843,37 +370,17 @@ export default function ProfileScreen() {
         ? { label: 'İleri Seviye', color: colors.purpleLight }
         : { label: 'Başlangıç Atlet', color: colors.emeraldLight };
 
-  // Seçili Seviye & Hedef Bilgisi
-  const userFitness = normalizeFitnessLevel(user?.fitness_level);
-  const userGoal = normalizeGoal(user?.goal);
+  const rawAvatarUrl = user?.avatar_url;
+  const avatarUri = useMemo(() => {
+    if (!rawAvatarUrl) return null;
+    const trimmed = rawAvatarUrl.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }, [rawAvatarUrl]);
 
-  // Seviye Değiştir
-  const handleSelectFitnessLevel = async (newLevel: string) => {
-    if (!user) return;
-    try {
-      await updateProfile({
-        fitness_level: newLevel,
-      });
-      setActiveModal(null);
-    } catch (err: unknown) {
-      const info = getUserErrorInfo(err, 'Seviye güncellenemedi.', 'Güncelleme Hatası');
-      showToast({ tone: 'error', title: info.title, message: info.message });
-    }
-  };
-
-  // Hedef Değiştir
-  const handleSelectGoal = async (newGoal: string) => {
-    if (!user) return;
-    try {
-      await updateProfile({
-        goal: newGoal,
-      });
-      setActiveModal(null);
-    } catch (err: unknown) {
-      const info = getUserErrorInfo(err, 'Hedef güncellenemedi.', 'Güncelleme Hatası');
-      showToast({ tone: 'error', title: info.title, message: info.message });
-    }
-  };
+  const avatarSource = useMemo(
+    () => (avatarUri ? { uri: avatarUri } : null),
+    [avatarUri]
+  );
 
   // Çıkış Yap İşlemi
   const handleLogout = async () => {
@@ -2121,7 +628,7 @@ export default function ProfileScreen() {
               activeOpacity={0.7}
               hitSlop={10}
             >
-              <BackIcon size={20} color={colors.text} />
+              <Feather name="chevron-left" size={20} color={colors.text} />
             </TouchableOpacity>
           ) : (
             <View style={{ width: 40 }} />
@@ -2135,7 +642,7 @@ export default function ProfileScreen() {
           hitSlop={10}
           accessibilityLabel="Kişisel Bilgileri Güncelle"
         >
-          <EditPencilIcon size={18} color={colors.purpleLight} />
+          <Feather name="edit-2" size={17} color={colors.purpleLight} />
         </TouchableOpacity>
       </View>
 
@@ -2157,11 +664,13 @@ export default function ProfileScreen() {
               accessibilityRole="button"
               accessibilityLabel="Profil fotoğrafını büyüt"
             >
-              {user.avatar_url?.trim() ? (
+              {avatarSource ? (
                 <Image
-                  source={{ uri: user.avatar_url.trim() }}
+                  source={avatarSource}
                   style={styles.avatarImageFill}
                   contentFit="cover"
+                  cachePolicy="memory-disk"
+                  recyclingKey={`profile-avatar-${user.id}`}
                 />
               ) : (
                 <Text style={styles.avatarText}>
@@ -2286,7 +795,7 @@ export default function ProfileScreen() {
                 activeOpacity={0.7}
                 accessibilityLabel="Bu Hafta Antrenman Seansları"
               >
-                <CalendarIcon size={22} color="#C084FC" />
+                <Feather name="calendar" size={20} color="#C084FC" />
                 <Text style={styles.monthlySummaryStatLabel}>Bu Hafta</Text>
                 <View style={styles.monthlySummaryValWrap}>
                   <Text style={styles.monthlySummaryStatNumber}>{workoutStats.thisWeekCount}</Text>
@@ -2303,7 +812,7 @@ export default function ProfileScreen() {
                 activeOpacity={0.7}
                 accessibilityLabel="Antrenman Devamlılık Oranı"
               >
-                <SummaryFlameIcon size={22} color="#34D399" />
+                <Feather name="zap" size={20} color="#34D399" />
                 <Text style={styles.monthlySummaryStatLabel}>Devamlılık</Text>
                 <View style={styles.monthlySummaryValWrap}>
                   <Text style={styles.monthlySummaryStatNumber}>%{workoutStats.consistencyRate}</Text>
@@ -2319,7 +828,7 @@ export default function ProfileScreen() {
                 activeOpacity={0.7}
                 accessibilityLabel="Toplam Antrenman Seansları"
               >
-                <TrendingUpIcon size={22} color="#C084FC" />
+                <Feather name="trending-up" size={20} color="#C084FC" />
                 <Text style={styles.monthlySummaryStatLabel}>Toplam</Text>
                 <View style={styles.monthlySummaryValWrap}>
                   <Text style={styles.monthlySummaryStatNumber}>{workoutStats.totalCount}</Text>
@@ -2336,12 +845,12 @@ export default function ProfileScreen() {
         <Text style={styles.sectionTitle}>Hesap</Text>
         <View style={styles.groupCard}>
           <SettingItem
-            icon={<UserIcon color={colors.purpleLight} />}
+            icon={<Feather name="user" size={19} color={colors.purpleLight} />}
             title="Kişisel Bilgiler"
             onPress={() => router.push('/(app)/personal-info' as any)}
           />
           <SettingItem
-            icon={<ShieldIcon color={colors.emeraldLight} />}
+            icon={<Feather name="shield" size={19} color={colors.emeraldLight} />}
             title="Hesap ve Güvenlik"
             onPress={() => router.push('/(app)/security' as any)}
           />
@@ -2353,13 +862,13 @@ export default function ProfileScreen() {
         <Text style={styles.sectionTitle}>Bildirimler</Text>
         <View style={styles.groupCard}>
           <SettingItem
-            icon={<BellIcon color={colors.purpleLight} />}
+            icon={<Feather name="bell" size={19} color={colors.purpleLight} />}
             title="Bildirimler"
             subtitle="Aylık rapor ve e-posta bildirim tercihleri"
             onPress={() => router.push('/(app)/notifications' as any)}
           />
           <SettingItem
-            icon={<SoundIcon color={colors.emeraldLight} />}
+            icon={<Feather name="volume-2" size={19} color={colors.emeraldLight} />}
             title="Sesler"
             subtitle="Dinlenme sayacı ses efektleri"
             onPress={() => setRestTimerSound((prev) => !prev)}
@@ -2378,33 +887,33 @@ export default function ProfileScreen() {
         <Text style={styles.sectionTitle}>Tercihler</Text>
         <View style={styles.groupCard}>
           <SettingItem
-            icon={<DumbbellIcon color={colors.cyan} />}
+            icon={<Feather name="sliders" size={19} color={colors.cyan} />}
             title="Antrenman Tercihleri"
             subtitle="Kayıtlı salonlar, hareketler ve ekipmanlar"
             onPress={() => router.push('/(app)/workout-preferences' as any)}
           />
           <SettingItem
-            icon={<ExpertPulseIcon color={colors.emeraldLight} />}
+            icon={<Feather name="activity" size={19} color={colors.emeraldLight} />}
             title="Uzman Sistemi & Analiz"
             subtitle="Kas ağrısı (DOMS), sakatlık durumu ve önerilen split"
             onPress={() => router.push('/(app)/analyze' as any)}
           />
           <SettingItem
-            icon={<ScaleIcon color={colors.purpleLight} />}
+            icon={<Feather name="bar-chart-2" size={19} color={colors.purpleLight} />}
             title="Birimler"
             subtitle="Ağırlık ve vücut ölçüleri"
             valueBadge={`${weightUnit} · ${bodyMeasurementUnit}`}
             onPress={() => setActiveModal('units')}
           />
           <SettingItem
-            icon={<GlobeIcon color={colors.cyan} />}
+            icon={<Feather name="globe" size={19} color={colors.cyan} />}
             title="Dil"
             subtitle="Uygulama arayüz dili"
             valueBadge={language}
             onPress={() => setActiveModal('language')}
           />
           <SettingItem
-            icon={<MoonIcon color={colors.amberLight} />}
+            icon={<Feather name="moon" size={19} color={colors.amberLight} />}
             title="Tema"
             subtitle="Arayüz renk teması"
             valueBadge={themeMode}
@@ -2418,13 +927,13 @@ export default function ProfileScreen() {
         <Text style={styles.sectionTitle}>Yardım ve Destek</Text>
         <View style={styles.groupCard}>
           <SettingItem
-            icon={<MailIcon color={colors.purpleLight} />}
+            icon={<Feather name="mail" size={19} color={colors.purpleLight} />}
             title="Bize Ulaşın"
             subtitle="Destek ekibi ve iletişim"
             onPress={() => router.push('/(app)/contact' as any)}
           />
           <SettingItem
-            icon={<InfoIcon color={colors.textDim} />}
+            icon={<Feather name="info" size={19} color={colors.textDim} />}
             title="Hakkında"
             subtitle="Hypertrophy-X v4.0.0 · Gizlilik & Şartlar"
             onPress={() => setActiveModal('about')}
@@ -2437,13 +946,13 @@ export default function ProfileScreen() {
         <Text style={styles.sectionTitle}>Oturum</Text>
         <View style={styles.groupCard}>
           <SettingItem
-            icon={<LogoutIcon color={colors.amberLight} />}
+            icon={<Feather name="log-out" size={19} color={colors.amberLight} />}
             title="Oturumu Kapat"
             subtitle="Bu cihazdaki sporcu oturumunu sonlandır"
             onPress={() => setLogoutConfirmVisible(true)}
           />
           <SettingItem
-            icon={<TrashIcon color={colors.rose} />}
+            icon={<Feather name="trash-2" size={19} color={colors.rose} />}
             title="Hesabı Kalıcı Olarak Sil"
             subtitle="Tüm verilerinizi ve geçmişinizi kalıcı olarak siler"
             onPress={() => {
@@ -2461,142 +970,6 @@ export default function ProfileScreen() {
       {/* ═══════════════════════════════════════════════
           ETKİLEŞİMLİ MODAL PENCERELER (BOTTOM SHEETS)
          ═══════════════════════════════════════════════ */}
-
-      {/* 1. DENEYİM SEVİYESİ MODALI */}
-      {activeModal === 'fitnessLevel' ? (
-        <Modal visible animationType="slide" transparent onRequestClose={() => setActiveModal(null)} statusBarTranslucent>
-          <View style={styles.modalRootContainer}>
-            <Pressable style={styles.modalBackdropTap} onPress={() => setActiveModal(null)} />
-            <View style={styles.modalSheet}>
-              <View style={styles.modalHandle} />
-              <View style={styles.modalHeaderRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.modalTitle}>Deneyim Seviyesi</Text>
-                  <Text style={styles.modalDesc}>
-                    Ağırlık antrenmanı tecrübenize uygun periyotlama ve set hacmini belirleyin.
-                  </Text>
-                </View>
-              </View>
-
-              <View style={{ gap: 10, marginTop: Spacing.one }}>
-                {FITNESS_LEVELS.map((item) => {
-                  const isSelected = userFitness === item.key;
-                  const IconComp = item.icon;
-                  return (
-                    <TouchableOpacity
-                      key={item.key}
-                      style={[
-                        styles.pickerCard,
-                        isSelected && styles.pickerCardActive,
-                        isSelected && { borderColor: item.accent },
-                      ]}
-                      activeOpacity={0.7}
-                      onPress={() => handleSelectFitnessLevel(item.key)}
-                    >
-                      <View style={[styles.pickerIconWrap, { backgroundColor: `${item.accent}20` }]}>
-                        <IconComp size={20} color={item.accent} />
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                          <Text style={[styles.pickerCardTitle, isSelected && { color: colors.text }]}>
-                            {item.title}
-                          </Text>
-                          <View style={[styles.badge, { borderColor: `${item.accent}40`, backgroundColor: `${item.accent}20` }]}>
-                            <Text style={[styles.badgeText, { color: item.accent }]}>{item.badge}</Text>
-                          </View>
-                        </View>
-                        <Text style={styles.pickerCardDesc}>{item.desc}</Text>
-                      </View>
-                      {isSelected ? (
-                        <CheckCircleFill size={22} color={item.accent} />
-                      ) : (
-                        <RadioUnchecked size={22} color="rgba(255, 255, 255, 0.2)" />
-                      )}
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-
-              <View style={styles.sheetBottomExtension} pointerEvents="none" />
-            </View>
-            <TopNeonToast
-              visible={toastState.visible}
-              title={toastState.title}
-              message={toastState.message}
-              tone={toastState.tone}
-              onDismiss={dismissToast}
-            />
-          </View>
-        </Modal>
-      ) : null}
-
-      {/* 2. FİTNESS HEDEFİ MODALI */}
-      {activeModal === 'goal' ? (
-        <Modal visible animationType="slide" transparent onRequestClose={() => setActiveModal(null)} statusBarTranslucent>
-          <View style={styles.modalRootContainer}>
-            <Pressable style={styles.modalBackdropTap} onPress={() => setActiveModal(null)} />
-            <View style={styles.modalSheet}>
-              <View style={styles.modalHandle} />
-              <View style={styles.modalHeaderRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.modalTitle}>Fitness Hedefi</Text>
-                  <Text style={styles.modalDesc}>
-                    Antrenman hacmi, hedef tekrar aralıkları ve toparlanma hedefinize göre ayarlanır.
-                  </Text>
-                </View>
-              </View>
-
-              <View style={{ gap: 10, marginTop: Spacing.one }}>
-                {GOAL_OPTIONS.map((item) => {
-                  const isSelected = userGoal === item.key;
-                  const IconComp = item.icon;
-                  return (
-                    <TouchableOpacity
-                      key={item.key}
-                      style={[
-                        styles.pickerCard,
-                        isSelected && styles.pickerCardActive,
-                        isSelected && { borderColor: item.accent },
-                      ]}
-                      activeOpacity={0.7}
-                      onPress={() => handleSelectGoal(item.key)}
-                    >
-                      <View style={[styles.pickerIconWrap, { backgroundColor: `${item.accent}20` }]}>
-                        <IconComp size={20} color={item.accent} />
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                          <Text style={[styles.pickerCardTitle, isSelected && { color: colors.text }]}>
-                            {item.title}
-                          </Text>
-                          <View style={[styles.badge, { borderColor: `${item.accent}40`, backgroundColor: `${item.accent}20` }]}>
-                            <Text style={[styles.badgeText, { color: item.accent }]}>{item.badge}</Text>
-                          </View>
-                        </View>
-                        <Text style={styles.pickerCardDesc}>{item.desc}</Text>
-                      </View>
-                      {isSelected ? (
-                        <CheckCircleFill size={22} color={item.accent} />
-                      ) : (
-                        <RadioUnchecked size={22} color="rgba(255, 255, 255, 0.2)" />
-                      )}
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-
-              <View style={styles.sheetBottomExtension} pointerEvents="none" />
-            </View>
-            <TopNeonToast
-              visible={toastState.visible}
-              title={toastState.title}
-              message={toastState.message}
-              tone={toastState.tone}
-              onDismiss={dismissToast}
-            />
-          </View>
-        </Modal>
-      ) : null}
 
       {/* 5. BİRİMLER MODALI (MODERN & SÜRÜKLE BIRAK & DİNAMİK KLAVYE) */}
       {activeModal === 'units' ? (
@@ -2697,7 +1070,7 @@ export default function ProfileScreen() {
           <View style={styles.deleteDialogCard}>
             <View style={styles.deleteDialogHeader}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
-                <TrashIcon size={20} color={colors.purpleLight} />
+                <Feather name="trash-2" size={19} color={colors.purpleLight} />
                 <Text style={styles.deleteDialogTitle}>
                   Hesabı Kalıcı Olarak Sil
                 </Text>
@@ -2946,7 +1319,7 @@ export default function ProfileScreen() {
       {avatarViewerVisible ? (
         <ProfileAvatarViewerModal
           visible
-          avatarUri={user.avatar_url}
+          avatarUri={avatarUri}
           displayName={user.nickname?.trim() || user.username}
           username={user.username}
           onClose={() => setAvatarViewerVisible(false)}
@@ -2955,18 +1328,18 @@ export default function ProfileScreen() {
       ) : null}
 
       {/* 12. HESAP SİLİNDİ KIRMIZI NEON PANOSU */}
-      <AccountDeletedModal
-        visible={accountDeletedModal.visible}
-        message={accountDeletedModal.message}
-        onConfirm={() => {
-          setAccountDeletedModal({ visible: false, message: '' });
-          signOut();
-        }}
-      />
+      {accountDeletedModal.visible ? (
+        <AccountDeletedModal
+          visible
+          message={accountDeletedModal.message}
+          onConfirm={() => {
+            setAccountDeletedModal({ visible: false, message: '' });
+            signOut();
+          }}
+        />
+      ) : null}
 
-      {activeModal !== 'deleteAccount' &&
-      activeModal !== 'fitnessLevel' &&
-      activeModal !== 'goal' ? (
+      {activeModal !== 'deleteAccount' ? (
         <TopNeonToast
           visible={toastState.visible}
           title={toastState.title}
@@ -3287,10 +1660,6 @@ const styles = StyleSheet.create({
     borderColor: colors.cardBorder,
     gap: 8,
   },
-  dangerCard: {
-    borderColor: colors.dangerBorder,
-    backgroundColor: '#150f14',
-  },
   itemContainer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -3370,23 +1739,9 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'flex-end',
   },
-  modalBackdrop: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0, 0, 0, 0.75)',
-  },
   modalBackdropTap: {
     ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0, 0, 0, 0.75)',
-  },
-  modalBackdropTapInner: {
-    ...StyleSheet.absoluteFill,
-  },
-  modalDragHandleZone: {
-    width: '100%',
-    paddingTop: 8,
-    paddingBottom: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   modalSheet: {
     backgroundColor: '#0C101C',
@@ -3438,18 +1793,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 14,
   },
-  modalCloseButtonRed: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    borderWidth: 1,
-    backgroundColor: 'rgba(239, 68, 68, 0.12)',
-    borderColor: 'rgba(239, 68, 68, 0.35)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-    marginTop: 2,
-  },
   modalTitle: {
     fontSize: 18,
     fontWeight: '800',
@@ -3460,14 +1803,6 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     lineHeight: 16,
     marginTop: 3,
-  },
-  modalSubheading: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: colors.textDim,
-    letterSpacing: 0.8,
-    marginTop: 14,
-    marginBottom: 8,
   },
   neonCancelBtn: {
     flex: 1,
@@ -3483,22 +1818,6 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     fontWeight: '800',
     color: '#FB7185',
-    letterSpacing: 0.3,
-  },
-  neonSaveBtn: {
-    flex: 1.3,
-    height: 44,
-    borderRadius: 13,
-    borderWidth: 1.2,
-    borderColor: 'rgba(16, 185, 129, 0.35)',
-    backgroundColor: 'rgba(16, 185, 129, 0.08)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  neonSaveBtnText: {
-    fontSize: 13.5,
-    fontWeight: '800',
-    color: '#10B981',
     letterSpacing: 0.3,
   },
   neonDangerBtn: {
@@ -3517,147 +1836,10 @@ const styles = StyleSheet.create({
     color: '#EF4444',
     letterSpacing: 0.3,
   },
-  genderRow: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  genderCard: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: colors.itemBg,
-    paddingVertical: 14,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: colors.cardBorder,
-  },
-  genderCardActiveMale: {
-    borderColor: colors.purpleLight,
-    backgroundColor: colors.purpleBg,
-  },
-  genderCardActiveFemale: {
-    borderColor: '#EC4899',
-    backgroundColor: 'rgba(236, 72, 153, 0.12)',
-  },
-  genderText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: colors.textMuted,
-  },
-  genderTextActive: {
-    color: colors.text,
-  },
-  metricInputRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  metricInputCol: {
-    flex: 1,
-    gap: 6,
-  },
-  label: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#cbd5e1',
-  },
-  labelUnit: {
-    fontSize: 11,
-    fontWeight: '500',
-    color: colors.textDim,
-  },
-  metricTextInput: {
-    backgroundColor: colors.itemBg,
-    borderRadius: 14,
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    fontSize: 16,
-    fontWeight: '800',
-    color: colors.text,
-    borderWidth: 1,
-    borderColor: colors.cardBorder,
-    textAlign: 'center',
-  },
-  pillOptionsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  smallPill: {
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 14,
-    backgroundColor: colors.itemBg,
-    borderWidth: 1,
-    borderColor: colors.cardBorder,
-  },
-  smallPillActive: {
-    backgroundColor: colors.purple,
-    borderColor: colors.purpleLight,
-  },
-  smallPillText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: colors.textMuted,
-  },
-  smallPillTextActive: {
-    color: colors.text,
-  },
   modalActionButtons: {
     flexDirection: 'row',
     gap: 12,
     marginTop: 20,
-  },
-  pickerCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: colors.itemBg,
-    padding: 14,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: colors.cardBorder,
-  },
-  pickerCardActive: {
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
-    borderColor: colors.cardBorderHover,
-  },
-  pickerIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pickerCardTitle: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: colors.text,
-  },
-  pickerCardDesc: {
-    fontSize: 12,
-    color: colors.textDim,
-    marginTop: 3,
-    lineHeight: 16,
-  },
-  switchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.cardBorder,
-  },
-  switchTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: colors.text,
-  },
-  switchSubtitle: {
-    fontSize: 12,
-    color: colors.textDim,
-    marginTop: 2,
   },
   modalRadioItem: {
     flexDirection: 'row',
@@ -3685,53 +1867,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '800',
     color: colors.purpleLight,
-  },
-  feedbackInput: {
-    backgroundColor: colors.itemBg,
-    borderRadius: 14,
-    padding: 14,
-    color: colors.text,
-    fontSize: 14,
-    minHeight: 100,
-    textAlignVertical: 'top',
-    borderWidth: 1,
-    borderColor: colors.cardBorder,
-  },
-  aboutRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.cardBorder,
-  },
-  aboutLabel: {
-    fontSize: 13,
-    color: colors.textMuted,
-  },
-  aboutVal: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: colors.text,
-  },
-  accountDetailBox: {
-    backgroundColor: colors.itemBg,
-    padding: 12,
-    borderRadius: 14,
-    marginBottom: 8,
-    borderWidth: 1,
-    borderColor: colors.cardBorder,
-  },
-  accountDetailLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: colors.textDim,
-    textTransform: 'uppercase',
-  },
-  accountDetailVal: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: colors.text,
-    marginTop: 2,
   },
   modalInput: {
     backgroundColor: colors.itemBg,
@@ -3810,261 +1945,5 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#C084FC',
     letterSpacing: 0.2,
-  },
-});
-
-const themeModalStyles = StyleSheet.create({
-  themeCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.cardBgInner,
-    borderRadius: 16,
-    borderWidth: 1.2,
-    borderColor: colors.cardBorder,
-    padding: 12,
-    gap: 12,
-  },
-  themeCardSelected: {
-    backgroundColor: colors.purpleBg,
-    borderColor: colors.purpleBorder,
-  },
-  themeIconBox: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-  },
-  themeInfoCol: {
-    flex: 1,
-    marginRight: 6,
-  },
-  themeTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 3,
-  },
-  themeTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: colors.text,
-  },
-  themeBadge: {
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
-    borderRadius: 5,
-    borderWidth: 1,
-  },
-  themeBadgeText: {
-    fontSize: 9.5,
-    fontWeight: '800',
-  },
-  themeSubtitle: {
-    fontSize: 12,
-    color: colors.textMuted,
-    lineHeight: 16,
-  },
-  previewContainer: {
-    flexShrink: 0,
-    marginLeft: 6,
-    marginRight: -4,
-  },
-  previewDarkBox: {
-    width: 38,
-    height: 28,
-    borderRadius: 6,
-    backgroundColor: '#080B14',
-    borderWidth: 1,
-    borderColor: 'rgba(139, 92, 246, 0.4)',
-    padding: 3,
-    justifyContent: 'space-between',
-  },
-  previewDarkHeader: {
-    height: 3.5,
-    width: '60%',
-    backgroundColor: '#8B5CF6',
-    borderRadius: 1.5,
-  },
-  previewDarkLine1: {
-    height: 2.5,
-    width: '80%',
-    backgroundColor: 'rgba(255, 255, 255, 0.25)',
-    borderRadius: 1,
-  },
-  previewDarkLine2: {
-    height: 2.5,
-    width: '45%',
-    backgroundColor: '#10B981',
-    borderRadius: 1,
-  },
-  previewLightBox: {
-    width: 38,
-    height: 28,
-    borderRadius: 6,
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    padding: 3,
-    justifyContent: 'space-between',
-  },
-  previewLightHeader: {
-    height: 3.5,
-    width: '60%',
-    backgroundColor: '#334155',
-    borderRadius: 1.5,
-  },
-  previewLightLine1: {
-    height: 2.5,
-    width: '80%',
-    backgroundColor: '#94A3B8',
-    borderRadius: 1,
-  },
-  previewLightLine2: {
-    height: 2.5,
-    width: '45%',
-    backgroundColor: '#64748B',
-    borderRadius: 1,
-  },
-  previewSplitBox: {
-    width: 38,
-    height: 28,
-    borderRadius: 6,
-    flexDirection: 'row',
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.35)',
-  },
-  previewSplitLeft: {
-    flex: 1,
-    backgroundColor: '#080B14',
-    padding: 3,
-    justifyContent: 'space-between',
-  },
-  previewSplitRight: {
-    flex: 1,
-    backgroundColor: '#F8FAFC',
-    padding: 3,
-    justifyContent: 'space-between',
-  },
-  radioOuter: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    borderWidth: 2,
-    borderColor: 'rgba(255, 255, 255, 0.22)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  radioOuterSelected: {
-    borderColor: colors.purple,
-  },
-  radioInner: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: colors.purpleLight,
-  },
-  tipBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: 'rgba(139, 92, 246, 0.08)',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(139, 92, 246, 0.2)',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  tipIcon: {
-    fontSize: 16,
-  },
-  tipText: {
-    flex: 1,
-    fontSize: 12,
-    color: colors.textMuted,
-    lineHeight: 17,
-  },
-});
-
-const unitsModalStyles = StyleSheet.create({
-  groupBlock: {
-    marginBottom: 14,
-  },
-  groupHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 6,
-    paddingHorizontal: 2,
-  },
-  groupTitle: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: colors.textDim,
-    letterSpacing: 0.8,
-  },
-  optionsRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  unitBtn: {
-    flex: 1,
-    height: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.cardBgInner,
-    borderRadius: 12,
-    borderWidth: 1.2,
-    borderColor: colors.cardBorder,
-    paddingHorizontal: 12,
-    gap: 6,
-  },
-  unitBtnSelected: {
-    backgroundColor: colors.purpleBg,
-    borderColor: colors.purpleBorder,
-  },
-  unitBtnSymbol: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: colors.textDim,
-  },
-  unitBtnSymbolSelected: {
-    color: colors.purpleLight,
-  },
-  unitBtnName: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: colors.textMuted,
-  },
-  unitBtnNameSelected: {
-    color: colors.text,
-  },
-  unitBtnCheck: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: colors.purpleLight,
-    marginLeft: 2,
-  },
-  actionBox: {
-    marginTop: 8,
-    marginBottom: 4,
-  },
-  saveBtnGreen: {
-    width: '100%',
-    height: 48,
-    borderRadius: 12,
-    backgroundColor: colors.emeraldBg,
-    borderWidth: 1.2,
-    borderColor: colors.emeraldBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  saveBtnGreenText: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: colors.emeraldLight,
   },
 });

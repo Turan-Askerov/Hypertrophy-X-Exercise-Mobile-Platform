@@ -109,6 +109,7 @@ async function runApiContractTests() {
   const expertApi = createExpertApi(mockClient);
 
   await expertApi.upsertDoms({ muscle_group: 'chest', severity: 3, notes: '' });
+  await expertApi.upsertDomsBatch([{ muscle_group: 'quads', severity: 2, notes: '' }]);
   await expertApi.updateDomsEntry('2026-11-29', 'upper back', { severity: 1, notes: '' });
   await expertApi.deleteDomsEntry('2026-11-29', 'upper back');
   await expertApi.createInjury({
@@ -127,19 +128,21 @@ async function runApiContractTests() {
   });
   await expertApi.deleteInjury('inj_123');
 
-  assert.equal(calls.length, 6);
-  assert.equal(calls[0].path, '/api/expert-data/doms');
+  assert.equal(calls.length, 7);
+  assert.equal(calls[0].path, '/api/expert-data/doms?include_sessions=false');
   assert.equal(calls[0].method, 'PUT');
-  assert.equal(calls[1].path, '/api/expert-data/doms/2026-11-29/upper%20back');
+  assert.equal(calls[1].path, '/api/expert-data/doms/batch?include_sessions=false');
   assert.equal(calls[1].method, 'PUT');
-  assert.equal(calls[2].path, '/api/expert-data/doms/2026-11-29/upper%20back');
-  assert.equal(calls[2].method, 'DELETE');
-  assert.equal(calls[3].path, '/api/expert-data/injuries');
-  assert.equal(calls[3].method, 'POST');
-  assert.equal(calls[4].path, '/api/expert-data/injuries/inj_123');
-  assert.equal(calls[4].method, 'PUT');
-  assert.equal(calls[5].path, '/api/expert-data/injuries/inj_123');
-  assert.equal(calls[5].method, 'DELETE');
+  assert.equal(calls[2].path, '/api/expert-data/doms/2026-11-29/upper%20back?include_sessions=false');
+  assert.equal(calls[2].method, 'PUT');
+  assert.equal(calls[3].path, '/api/expert-data/doms/2026-11-29/upper%20back?include_sessions=false');
+  assert.equal(calls[3].method, 'DELETE');
+  assert.equal(calls[4].path, '/api/expert-data/injuries?include_sessions=false');
+  assert.equal(calls[4].method, 'POST');
+  assert.equal(calls[5].path, '/api/expert-data/injuries/inj_123?include_sessions=false');
+  assert.equal(calls[5].method, 'PUT');
+  assert.equal(calls[6].path, '/api/expert-data/injuries/inj_123?include_sessions=false');
+  assert.equal(calls[6].method, 'DELETE');
   assert.ok(calls.every((c) => c.auth === true));
 }
 

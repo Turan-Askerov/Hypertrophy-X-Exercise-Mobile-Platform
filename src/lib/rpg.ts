@@ -218,17 +218,33 @@ type ExpertRecommendationLike = {
   weeks?: { days?: SplitDayLike[] }[];
 };
 
+const TR_TO_ASCII_LOWER: Record<string, string> = {
+  İ: 'i',
+  I: 'i',
+  ı: 'i',
+  Ü: 'u',
+  ü: 'u',
+  Ğ: 'g',
+  ğ: 'g',
+  Ş: 's',
+  ş: 's',
+  Ö: 'o',
+  ö: 'o',
+  Ç: 'c',
+  ç: 'c',
+};
+
 /** Türkçe karakterleri normalize ederek büyük/küçük harf duyarsız karşılaştırma anahtarı üretir. */
 export function normalizeRpgText(value: unknown): string {
   return String(value ?? '')
-    .toLocaleLowerCase('tr-TR')
-    .replace(/ı/g, 'i')
-    .replace(/ü/g, 'u')
-    .replace(/ğ/g, 'g')
-    .replace(/ş/g, 's')
-    .replace(/ö/g, 'o')
-    .replace(/ç/g, 'c');
+    .replace(/[İIıÜüĞğŞşÖöÇç]/g, (ch) => TR_TO_ASCII_LOWER[ch] ?? ch)
+    .toLowerCase();
 }
+
+const RPG_REQUIRED_MUSCLES_NORMALIZED = RPG_REQUIRED_MUSCLES.map((label) => ({
+  label,
+  norm: normalizeRpgText(label),
+}));
 
 /** ISO tarih metnini veya yerel Date nesnesini `YYYY-MM-DD` biçimine normalize eder. */
 export function normalizeRpgDateStr(rawDate: unknown): string {
@@ -373,10 +389,11 @@ function extractMuscleArray(
 function resolveExerciseMuscles(
   ex: Record<string, unknown>,
   catalogExercise: Partial<Exercise> | undefined,
+  preNormalizedName?: string,
 ): Set<string> {
   const matched = new Set<string>();
   const muscle = String(ex.muscle_group ?? ex.muscle ?? '');
-  const exName = normalizeRpgText(ex.exercise_name ?? ex.name ?? '');
+  const exName = preNormalizedName ?? normalizeRpgText(ex.exercise_name ?? ex.name ?? '');
 
   for (const primary of extractMuscleArray(ex, catalogExercise, 'primary_muscles')) {
     const mapped = PRIMARY_TO_RPG_MUSCLE[String(primary ?? '').toLowerCase()];
@@ -391,10 +408,9 @@ function resolveExerciseMuscles(
   }
 
   const normMuscle = normalizeRpgText(muscle);
-  for (const required of RPG_REQUIRED_MUSCLES) {
-    const normReq = normalizeRpgText(required);
-    if (normMuscle === normReq || normMuscle.includes(normReq)) {
-      matched.add(required);
+  for (const required of RPG_REQUIRED_MUSCLES_NORMALIZED) {
+    if (normMuscle === required.norm || normMuscle.includes(required.norm)) {
+      matched.add(required.label);
     }
   }
 
@@ -461,25 +477,21 @@ function getSplitDaysForWeekMonday(
   weekMonday: Date,
   mode: 'custom' | 'expert',
   customWeeks: CustomDay[][] | null,
-  customAnchorDate: Date | null,
+  customAnchorMonday: Date | null,
   expertRec: ExpertRecommendationLike | null,
-  userRegDate: Date | null,
-  today: Date,
+  expertGenMonday: Date | null,
+  todayMonday: Date,
 ): SplitDayLike[] {
   const getCustomDays = (): SplitDayLike[] => {
     if (!customWeeks || customWeeks.length === 0) return [];
-    const anchor = customAnchorDate ?? today;
-    const anchorMonday = getMondayOfWeek(anchor);
-    const elapsed = weeksBetweenMondays(weekMonday, anchorMonday);
+    const elapsed = weeksBetweenMondays(weekMonday, customAnchorMonday ?? todayMonday);
     const idx = elapsed >= 0 ? elapsed % customWeeks.length : 0;
     return Array.isArray(customWeeks[idx]) ? customWeeks[idx] : [];
   };
 
   const getExpertDays = (): SplitDayLike[] => {
     if (!expertRec || !Array.isArray(expertRec.weeks) || expertRec.weeks.length === 0) return [];
-    const genDate = toLocalMidnight(expertRec.generated_at) ?? userRegDate ?? today;
-    const genMonday = getMondayOfWeek(genDate);
-    const elapsed = weeksBetweenMondays(weekMonday, genMonday);
+    const elapsed = weeksBetweenMondays(weekMonday, expertGenMonday ?? todayMonday);
     const idx = Math.max(0, Math.min(expertRec.weeks.length - 1, elapsed >= 0 ? elapsed : 0));
     return Array.isArray(expertRec.weeks[idx]?.days) ? expertRec.weeks[idx].days : [];
   };
@@ -594,15 +606,19 @@ export function calculateWeeklySplitStreak(input: {
   const userRegDate = toLocalMidnight(input.user?.created_at);
   const programGenDate =
     mode === 'expert' && expertRec?.generated_at ? toLocalMidnight(expertRec.generated_at) : null;
+  const customAnchorMonday = customAnchorDate ? getMondayOfWeek(customAnchorDate) : currentMonday;
+  const expertGenMonday = expertRec
+    ? getMondayOfWeek(toLocalMidnight(expertRec.generated_at) ?? userRegDate ?? today)
+    : null;
 
   const curDays = getSplitDaysForWeekMonday(
     currentMonday,
     mode,
     customWeeks,
-    customAnchorDate,
+    customAnchorMonday,
     expertRec,
-    userRegDate,
-    today,
+    expertGenMonday,
+    currentMonday,
   );
   const curWeekResult = evaluateWeekRedCards(
     currentMonday,
@@ -628,10 +644,10 @@ export function calculateWeeklySplitStreak(input: {
       pastMonday,
       mode,
       customWeeks,
-      customAnchorDate,
+      customAnchorMonday,
       expertRec,
-      userRegDate,
-      today,
+      expertGenMonday,
+      currentMonday,
     );
     const pastResult = evaluateWeekRedCards(
       pastMonday,
@@ -676,6 +692,7 @@ export function calculateRpgState(input: CalculateRpgStateInput): RpgState {
   const completedMusclesSet = new Set<string>();
   const baselines: Record<string, number> = {};
   const timeline: RpgTimelinePoint[] = [];
+  const muscleCache = new Map<string, Set<string>>();
   let runningTotalXP = 0;
   let lastWorkoutGain = 0;
   let calibrationUnlocked = false;
@@ -690,7 +707,27 @@ export function calculateRpgState(input: CalculateRpgStateInput): RpgState {
     for (const ex of exercises) {
       const exName = normalizeRpgText(ex.exercise_name ?? ex.name ?? '');
       const catalogExercise = findCatalogExercise(catalogMaps, ex);
-      const matchedMuscles = resolveExerciseMuscles(ex, catalogExercise);
+      const hasInlineMuscles =
+        ex.analysis !== undefined ||
+        ex.primary_muscles !== undefined ||
+        ex.secondary_muscles !== undefined;
+      let matchedMuscles: Set<string>;
+      if (hasInlineMuscles) {
+        matchedMuscles = resolveExerciseMuscles(ex, catalogExercise, exName);
+      } else {
+        const muscleKey = `${exName}\0${String(ex.muscle_group ?? ex.muscle ?? '')}\0${String(catalogExercise?.id ?? '')}`;
+        const cached = muscleCache.get(muscleKey);
+        if (cached) {
+          matchedMuscles = cached;
+        } else {
+          matchedMuscles = resolveExerciseMuscles(ex, catalogExercise, exName);
+          muscleCache.set(muscleKey, matchedMuscles);
+        }
+      }
+      const isCompound =
+        COMPOUND_KEYWORDS.some((kw) => exName.includes(kw)) && !exName.includes('incline');
+      const basePoints = isCompound ? 10 : 5;
+      const multiplier = isCompound ? 1.2 : 1.5;
       const setsList = extractExerciseSets(ex);
 
       let hasValidSet = false;
@@ -700,11 +737,6 @@ export function calculateRpgState(input: CalculateRpgStateInput): RpgState {
           if (s.weight_kg > 0 && baselines[exName] === undefined) {
             baselines[exName] = s.weight_kg;
           }
-
-          const isCompound =
-            COMPOUND_KEYWORDS.some((kw) => exName.includes(kw)) && !exName.includes('incline');
-          const basePoints = isCompound ? 10 : 5;
-          const multiplier = isCompound ? 1.2 : 1.5;
 
           let pointsForSet = basePoints;
           if (

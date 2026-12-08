@@ -816,41 +816,41 @@ export default function ExpertAnalysisScreen() {
     return undefined;
   }, [activeSessionId, activeMessages.length, isLoadingActiveMessages]);
 
-  const trainingContext = useMemo(
-    () =>
-      buildUserTrainingContext(expertData, workouts, {
-        range: analysisRange,
-        includeHealth: includeHealthContext,
-        includeNutrition: includeNutritionContext,
-        memoryEnabled: memorySettings.memory_enabled,
-        personalProfileNotes: memorySettings.personal_profile_notes,
-        athleteProfile: memorySettings.athlete_profile,
-        memories,
-        user,
-        nutritionHistory,
-        todayNutrition: todayLog,
-        bodyMeasurements,
-      }),
-    [
-      analysisRange,
-      bodyMeasurements,
-      expertData,
-      includeHealthContext,
-      includeNutritionContext,
+  const detectedDraftProviderMeta = useMemo(() => {
+    const detected = detectAIProviderFromApiKey(draftApiKey);
+    return detected ? AI_PROVIDER_META[detected] : null;
+  }, [draftApiKey]);
+
+  const buildCurrentContextPromptText = useCallback(() => {
+    const ctx = buildUserTrainingContext(expertData, workouts, {
+      range: analysisRange,
+      includeHealth: includeHealthContext,
+      includeNutrition: includeNutritionContext,
+      memoryEnabled: memorySettings.memory_enabled,
+      personalProfileNotes: memorySettings.personal_profile_notes,
+      athleteProfile: memorySettings.athlete_profile,
       memories,
-      memorySettings.athlete_profile,
-      memorySettings.memory_enabled,
-      memorySettings.personal_profile_notes,
-      nutritionHistory,
-      todayLog,
       user,
-      workouts,
-    ]
-  );
-  const contextPromptText = useMemo(
-    () => formatTrainingContextForPrompt(trainingContext),
-    [trainingContext]
-  );
+      nutritionHistory,
+      todayNutrition: todayLog,
+      bodyMeasurements,
+    });
+    return formatTrainingContextForPrompt(ctx);
+  }, [
+    analysisRange,
+    bodyMeasurements,
+    expertData,
+    includeHealthContext,
+    includeNutritionContext,
+    memories,
+    memorySettings.athlete_profile,
+    memorySettings.memory_enabled,
+    memorySettings.personal_profile_notes,
+    nutritionHistory,
+    todayLog,
+    user,
+    workouts,
+  ]);
 
   const effectiveCreds = useMemo(() => resolveEffectiveCredentials(aiConfig), [aiConfig]);
   const hasApiKeyReady = effectiveCreds.apiKey.length > 0;
@@ -1633,8 +1633,9 @@ export default function ExpertAnalysisScreen() {
       };
 
       try {
+        const userContextText = buildCurrentContextPromptText();
         const systemPrompt = buildCoachSystemPrompt({
-          userContextText: contextPromptText,
+          userContextText,
           explanationLevel,
           coachTone,
           appLanguage: 'tr',
@@ -1873,7 +1874,7 @@ export default function ExpertAnalysisScreen() {
       activeSessionId,
       appendMessagesMutation,
       coachTone,
-      contextPromptText,
+      buildCurrentContextPromptText,
       effectiveCreds.apiKey,
       effectiveCreds.model,
       effectiveCreds.provider,
@@ -2283,13 +2284,14 @@ export default function ExpertAnalysisScreen() {
       )}
 
       {/* ─── SOL KENAR ÇUBUĞU (GEMINI STİLİ) ─── */}
-      <Modal
-        visible={drawerOpen}
-        transparent
-        statusBarTranslucent
-        animationType="none"
-        onRequestClose={() => (drawerSettingsOpen ? closeDrawerSettings() : closeDrawer(false))}
-      >
+      {drawerOpen ? (
+        <Modal
+          visible
+          transparent
+          statusBarTranslucent
+          animationType="none"
+          onRequestClose={() => (drawerSettingsOpen ? closeDrawerSettings() : closeDrawer(false))}
+        >
         <GestureHandlerRootView style={styles.flexOne}>
           <GestureDetector gesture={drawerPanGesture}>
             <View style={styles.drawerBackdrop}>
@@ -2777,19 +2779,21 @@ export default function ExpertAnalysisScreen() {
           />
         </GestureHandlerRootView>
       </Modal>
+      ) : null}
 
       {/* ─── API ANAHTARI & MODEL ORTALANMIŞ PANO ─── */}
-      <Modal
-        visible={settingsOpen}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => {
-          if (!isValidatingApiKey) {
-            setSettingsOpen(false);
-          }
-        }}
-      >
+      {settingsOpen ? (
+        <Modal
+          visible
+          transparent
+          statusBarTranslucent
+          animationType="fade"
+          onRequestClose={() => {
+            if (!isValidatingApiKey) {
+              setSettingsOpen(false);
+            }
+          }}
+        >
         <View style={styles.centerModalBackdrop}>
           <Pressable
             style={StyleSheet.absoluteFill}
@@ -2894,9 +2898,9 @@ export default function ExpertAnalysisScreen() {
                   </TouchableOpacity>
                 </View>
 
-                {detectAIProviderFromApiKey(draftApiKey) ? (
+                {detectedDraftProviderMeta ? (
                   <Text style={styles.apiDetectedText}>
-                    {`Algılanan sağlayıcı: ${AI_PROVIDER_META[detectAIProviderFromApiKey(draftApiKey)!].label} (${AI_PROVIDER_META[detectAIProviderFromApiKey(draftApiKey)!].model})`}
+                    {`Algılanan sağlayıcı: ${detectedDraftProviderMeta.label} (${detectedDraftProviderMeta.model})`}
                   </Text>
                 ) : null}
 
@@ -2939,15 +2943,17 @@ export default function ExpertAnalysisScreen() {
           />
         </View>
       </Modal>
+      ) : null}
 
       {/* ─── İKİ AŞAMALI KOÇ ÜSLUBU PANOSU ─── */}
-      <Modal
-        visible={coachStyleModalOpen}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => setCoachStyleModalOpen(false)}
-      >
+      {coachStyleModalOpen ? (
+        <Modal
+          visible
+          transparent
+          statusBarTranslucent
+          animationType="fade"
+          onRequestClose={() => setCoachStyleModalOpen(false)}
+        >
         <View style={styles.centerModalBackdrop}>
           <Pressable
             style={StyleSheet.absoluteFill}
@@ -3050,6 +3056,7 @@ export default function ExpertAnalysisScreen() {
           </View>
         </View>
       </Modal>
+      ) : null}
 
       <TopNeonToast
         visible={toastState.visible && !drawerOpen && !settingsOpen && !coachStyleModalOpen}

@@ -88,10 +88,22 @@ export default function ExpertHealthScreen() {
   const parsedSubTab = params.subtab !== undefined ? parseHealthSubTab(params.subtab) : null;
   const [prevParamSubTab, setPrevParamSubTab] = useState<HealthSubTabKey | null>(parsedSubTab);
   const [healthSubTab, setHealthSubTab] = useState<HealthSubTabKey>(parsedSubTab ?? 'doms');
+  const [mountedSubTabs, setMountedSubTabs] = useState<{ doms: boolean; injuries: boolean }>(() => ({
+    doms: (parsedSubTab ?? 'doms') === 'doms',
+    injuries: parsedSubTab === 'injuries',
+  }));
+
+  const selectHealthSubTab = useCallback((nextTab: HealthSubTabKey) => {
+    setHealthSubTab(nextTab);
+    setMountedSubTabs((prev) => (prev[nextTab] ? prev : { ...prev, [nextTab]: true }));
+  }, []);
 
   if (parsedSubTab && parsedSubTab !== prevParamSubTab) {
     setPrevParamSubTab(parsedSubTab);
     setHealthSubTab(parsedSubTab);
+    if (!mountedSubTabs[parsedSubTab]) {
+      setMountedSubTabs((prev) => ({ ...prev, [parsedSubTab]: true }));
+    }
   }
 
   const [domsToDelete, setDomsToDelete] = useState<{
@@ -145,18 +157,20 @@ export default function ExpertHealthScreen() {
   const subtabProgress = useSharedValue(subtabIndex);
 
   useEffect(() => {
-    subtabProgress.value = withTiming(subtabIndex, {
-      duration: 260,
-      easing: ReanimatedEasing.out(ReanimatedEasing.cubic),
-    });
+    subtabProgress.set(
+      withTiming(subtabIndex, {
+        duration: 260,
+        easing: ReanimatedEasing.out(ReanimatedEasing.cubic),
+      })
+    );
   }, [subtabIndex, subtabProgress]);
 
   const subtabIndicatorAnimStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: subtabProgress.value * (singleSubtabWidth + SUBTAB_BAR_GAP) }],
+    transform: [{ translateX: subtabProgress.get() * (singleSubtabWidth + SUBTAB_BAR_GAP) }],
   }));
 
   const subPagerTrackAnimStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: -subtabProgress.value * pagerWidth }],
+    transform: [{ translateX: -subtabProgress.get() * pagerWidth }],
   }));
 
   const handleRefresh = useCallback(() => {
@@ -253,7 +267,7 @@ export default function ExpertHealthScreen() {
                 styles.subtabButton,
                 pressed && { opacity: 0.8, transform: [{ scale: 0.98 }] },
               ]}
-              onPress={() => setHealthSubTab('doms')}
+              onPress={() => selectHealthSubTab('doms')}
             >
               <View style={[styles.subtabDot, healthSubTab === 'doms' && styles.subtabDotActive]} />
               <Text style={[styles.subtabText, healthSubTab === 'doms' && styles.subtabTextActive]}>
@@ -271,7 +285,7 @@ export default function ExpertHealthScreen() {
                 styles.subtabButton,
                 pressed && { opacity: 0.8, transform: [{ scale: 0.98 }] },
               ]}
-              onPress={() => setHealthSubTab('injuries')}
+              onPress={() => selectHealthSubTab('injuries')}
             >
               <View
                 style={[styles.subtabDot, healthSubTab === 'injuries' && styles.subtabDotActive]}
@@ -338,30 +352,32 @@ export default function ExpertHealthScreen() {
                   />
                 }
               >
-                <DomsHealthPane
-                  muscles={expertData?.catalog?.detailed_muscles ?? []}
-                  domsDaily={expertData?.doms_daily}
-                  isSavingBatch={saveDomsBatchMutation.isPending}
-                  isUpdatingEntry={updateDomsEntryMutation.isPending}
-                  onSaveBatch={async (items) => {
-                    await saveDomsBatchMutation.mutateAsync(items);
-                  }}
-                  onUpdateEntry={async (reportDate, muscleGroup, severity) => {
-                    await updateDomsEntryMutation.mutateAsync({
-                      reportDate,
-                      muscleGroup,
-                      data: { severity, notes: '' },
-                    });
-                  }}
-                  onRequestDelete={(entry, muscleLabel) =>
-                    setDomsToDelete({ entry, muscleLabel })
-                  }
-                  onValidationError={(title, message) =>
-                    setValidationNotice({ title, message })
-                  }
-                  onToast={showToast}
-                  onRequestScrollTop={() => domsScrollRef.current?.scrollTo({ y: 0, animated: false })}
-                />
+                {mountedSubTabs.doms ? (
+                  <DomsHealthPane
+                    muscles={expertData?.catalog?.detailed_muscles ?? []}
+                    domsDaily={expertData?.doms_daily}
+                    isSavingBatch={saveDomsBatchMutation.isPending}
+                    isUpdatingEntry={updateDomsEntryMutation.isPending}
+                    onSaveBatch={async (items) => {
+                      await saveDomsBatchMutation.mutateAsync(items);
+                    }}
+                    onUpdateEntry={async (reportDate, muscleGroup, severity) => {
+                      await updateDomsEntryMutation.mutateAsync({
+                        reportDate,
+                        muscleGroup,
+                        data: { severity, notes: '' },
+                      });
+                    }}
+                    onRequestDelete={(entry, muscleLabel) =>
+                      setDomsToDelete({ entry, muscleLabel })
+                    }
+                    onValidationError={(title, message) =>
+                      setValidationNotice({ title, message })
+                    }
+                    onToast={showToast}
+                    onRequestScrollTop={() => domsScrollRef.current?.scrollTo({ y: 0, animated: false })}
+                  />
+                ) : null}
               </ScrollView>
 
               <ScrollView
@@ -385,25 +401,27 @@ export default function ExpertHealthScreen() {
                   />
                 }
               >
-                <InjuriesHealthPane
-                  injuries={expertData?.injuries}
-                  injuryAreas={expertData?.catalog?.injury_areas}
-                  injuryTypes={expertData?.catalog?.injury_types}
-                  isSubmitting={createInjuryMutation.isPending || updateInjuryMutation.isPending}
-                  onCreateInjury={async (payload) => {
-                    await createInjuryMutation.mutateAsync(payload);
-                  }}
-                  onUpdateInjury={async (injuryId, payload) => {
-                    await updateInjuryMutation.mutateAsync({ injuryId, data: payload });
-                  }}
-                  onRequestDelete={(entry, typeLabel) =>
-                    setInjuryToDelete({ entry, typeLabel })
-                  }
-                  onToast={showToast}
-                  onRequestScrollTop={() =>
-                    injuriesScrollRef.current?.scrollTo({ y: 0, animated: false })
-                  }
-                />
+                {mountedSubTabs.injuries ? (
+                  <InjuriesHealthPane
+                    injuries={expertData?.injuries}
+                    injuryAreas={expertData?.catalog?.injury_areas}
+                    injuryTypes={expertData?.catalog?.injury_types}
+                    isSubmitting={createInjuryMutation.isPending || updateInjuryMutation.isPending}
+                    onCreateInjury={async (payload) => {
+                      await createInjuryMutation.mutateAsync(payload);
+                    }}
+                    onUpdateInjury={async (injuryId, payload) => {
+                      await updateInjuryMutation.mutateAsync({ injuryId, data: payload });
+                    }}
+                    onRequestDelete={(entry, typeLabel) =>
+                      setInjuryToDelete({ entry, typeLabel })
+                    }
+                    onToast={showToast}
+                    onRequestScrollTop={() =>
+                      injuriesScrollRef.current?.scrollTo({ y: 0, animated: false })
+                    }
+                  />
+                ) : null}
               </ScrollView>
             </Reanimated.View>
           </View>

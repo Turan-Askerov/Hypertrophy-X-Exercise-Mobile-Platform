@@ -9,6 +9,7 @@ import type {
   AIMemoryItem,
   AIMemorySyncOperation,
 } from '../types/expert.ts';
+import { fastLowerTR } from './tr-text.ts';
 
 export const AI_MEMORY_CATEGORY_OPTIONS: readonly AIMemoryCategory[] = [
   'form_reset',
@@ -33,8 +34,7 @@ const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const HX_MEMORY_BLOCK_RE = /(?:^|\n)```hx-memory[ \t]*\n([\s\S]*?)```[ \t]*(?=\n|$)/gi;
 
 export function normalizeMemoryLookupKey(value?: string | null): string {
-  return String(value ?? '')
-    .toLocaleLowerCase('tr-TR')
+  return fastLowerTR(value)
     .trim()
     .replace(/\s+/g, ' ');
 }

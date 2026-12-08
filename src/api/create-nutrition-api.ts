@@ -28,8 +28,13 @@ export function createNutritionApi(client: ApiCaller) {
 
   function saveNutritionLog(
     data: NutritionLogPayload
-  ): Promise<{ success: boolean; message: string }> {
-    return client.call<{ success: boolean; message: string }>("/api/nutrition/log", {
+  ): Promise<{ success: boolean; message: string; date?: string; log?: NutritionLog }> {
+    return client.call<{
+      success: boolean;
+      message: string;
+      date?: string;
+      log?: NutritionLog;
+    }>("/api/nutrition/log", {
       method: "POST",
       body: data,
       auth: true,

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Easing, Keyboard, type LayoutChangeEvent, Platform, View } from 'react-native';
+import { Keyboard, type LayoutChangeEvent, Platform, View } from 'react-native';
 import { Tabs } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -76,14 +76,7 @@ export default function AppTabs() {
       <Tabs
         screenOptions={{
           headerShown: false,
-          animation: 'fade',
-          transitionSpec: {
-            animation: 'timing',
-            config: {
-              duration: 200,
-              easing: Easing.out(Easing.cubic),
-            },
-          },
+          animation: 'none',
           sceneStyle: isPinnedFromTop
             ? {
                 paddingBottom: isKeyboardViewportShrunk ? 0 : tabHeight,

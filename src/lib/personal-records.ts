@@ -1,5 +1,6 @@
 import type { PersonalRecordItem } from '../types/progress';
 import { formatWeight } from './number.ts';
+import { compareTR, fastLowerTR } from './tr-text.ts';
 
 export type PrRecordRow = {
   key: string;
@@ -199,63 +200,60 @@ const COMPOUND_MUSCLE_ORDER: Record<string, number> = {
   Triceps: 11,
 };
 
-function normLower(value?: string | null): string {
-  return String(value || '')
-    .trim()
-    .toLocaleLowerCase('tr-TR');
+type NormalizedPrMeta = {
+  rawMuscle: string;
+  muscleLower: string;
+  exNameLower: string;
+  exIdLower: string;
+  rawPrimaryMuscles: string[];
+  primaryLower: string[];
+};
+
+function buildNormalizedPrMeta(record: PersonalRecordItem): NormalizedPrMeta {
+  const rawMuscle = String(record.muscle || '').trim();
+  const rawPrimaryMuscles = Array.isArray(record.primary_muscles)
+    ? record.primary_muscles
+    : [];
+  return {
+    rawMuscle,
+    muscleLower: fastLowerTR(rawMuscle),
+    exNameLower: fastLowerTR(String(record.exercise || '').trim()),
+    exIdLower: fastLowerTR(String(record.exercise_id || '').trim()),
+    rawPrimaryMuscles,
+    primaryLower: rawPrimaryMuscles.map((m) => fastLowerTR(String(m || '').trim())),
+  };
 }
 
-function isScapulaRecord(record: PersonalRecordItem): boolean {
-  const muscle = normLower(record.muscle);
-  const exName = normLower(record.exercise);
-  const exId = normLower(record.exercise_id);
-
+function isScapulaMeta(meta: NormalizedPrMeta): boolean {
   // Subscapularis bir rotator kasıdır; skapula hareketleriyle karıştırılmaz.
-  if (exName.includes('subscapular') || exId.includes('subscapularis')) return false;
-  if (
-    Array.isArray(record.primary_muscles) &&
-    record.primary_muscles.some((m) => normLower(m) === 'subscapularis')
-  ) {
+  if (meta.exNameLower.includes('subscapular') || meta.exIdLower.includes('subscapularis')) {
+    return false;
+  }
+  if (meta.primaryLower.includes('subscapularis')) {
     return false;
   }
 
-  if (muscle === 'skapula' || muscle === 'scapula') return true;
+  if (meta.muscleLower === 'skapula' || meta.muscleLower === 'scapula') return true;
   if (
-    exName.includes('scapula') ||
-    exName.includes('skapula') ||
-    exId.includes('scapula') ||
-    exId.includes('skapula')
+    meta.exNameLower.includes('scapula') ||
+    meta.exNameLower.includes('skapula') ||
+    meta.exIdLower.includes('scapula') ||
+    meta.exIdLower.includes('skapula')
   ) {
     return true;
   }
-  if (exId === 'cable-serratus-punch' || exName.includes('serratus punch')) return true;
-
   if (
-    Array.isArray(record.primary_muscles) &&
-    record.primary_muscles.some((m) => SCAPULA_PRIMARY_KEYS.has(normLower(m))) &&
-    (exName.includes('scapula') || exName.includes('skapula') || exName.includes('punch'))
+    meta.exIdLower === 'cable-serratus-punch' ||
+    meta.exNameLower.includes('serratus punch')
   ) {
     return true;
   }
 
-  return false;
-}
-
-function isRotatorRecord(record: PersonalRecordItem): boolean {
-  const muscle = normLower(record.muscle);
-  if (ROTATOR_MUSCLE_KEYS.has(muscle)) return true;
-
-  const exName = normLower(record.exercise);
-  const exId = normLower(record.exercise_id);
-  if (exName.includes('subscapular') || exId.includes('subscapularis')) return true;
-  if (exName.includes('rotat') || exName.includes('90/90')) return true;
-
   if (
-    Array.isArray(record.primary_muscles) &&
-    record.primary_muscles.some((m) => {
-      const key = normLower(m);
-      return ROTATOR_MUSCLE_KEYS.has(key) || key.includes('rotat');
-    })
+    meta.primaryLower.some((key) => SCAPULA_PRIMARY_KEYS.has(key)) &&
+    (meta.exNameLower.includes('scapula') ||
+      meta.exNameLower.includes('skapula') ||
+      meta.exNameLower.includes('punch'))
   ) {
     return true;
   }
@@ -263,92 +261,126 @@ function isRotatorRecord(record: PersonalRecordItem): boolean {
   return false;
 }
 
-function isHipRotatorRecord(record: PersonalRecordItem): boolean {
-  const muscle = normLower(record.muscle);
-  if (HIP_ROTATOR_KEYS.has(muscle)) return true;
-
-  const exName = normLower(record.exercise);
-  const exId = normLower(record.exercise_id);
-  if (
-    exName.includes('hip') ||
-    exId.includes('hip') ||
-    exName.includes('kalça') ||
-    exName.includes('kalca') ||
-    exName.includes('90/90')
-  ) {
+function isRotatorMeta(meta: NormalizedPrMeta): boolean {
+  if (ROTATOR_MUSCLE_KEYS.has(meta.muscleLower)) return true;
+  if (meta.exNameLower.includes('subscapular') || meta.exIdLower.includes('subscapularis')) {
     return true;
   }
-
-  if (
-    Array.isArray(record.primary_muscles) &&
-    record.primary_muscles.some((m) => HIP_ROTATOR_KEYS.has(normLower(m)))
-  ) {
+  if (meta.exNameLower.includes('rotat') || meta.exNameLower.includes('90/90')) {
     return true;
   }
-
-  return false;
-}
-
-function isCompoundRecord(record: PersonalRecordItem): boolean {
-  if (isScapulaRecord(record) || isRotatorRecord(record)) return false;
-  const exNameLower = normLower(record.exercise);
-  return (
-    COMPOUND_KEYWORDS.some((keyword) => exNameLower.includes(keyword)) &&
-    !exNameLower.includes('incline')
+  return meta.primaryLower.some(
+    (key) => ROTATOR_MUSCLE_KEYS.has(key) || key.includes('rotat')
   );
 }
 
-function translateSingleMuscle(raw?: string | null): string {
-  const key = normLower(raw);
+function isHipRotatorMeta(meta: NormalizedPrMeta): boolean {
+  if (HIP_ROTATOR_KEYS.has(meta.muscleLower)) return true;
+  if (
+    meta.exNameLower.includes('hip') ||
+    meta.exIdLower.includes('hip') ||
+    meta.exNameLower.includes('kalça') ||
+    meta.exNameLower.includes('kalca') ||
+    meta.exNameLower.includes('90/90')
+  ) {
+    return true;
+  }
+  return meta.primaryLower.some((key) => HIP_ROTATOR_KEYS.has(key));
+}
+
+function isCompoundMeta(
+  meta: NormalizedPrMeta,
+  isScapula: boolean,
+  isRotator: boolean
+): boolean {
+  if (isScapula || isRotator) return false;
+  return (
+    COMPOUND_KEYWORDS.some((keyword) => meta.exNameLower.includes(keyword)) &&
+    !meta.exNameLower.includes('incline')
+  );
+}
+
+function translateSingleMuscle(raw?: string | null, lowerKey?: string): string {
+  const key = lowerKey ?? fastLowerTR(String(raw || '').trim());
   if (!key) return '';
   return PRIMARY_MUSCLE_TR[key] || String(raw || '').trim();
 }
 
-function resolvePrimaryMuscleLabel(record: PersonalRecordItem): string {
-  if (isScapulaRecord(record)) return 'Skapula';
-  if (isRotatorRecord(record)) {
-    return isHipRotatorRecord(record) ? 'Kalça R.' : 'Omuz R.';
+function resolvePrimaryMuscleLabel(
+  meta: NormalizedPrMeta,
+  isScapula: boolean,
+  isRotator: boolean
+): string {
+  if (isScapula) return 'Skapula';
+  if (isRotator) {
+    return isHipRotatorMeta(meta) ? 'Kalça R.' : 'Omuz R.';
   }
 
-  const rawMuscle = String(record.muscle || '').trim();
-  const rawMuscleKey = normLower(rawMuscle);
-
   // Eğer ana kas genel bir şemsiye ise (örn. "Bacak", "Legs"), ilk birincil kastan spesifik ana kası al
-  if (GENERIC_MUSCLE_KEYS.has(rawMuscleKey) && Array.isArray(record.primary_muscles)) {
-    for (const pm of record.primary_muscles) {
-      const translatedPm = translateSingleMuscle(pm);
+  if (GENERIC_MUSCLE_KEYS.has(meta.muscleLower) && meta.rawPrimaryMuscles.length > 0) {
+    for (let i = 0; i < meta.rawPrimaryMuscles.length; i += 1) {
+      const translatedPm = translateSingleMuscle(
+        meta.rawPrimaryMuscles[i],
+        meta.primaryLower[i]
+      );
       if (translatedPm) return translatedPm;
     }
   }
 
-  const translatedMain = translateSingleMuscle(rawMuscle);
+  const translatedMain = translateSingleMuscle(meta.rawMuscle, meta.muscleLower);
   if (translatedMain) return translatedMain;
 
-  if (Array.isArray(record.primary_muscles) && record.primary_muscles.length > 0) {
-    const firstPm = translateSingleMuscle(record.primary_muscles[0]);
+  if (meta.rawPrimaryMuscles.length > 0) {
+    const firstPm = translateSingleMuscle(
+      meta.rawPrimaryMuscles[0],
+      meta.primaryLower[0]
+    );
     if (firstPm) return firstPm;
   }
 
   return 'Diğer';
 }
 
-function resolveGroupId(record: PersonalRecordItem, primaryMuscle: string): string {
-  if (isScapulaRecord(record)) return 'scapula';
-  if (isRotatorRecord(record)) return 'rotators';
-  if (isCompoundRecord(record)) return 'compound';
+function resolveGroupId(
+  meta: NormalizedPrMeta,
+  primaryMuscle: string,
+  isScapula: boolean,
+  isRotator: boolean
+): string {
+  if (isScapula) return 'scapula';
+  if (isRotator) return 'rotators';
+  if (isCompoundMeta(meta, isScapula, isRotator)) return 'compound';
 
-  if (['Göğüs'].includes(primaryMuscle)) return 'chest';
-  if (['Sırt', 'Kanat', 'Üst Sırt', 'Trapez', 'Bel'].includes(primaryMuscle)) return 'back';
-  if (['Omuz'].includes(primaryMuscle)) return 'shoulders';
-  if (['Biceps', 'Triceps', 'Ön Kol', 'Kol'].includes(primaryMuscle)) return 'arms';
+  if (primaryMuscle === 'Göğüs') return 'chest';
   if (
-    ['Quadriceps', 'Gluteus', 'Hamstring', 'Calf', 'Adductors', 'Bacak'].includes(
-      primaryMuscle
-    )
+    primaryMuscle === 'Sırt' ||
+    primaryMuscle === 'Kanat' ||
+    primaryMuscle === 'Üst Sırt' ||
+    primaryMuscle === 'Trapez' ||
+    primaryMuscle === 'Bel'
+  ) {
+    return 'back';
+  }
+  if (primaryMuscle === 'Omuz') return 'shoulders';
+  if (
+    primaryMuscle === 'Biceps' ||
+    primaryMuscle === 'Triceps' ||
+    primaryMuscle === 'Ön Kol' ||
+    primaryMuscle === 'Kol'
+  ) {
+    return 'arms';
+  }
+  if (
+    primaryMuscle === 'Quadriceps' ||
+    primaryMuscle === 'Gluteus' ||
+    primaryMuscle === 'Hamstring' ||
+    primaryMuscle === 'Calf' ||
+    primaryMuscle === 'Adductors' ||
+    primaryMuscle === 'Bacak'
   ) {
     return 'legs';
   }
-  if (['Core'].includes(primaryMuscle)) return 'core';
+  if (primaryMuscle === 'Core') return 'core';
   return 'other';
 }
 
@@ -385,8 +417,11 @@ export function buildPersonalRecordGroups(prs: PersonalRecordItem[]): PrGroupDat
   const buckets: Record<string, PrRecordRow[]> = {};
 
   prs.forEach((record, index) => {
-    const primaryMuscle = resolvePrimaryMuscleLabel(record);
-    const groupId = resolveGroupId(record, primaryMuscle);
+    const meta = buildNormalizedPrMeta(record);
+    const isScapula = isScapulaMeta(meta);
+    const isRotator = !isScapula && isRotatorMeta(meta);
+    const primaryMuscle = resolvePrimaryMuscleLabel(meta, isScapula, isRotator);
+    const groupId = resolveGroupId(meta, primaryMuscle, isScapula, isRotator);
     const isBodyweight = record.metric_type === 'reps' || Boolean(record.is_bodyweight);
     const weightNumber = Number(record.max_weight || record.record_value || 0);
 
@@ -413,9 +448,9 @@ export function buildPersonalRecordGroups(prs: PersonalRecordItem[]): PrGroupDat
       const rankDiff =
         getSubMuscleRank(meta.id, a.muscle) - getSubMuscleRank(meta.id, b.muscle);
       if (rankDiff !== 0) return rankDiff;
-      const muscleDiff = a.muscle.localeCompare(b.muscle, 'tr-TR');
+      const muscleDiff = compareTR(a.muscle, b.muscle);
       if (muscleDiff !== 0) return muscleDiff;
-      return a.name.localeCompare(b.name, 'tr-TR');
+      return compareTR(a.name, b.name);
     });
 
     groups.push({

@@ -7,6 +7,7 @@
  */
 
 import type { AIAnalysisRangeOption } from './ai-chat-state.ts';
+import { fastLowerTR } from './tr-text.ts';
 
 export type AIStreamProviderId = 'gemini' | 'openai' | 'anthropic';
 
@@ -227,7 +228,7 @@ export function buildThinkingStages({
   appLanguage = 'tr',
 }: BuildThinkingStagesParams): ThinkingStage[] {
   void appLanguage;
-  const q = prompt.toLocaleLowerCase('tr-TR');
+  const q = fastLowerTR(prompt);
   const rangePhrase = getRangePhrase(analysisRange);
 
   const isVolume =

@@ -1,5 +1,7 @@
-import type { ProgressPeriod } from '../types/progress.ts';
+import type { ProgressChartResponse, ProgressPeriod } from '../types/progress.ts';
+import type { Workout } from '../types/workout.ts';
 import { formatWeight } from './number.ts';
+import { fastLowerTR } from './tr-text.ts';
 
 export const PROGRESS_PERIOD_OPTIONS: readonly {
   value: ProgressPeriod;
@@ -240,7 +242,6 @@ export function buildWeightAxisTicks(
 
     const remainingSlots = maxTicks - selected.length;
     const otherWideGapsCount = wideGaps.length - 1;
-    // Tek aralık tüm boş slotları tüketip başka bir boş aralığı açıkta bırakmasın
     const allowedForThisGap = Math.max(1, remainingSlots - otherWideGapsCount);
 
     let batchAdded = false;
@@ -272,7 +273,6 @@ export function buildWeightAxisTicks(
 
     if (batchAdded) continue;
 
-    // Adım 2B: Eşit tek seferlik adım uymuyorsa orta noktaya en yakın yuvarlak tek değeri ekle
     const midVal = (lowVal + highVal) / 2;
     const gapSpan = highVal - lowVal || 1;
     let bestFill: number | null = null;
@@ -352,8 +352,8 @@ export function resolveImprovementGroupId(
   muscle?: string | null,
   exerciseName?: string | null
 ): ImprovementGroupId {
-  const m = String(muscle || '').trim().toLocaleLowerCase('tr-TR');
-  const ex = String(exerciseName || '').trim().toLocaleLowerCase('tr-TR');
+  const m = fastLowerTR(String(muscle || '').trim());
+  const ex = fastLowerTR(String(exerciseName || '').trim());
 
   // 1. Özelleşmiş gruplar (Rotatorlar, Skapula, Bel / Core)
   if (
@@ -493,4 +493,306 @@ export function buildImprovementGroups<
   }
 
   return groups;
+}
+
+// ─── Grafik & Tarih Yardımcıları ───
+
+export type ImprovementCardData = {
+  name: string;
+  muscle: string;
+  from: string;
+  to: string;
+  valueRange: string;
+  change: string;
+  startDate: string;
+  endDate: string;
+  dateRange: string;
+};
+
+export type SetDetailItem = {
+  set: number;
+  weight: number;
+  reps: number;
+};
+
+export type DayChartSummary = {
+  dateStr: string;
+  rawDateStr: string;
+  dateObj: Date;
+  label: string;
+  maxWeight: number;
+  repsAtMaxWeight: number;
+  sets: SetDetailItem[];
+};
+
+const TURKISH_MONTHS = [
+  'Ocak',
+  'Şubat',
+  'Mart',
+  'Nisan',
+  'Mayıs',
+  'Haziran',
+  'Temmuz',
+  'Ağustos',
+  'Eylül',
+  'Ekim',
+  'Kasım',
+  'Aralık',
+] as const;
+
+const TURKISH_SHORT_MONTHS = [
+  'Oca',
+  'Şub',
+  'Mar',
+  'Nis',
+  'May',
+  'Haz',
+  'Tem',
+  'Ağu',
+  'Eyl',
+  'Eki',
+  'Kas',
+  'Ara',
+] as const;
+
+export function parseDateStrToDate(dStr: string): Date | null {
+  if (!dStr) return null;
+  const trimmed = dStr.trim();
+  const dotParts = trimmed.split('.');
+  if (dotParts.length === 3) {
+    const d = parseInt(dotParts[0], 10);
+    const m = parseInt(dotParts[1], 10) - 1;
+    const y = parseInt(dotParts[2], 10);
+    return new Date(y, m, d);
+  }
+  const dashParts = trimmed.slice(0, 10).split('-');
+  if (dashParts.length === 3) {
+    const y = parseInt(dashParts[0], 10);
+    const m = parseInt(dashParts[1], 10) - 1;
+    const d = parseInt(dashParts[2], 10);
+    return new Date(y, m, d);
+  }
+  const parsed = new Date(trimmed);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+export function formatTurkishDate(d: Date): string {
+  const day = d.getDate();
+  const month = TURKISH_MONTHS[d.getMonth()] || '';
+  const year = d.getFullYear();
+  return `${day} ${month} ${year}`;
+}
+
+export function formatFullDateStr(rawStr?: string | null, fallback = ''): string {
+  if (!rawStr) return fallback;
+  const d = parseDateStrToDate(rawStr);
+  if (!d) return rawStr;
+  const day = String(d.getDate()).padStart(2, '0');
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const year = d.getFullYear();
+  return `${day}.${month}.${year}`;
+}
+
+export function formatCompactDateRange(startRaw?: string | null, endRaw?: string | null): string {
+  const s = startRaw ? parseDateStrToDate(startRaw) : null;
+  const e = endRaw ? parseDateStrToDate(endRaw) : null;
+
+  const formatSingle = (d: Date, includeYear: boolean) => {
+    const day = String(d.getDate()).padStart(2, '0');
+    const month = TURKISH_SHORT_MONTHS[d.getMonth()] || '';
+    if (!includeYear) return `${day} ${month}`;
+    return `${day} ${month} ${String(d.getFullYear()).slice(-2)}`;
+  };
+
+  if (s && e) {
+    const differentYear = s.getFullYear() !== e.getFullYear();
+    return `${formatSingle(s, differentYear)} → ${formatSingle(e, differentYear)}`;
+  }
+  if (e) return formatSingle(e, true);
+  if (s) return formatSingle(s, true);
+  return '';
+}
+
+export function normalizeExerciseName(name: string): string {
+  return fastLowerTR(name)
+    .trim()
+    .replace(/[^a-z0-9]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function parseChartDataFromApi(
+  rawChartData: ProgressChartResponse | undefined
+): DayChartSummary[] {
+  if (!rawChartData || !rawChartData.labels || rawChartData.labels.length === 0) {
+    return [];
+  }
+
+  const groups = new Map<string, { dateStr: string; sets: SetDetailItem[] }>();
+
+  rawChartData.labels.forEach((dateLabel, idx) => {
+    const detail = rawChartData.details && rawChartData.details[idx];
+    const weightVal = detail
+      ? Number(detail.weight_kg ?? detail.value ?? 0)
+      : Number(rawChartData.values?.[idx] || 0);
+    const repsVal = detail ? Number(detail.reps ?? 0) : 0;
+    const setNum = detail ? Number(detail.set || 1) : 1;
+
+    if (!groups.has(dateLabel)) {
+      groups.set(dateLabel, { dateStr: dateLabel, sets: [] });
+    }
+    groups.get(dateLabel)!.sets.push({
+      set: setNum,
+      weight: weightVal,
+      reps: repsVal,
+    });
+  });
+
+  const list: DayChartSummary[] = [];
+  groups.forEach((group, dateLabel) => {
+    const dateObj = parseDateStrToDate(dateLabel) || new Date();
+    const maxW = Math.max(...group.sets.map((s) => s.weight), 0);
+    const maxR = Math.max(
+      ...group.sets.filter((s) => s.weight === maxW).map((s) => s.reps),
+      0
+    );
+    list.push({
+      dateStr: formatTurkishDate(dateObj),
+      rawDateStr: dateLabel,
+      dateObj,
+      label: dateLabel,
+      maxWeight: maxW,
+      repsAtMaxWeight: maxR > 0 ? maxR : 8,
+      sets: group.sets.sort((a, b) => a.set - b.set),
+    });
+  });
+
+  list.sort((a, b) => a.dateObj.getTime() - b.dateObj.getTime());
+  return list;
+}
+
+export function parseChartDataFromWorkouts(
+  workouts: Workout[] | undefined,
+  targetExercise: string,
+  targetExerciseId?: string
+): DayChartSummary[] {
+  if (!workouts || workouts.length === 0 || (!targetExercise && !targetExerciseId)) {
+    return [];
+  }
+
+  const normalizedTarget = normalizeExerciseName(targetExercise);
+  const normalizedTargetId = fastLowerTR(String(targetExerciseId || '').trim());
+  const groups = new Map<
+    string,
+    { dateObj: Date; dateStr: string; rawDateStr: string; sets: SetDetailItem[] }
+  >();
+
+  for (const workout of workouts) {
+    if (!workout.exercises || !workout.date) continue;
+    const wDate = parseDateStrToDate(workout.date);
+    if (!wDate) continue;
+
+    const parts = workout.date.slice(0, 10).split('-');
+    const rawDateStr =
+      parts.length === 3 ? `${parts[2]}.${parts[1]}.${parts[0]}` : workout.date;
+
+    for (const ex of workout.exercises) {
+      if (!ex.sets_data || ex.sets_data.length === 0) continue;
+
+      const entryId = fastLowerTR(
+        String(ex.canonical_exercise_id || ex.exercise_id || '').trim()
+      );
+      let isMatch = Boolean(normalizedTargetId && entryId && entryId === normalizedTargetId);
+
+      if (!isMatch && normalizedTarget) {
+        const exName = ex.exercise_name || ex.canonical_exercise_id || '';
+        const normEx = normalizeExerciseName(exName);
+        if (normEx) {
+          isMatch =
+            normEx === normalizedTarget ||
+            normEx.includes(normalizedTarget) ||
+            normalizedTarget.includes(normEx);
+        }
+      }
+
+      if (!isMatch) continue;
+
+      let existingGroup = groups.get(rawDateStr);
+      if (!existingGroup) {
+        existingGroup = {
+          dateObj: wDate,
+          dateStr: formatTurkishDate(wDate),
+          rawDateStr,
+          sets: [],
+        };
+        groups.set(rawDateStr, existingGroup);
+      }
+
+      for (const s of ex.sets_data) {
+        existingGroup.sets.push({
+          set: existingGroup.sets.length + 1,
+          weight: Number(s.weight_kg ?? 0),
+          reps: Number(s.reps ?? 0),
+        });
+      }
+    }
+  }
+
+  const list: DayChartSummary[] = [];
+  groups.forEach((group) => {
+    if (group.sets.length === 0) return;
+    const maxW = Math.max(...group.sets.map((s) => s.weight), 0);
+    const maxR = Math.max(
+      ...group.sets.filter((s) => s.weight === maxW).map((s) => s.reps),
+      0
+    );
+    list.push({
+      dateStr: group.dateStr,
+      rawDateStr: group.rawDateStr,
+      dateObj: group.dateObj,
+      label: group.rawDateStr,
+      maxWeight: maxW,
+      repsAtMaxWeight: maxR > 0 ? maxR : 8,
+      sets: group.sets.sort((a, b) => a.set - b.set),
+    });
+  });
+
+  list.sort((a, b) => a.dateObj.getTime() - b.dateObj.getTime());
+  return list;
+}
+
+export function generateSmoothPath(points: { x: number; y: number }[]): string {
+  if (points.length === 0) return '';
+  if (points.length === 1) return `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
+
+  let d = `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
+
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[Math.max(0, i - 1)];
+    const p1 = points[i];
+    const p2 = points[i + 1];
+    const p3 = points[Math.min(points.length - 1, i + 2)];
+
+    const tension = 0.22;
+    const cp1x = p1.x + (p2.x - p0.x) * tension;
+    const cp2x = p2.x - (p3.x - p1.x) * tension;
+    const segMinY = Math.min(p1.y, p2.y);
+    const segMaxY = Math.max(p1.y, p2.y);
+    const rawCp1y = p1.y === p2.y ? p1.y : p1.y + (p2.y - p0.y) * tension;
+    const rawCp2y = p1.y === p2.y ? p2.y : p2.y - (p3.y - p1.y) * tension;
+    const cp1y = Math.max(segMinY, Math.min(segMaxY, rawCp1y));
+    const cp2y = Math.max(segMinY, Math.min(segMaxY, rawCp2y));
+
+    d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+  }
+
+  return d;
+}
+
+export function generateAreaPath(points: { x: number; y: number }[], bottomY: number): string {
+  if (points.length < 2) return '';
+  const curve = generateSmoothPath(points);
+  const first = points[0];
+  const last = points[points.length - 1];
+  return `${curve} L ${last.x.toFixed(1)} ${bottomY.toFixed(1)} L ${first.x.toFixed(1)} ${bottomY.toFixed(1)} Z`;
 }
