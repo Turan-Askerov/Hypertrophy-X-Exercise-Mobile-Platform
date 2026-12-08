@@ -7,7 +7,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -20,22 +19,19 @@ import Reanimated, {
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { useRouter } from 'expo-router';
 
+import { setExpertExercisePickerContext } from '@/lib/exercise-picker-bridge';
 import { getUserErrorMessage } from '@/lib/user-error';
 import {
   CYCLE_WEEK_OPTIONS,
   REPS_PRESETS,
-  addExerciseToDay,
   computeDayTrackingState,
   computeWeekSummary,
-  getSessionCatalogCandidates,
   normalizeRecommendationWeeks,
   resolveActiveRecommendationWeekIndex,
+  syncDayExercises,
   updateExerciseSetsReps,
   type DayTrackingStatus,
-  type ResolvedRecommendationExercise,
-  type SessionCatalogCandidate,
 } from '@/lib/expert-recommendation';
-import type { Exercise } from '@/types/exercise';
 import type { ExpertDataState, RecommendationWeek } from '@/types/expert';
 import type { Workout } from '@/types/workout';
 
@@ -73,8 +69,6 @@ const REC_C = {
 };
 
 const SUBTAB_GAP = 10;
-const CATALOG_TAB_GAP = 6;
-const CATALOG_PAGE_GAP = 16;
 
 // ─── Vektörel İkonlar ───
 function SparkBrainIcon({ color = REC_C.purpleLight, size = 21 }: { color?: string; size?: number }) {
@@ -150,6 +144,74 @@ function BoltIcon({ color = REC_C.emeraldLight, size = 15 }: { color?: string; s
   );
 }
 
+function TrackingHeaderIcon({ color = REC_C.purpleLight, size = 17 }: { color?: string; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
+      <Rect x="3" y="4" width="18" height="17" rx="3" strokeWidth={2} />
+      <Path strokeLinecap="round" strokeWidth={2} d="M16 2v4M8 2v4M3 9.5h18" />
+      <Path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={2.2}
+        d="M9 15l2 2 4-4"
+      />
+    </Svg>
+  );
+}
+
+function AdherenceSparkIcon({ color = REC_C.emeraldLight, size = 13 }: { color?: string; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
+      <Path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={2.2}
+        d="M12 3l7 3.5V12c0 4.6-3 8.2-7 9.5-4-1.3-7-4.9-7-9.5V6.5L12 3z"
+      />
+      <Path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={2.2}
+        d="M9.2 12.2l1.9 1.9 3.8-3.8"
+      />
+    </Svg>
+  );
+}
+
+function CompletedTileIcon({ color = '#34D399', size = 15 }: { color?: string; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
+      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M20 6L9 17l-5-5" />
+    </Svg>
+  );
+}
+
+function RestMoonIcon({ color = '#FBBF24', size = 14 }: { color?: string; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
+      <Path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={2.1}
+        d="M21 12.8A8.5 8.5 0 1111.2 3a6.8 6.8 0 009.8 9.8z"
+      />
+    </Svg>
+  );
+}
+
+function MissedAlertIcon({ color = '#FB7185', size = 15 }: { color?: string; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
+      <Path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={2.3}
+        d="M16 8l-8 8M8 8l8 8"
+      />
+    </Svg>
+  );
+}
+
 function getStatusAccent(status: DayTrackingStatus) {
   switch (status) {
     case 'completed':
@@ -204,7 +266,6 @@ export interface RecommendationTabPaneProps {
   pagerWidth: number;
   expertData?: ExpertDataState;
   workouts: Workout[];
-  exercisesCatalog: Exercise[];
   isRefetching: boolean;
   onRefresh: () => void;
   onOpenWorkoutTab: () => void;
@@ -219,7 +280,6 @@ export function RecommendationTabPane({
   pagerWidth,
   expertData,
   workouts,
-  exercisesCatalog,
   isRefetching,
   onRefresh,
   onOpenWorkoutTab,
@@ -306,49 +366,6 @@ export function RecommendationTabPane({
     reps: string;
   } | null>(null);
 
-  const [addExModal, setAddExModal] = useState<{
-    weekIndex: number;
-    dayIndex: number;
-    dayLabel: string;
-    dayTitle: string;
-    dayType: string;
-    dayFocus: string;
-    existingIds: Set<string>;
-    existingExercises: ResolvedRecommendationExercise[];
-  } | null>(null);
-  const [addExQuery, setAddExQuery] = useState('');
-  const [showAllCatalogMuscles, setShowAllCatalogMuscles] = useState(false);
-
-  // Yeni Hareket Ekle modalı 120Hz Reanimated sekme & sayfa kayma animasyonu
-  const [catalogTabsInnerWidth, setCatalogTabsInnerWidth] = useState<number>(() =>
-    Math.max(220, Math.min(354, Math.round(pagerWidth - 82)))
-  );
-  const [catalogPagerWidth, setCatalogPagerWidth] = useState<number>(() =>
-    Math.max(220, Math.min(364, Math.round(pagerWidth - 72)))
-  );
-  const singleCatalogTabWidth = Math.max(80, (catalogTabsInnerWidth - CATALOG_TAB_GAP) / 2);
-  const catalogTabIndex = showAllCatalogMuscles ? 1 : 0;
-  const catalogTabProgress = useSharedValue(catalogTabIndex);
-
-  useEffect(() => {
-    catalogTabProgress.set(
-      withTiming(catalogTabIndex, {
-        duration: 250,
-        easing: ReanimatedEasing.out(ReanimatedEasing.cubic),
-      })
-    );
-  }, [catalogTabIndex, catalogTabProgress]);
-
-  const catalogIndicatorAnimStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: catalogTabProgress.get() * (singleCatalogTabWidth + CATALOG_TAB_GAP) }],
-  }));
-
-  const catalogPagerTrackAnimStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: -catalogTabProgress.get() * (catalogPagerWidth + CATALOG_PAGE_GAP) },
-    ],
-  }));
-
   const [dayMenuTarget, setDayMenuTarget] = useState<{
     dayIndex: number;
     dayLabel: string;
@@ -382,34 +399,6 @@ export function RecommendationTabPane({
       ),
     [activeWeek, safeWeekIndex, recommendation, workouts, userCreatedAt]
   );
-
-  const sessionCatalogResult = useMemo(() => {
-    if (!addExModal) return { targetMuscles: null as string[] | null, candidates: [] };
-    return getSessionCatalogCandidates({
-      exercisesCatalog,
-      existingIds: addExModal.existingIds,
-      existingExercises: addExModal.existingExercises,
-      dayType: addExModal.dayType,
-      dayFocus: addExModal.dayFocus,
-      query: addExQuery,
-      showAllMuscles: false,
-      expertData,
-    });
-  }, [addExModal, addExQuery, exercisesCatalog, expertData]);
-
-  const allCatalogCandidates = useMemo(() => {
-    if (!addExModal || !sessionCatalogResult.targetMuscles) return [];
-    return getSessionCatalogCandidates({
-      exercisesCatalog,
-      existingIds: addExModal.existingIds,
-      existingExercises: addExModal.existingExercises,
-      dayType: addExModal.dayType,
-      dayFocus: addExModal.dayFocus,
-      query: addExQuery,
-      showAllMuscles: true,
-      expertData,
-    }).candidates;
-  }, [addExModal, addExQuery, sessionCatalogResult.targetMuscles, exercisesCatalog, expertData]);
 
   const handleConfirmGenerate = useCallback(
     async (weeksCount: number) => {
@@ -452,22 +441,6 @@ export function RecommendationTabPane({
     setEditSetsModal(null);
     await commitWeeksUpdate(nextWeeks, 'Set ve tekrar aralığı güncellendi.');
   }, [editSetsModal, normalizedWeeks, commitWeeksUpdate]);
-
-  const handleAddExerciseFromCatalog = useCallback(
-    async (ex: Exercise) => {
-      if (!addExModal) return;
-      const nextWeeks = addExerciseToDay(normalizedWeeks, addExModal.weekIndex, addExModal.dayIndex, {
-        id: ex.id,
-        name: ex.name,
-        sets: 3,
-        reps: '8-12',
-      });
-      setAddExModal(null);
-      setAddExQuery('');
-      await commitWeeksUpdate(nextWeeks, `"${ex.name}" programa eklendi.`);
-    },
-    [addExModal, normalizedWeeks, commitWeeksUpdate]
-  );
 
   // ─── UZMAN SİSTEMİ PROGRAMI (2 SEKMELİ: ÖNERİ TASLAĞI & TAKİP DURUMU) ───
   const renderWeekPills = () => {
@@ -724,6 +697,11 @@ export function RecommendationTabPane({
                         </View>
 
                         <View style={styles.dayTopActions}>
+                          {computed.totalSets > 0 ? (
+                            <View style={styles.daySetsBadge}>
+                              <Text style={styles.daySetsBadgeText}>{computed.totalSets} SET</Text>
+                            </View>
+                          ) : null}
                           <TouchableOpacity
                             style={styles.moreBtn}
                             onPress={() =>
@@ -747,11 +725,6 @@ export function RecommendationTabPane({
                         <Text style={styles.dayFocusText} numberOfLines={2}>
                           {computed.displaySubtitle}
                         </Text>
-                        {computed.totalSets > 0 ? (
-                          <View style={styles.daySetsBadge}>
-                            <Text style={styles.daySetsBadgeText}>{computed.totalSets} SET</Text>
-                          </View>
-                        ) : null}
                       </View>
 
                       {computed.displayReason ? (
@@ -797,24 +770,49 @@ export function RecommendationTabPane({
                           <TouchableOpacity
                             style={styles.addExerciseBtn}
                             onPress={() => {
-                              setAddExQuery('');
-                              setShowAllCatalogMuscles(false);
-                              catalogTabProgress.set(0);
-                              setAddExModal({
-                                weekIndex: safeWeekIndex,
-                                dayIndex: dIdx,
-                                dayLabel: computed.slotLabel,
-                                dayTitle: computed.displayTitle,
+                              setExpertExercisePickerContext({
+                                title: `${computed.slotLabel} · ${computed.displayTitle}`,
                                 dayType: day?.type || day?.session_type || computed.displayTitle,
                                 dayFocus: day?.focus || computed.displaySubtitle,
-                                existingIds: new Set(computed.exercises.map((e) => e.id)),
                                 existingExercises: computed.exercises,
+                                expertData,
+                                onConfirm: async (selectedList) => {
+                                  const prevExList =
+                                    normalizedWeeks[safeWeekIndex]?.days?.[dIdx]?.exercises ?? [];
+                                  const nextWeeks = syncDayExercises(
+                                    normalizedWeeks,
+                                    safeWeekIndex,
+                                    dIdx,
+                                    selectedList
+                                  );
+                                  const nextExList =
+                                    nextWeeks[safeWeekIndex]?.days?.[dIdx]?.exercises ?? [];
+                                  const nextSet = new Set(nextExList);
+                                  const keptCount = prevExList.filter((ex) =>
+                                    nextSet.has(ex)
+                                  ).length;
+                                  const removedCount = prevExList.length - keptCount;
+                                  const addedCount = nextExList.length - keptCount;
+                                  const msg =
+                                    addedCount > 0 && removedCount > 0
+                                      ? `${addedCount} hareket eklendi, ${removedCount} hareket çıkarıldı.`
+                                      : addedCount > 0
+                                        ? `${addedCount} hareket programa eklendi.`
+                                        : removedCount > 0
+                                          ? `${removedCount} hareket programdan çıkarıldı.`
+                                          : 'Program güncellendi.';
+                                  await commitWeeksUpdate(nextWeeks, msg);
+                                },
                               });
+                              router.push({
+                                pathname: '/(app)/workout/add-exercise',
+                                params: { source: 'expert' },
+                              } as never);
                             }}
                             activeOpacity={0.78}
                           >
                             <PlusIcon color={REC_C.purpleSoft} size={14} />
-                            <Text style={styles.addExerciseBtnText}>Yeni Hareket Ekle</Text>
+                            <Text style={styles.addExerciseBtnText}>Hareket Ekle / Çıkar</Text>
                           </TouchableOpacity>
                         </View>
                       ) : null}
@@ -860,88 +858,134 @@ export function RecommendationTabPane({
               <View style={styles.paneStack}>
                 {/* Haftalık Uyum / Takip Özeti */}
                 <View style={styles.card}>
-                  <View style={styles.trackingHeadRow}>
-                    <View>
-                      <Text style={styles.cardTitle}>Haftalık Takip Durumu</Text>
-                      <Text style={styles.cardSub}>
-                        {activeWeek?.label || `${safeWeekIndex + 1}. Hafta`} uyum özeti
-                      </Text>
-                    </View>
-                    <View style={styles.adherenceBadge}>
-                      <Text style={styles.adherenceBadgeText}>
-                        %{trackingSummary.adherencePct} Uyum
-                      </Text>
-                    </View>
-                  </View>
+                  {(() => {
+                    const hasDecisions =
+                      trackingSummary.completedCount > 0 || trackingSummary.missedCount > 0;
+                    const adherenceTone = !hasDecisions
+                      ? {
+                          color: REC_C.purpleSoft,
+                          bg: REC_C.purpleBg,
+                          border: REC_C.purpleBorder,
+                        }
+                      : trackingSummary.adherencePct >= 70
+                        ? {
+                            color: REC_C.emeraldLight,
+                            bg: REC_C.emeraldBg,
+                            border: REC_C.emeraldBorder,
+                          }
+                        : trackingSummary.adherencePct >= 40
+                          ? {
+                              color: REC_C.amber,
+                              bg: REC_C.amberBg,
+                              border: REC_C.amberBorder,
+                            }
+                          : {
+                              color: REC_C.roseLight,
+                              bg: REC_C.roseBg,
+                              border: REC_C.roseBorder,
+                            };
 
-                  <View style={styles.adherenceTrack}>
-                    <View
-                      style={[
-                        styles.adherenceFill,
-                        { width: `${Math.min(100, trackingSummary.adherencePct)}%` },
-                      ]}
-                    />
-                  </View>
+                    return (
+                      <View style={styles.trackingHeadRow}>
+                        <View style={styles.trackingHeaderLeft}>
+                          <View style={styles.trackingHeaderIconBox}>
+                            <TrackingHeaderIcon color={REC_C.purpleLight} size={17} />
+                          </View>
+                          <View style={styles.trackingHeaderCopy}>
+                            <Text style={styles.cardTitle} numberOfLines={1}>
+                              Haftalık Takip Durumu
+                            </Text>
+                            <Text style={styles.cardSub} numberOfLines={1}>
+                              {activeWeek?.label || `${safeWeekIndex + 1}. Hafta`} uyum özeti
+                            </Text>
+                          </View>
+                        </View>
+
+                        <View
+                          style={[
+                            styles.adherenceBadge,
+                            {
+                              backgroundColor: adherenceTone.bg,
+                              borderColor: adherenceTone.border,
+                            },
+                          ]}
+                        >
+                          <AdherenceSparkIcon color={adherenceTone.color} size={13} />
+                          <Text
+                            style={[styles.adherenceBadgeText, { color: adherenceTone.color }]}
+                          >
+                            %{trackingSummary.adherencePct} Uyum
+                          </Text>
+                        </View>
+                      </View>
+                    );
+                  })()}
 
                   <View style={styles.trackingStatsGrid}>
                     <View
                       style={[
                         styles.trackStatPill,
-                        {
-                          backgroundColor: 'rgba(34, 197, 94, 0.08)',
-                          borderColor: 'rgba(74, 222, 128, 0.35)',
-                        },
+                        { borderColor: 'rgba(52, 211, 153, 0.28)' },
                       ]}
                     >
-                      <Text style={[styles.trackStatVal, { color: '#4ADE80' }]}>
-                        {trackingSummary.completedCount}
-                      </Text>
-                      <View style={styles.trackStatLabelRow}>
-                        <View style={[styles.trackStatDot, { backgroundColor: '#4ADE80' }]} />
-                        <Text style={styles.trackStatLabel} numberOfLines={1}>
+                      <View style={styles.trackStatIconLine}>
+                        <CompletedTileIcon color="#34D399" size={13} />
+                        <Text
+                          style={styles.trackStatLabel}
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.85}
+                        >
                           Tamamlanan
                         </Text>
                       </View>
+                      <Text style={[styles.trackStatVal, { color: '#34D399' }]} numberOfLines={1}>
+                        {trackingSummary.completedCount} Gün
+                      </Text>
                     </View>
 
                     <View
                       style={[
                         styles.trackStatPill,
-                        {
-                          backgroundColor: 'rgba(245, 158, 11, 0.08)',
-                          borderColor: 'rgba(251, 191, 36, 0.35)',
-                        },
+                        { borderColor: 'rgba(251, 191, 36, 0.28)' },
                       ]}
                     >
-                      <Text style={[styles.trackStatVal, { color: '#FBBF24' }]}>
-                        {trackingSummary.restCount}
-                      </Text>
-                      <View style={styles.trackStatLabelRow}>
-                        <View style={[styles.trackStatDot, { backgroundColor: '#FBBF24' }]} />
-                        <Text style={styles.trackStatLabel} numberOfLines={1}>
+                      <View style={styles.trackStatIconLine}>
+                        <RestMoonIcon color="#FBBF24" size={13} />
+                        <Text
+                          style={styles.trackStatLabel}
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.85}
+                        >
                           Dinlenme
                         </Text>
                       </View>
+                      <Text style={[styles.trackStatVal, { color: '#FBBF24' }]} numberOfLines={1}>
+                        {trackingSummary.restCount} Gün
+                      </Text>
                     </View>
 
                     <View
                       style={[
                         styles.trackStatPill,
-                        {
-                          backgroundColor: 'rgba(239, 68, 68, 0.08)',
-                          borderColor: 'rgba(248, 113, 113, 0.35)',
-                        },
+                        { borderColor: 'rgba(251, 113, 133, 0.28)' },
                       ]}
                     >
-                      <Text style={[styles.trackStatVal, { color: '#F87171' }]}>
-                        {trackingSummary.missedCount}
-                      </Text>
-                      <View style={styles.trackStatLabelRow}>
-                        <View style={[styles.trackStatDot, { backgroundColor: '#F87171' }]} />
-                        <Text style={styles.trackStatLabel} numberOfLines={1}>
+                      <View style={styles.trackStatIconLine}>
+                        <MissedAlertIcon color="#FB7185" size={13} />
+                        <Text
+                          style={styles.trackStatLabel}
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.85}
+                        >
                           Kaçırılan
                         </Text>
                       </View>
+                      <Text style={[styles.trackStatVal, { color: '#FB7185' }]} numberOfLines={1}>
+                        {trackingSummary.missedCount} Gün
+                      </Text>
                     </View>
                   </View>
 
@@ -1230,319 +1274,7 @@ export function RecommendationTabPane({
       </Modal>
       ) : null}
 
-      {/* 3. Yeni Hareket Ekle Modalı */}
-      {addExModal !== null ? (
-        <Modal
-          visible
-          transparent
-          animationType="fade"
-          statusBarTranslucent
-          onRequestClose={() => setAddExModal(null)}
-        >
-        <Pressable style={styles.modalBackdrop} onPress={() => setAddExModal(null)}>
-          <Pressable style={styles.modalCard} onPress={(e) => e.stopPropagation()}>
-            <View style={styles.modalHead}>
-              <Text style={styles.modalTitle}>Yeni Hareket Ekle</Text>
-              {addExModal ? (
-                <Text style={styles.modalExercisePill} numberOfLines={1}>
-                  {addExModal.dayLabel} · {addExModal.dayTitle}
-                </Text>
-              ) : null}
-            </View>
-
-            {addExModal ? (
-              <>
-                <TextInput
-                  style={styles.modalInput}
-                  value={addExQuery}
-                  onChangeText={setAddExQuery}
-                  placeholder="Hareket veya kas ara..."
-                  placeholderTextColor={REC_C.textDim}
-                  autoCorrect={false}
-                />
-
-                {sessionCatalogResult.targetMuscles ? (
-                  <>
-                    {/* 120Hz Reanimated Sekme Çubuğu (Kas Ağrısı / Sakatlık ile aynı geçiş) */}
-                    <View style={styles.catalogSubtabsBar}>
-                      <View
-                        style={styles.catalogSubtabsInner}
-                        onLayout={(e) => {
-                          const w = Math.round(e.nativeEvent.layout.width);
-                          if (w > 0 && w !== catalogTabsInnerWidth) {
-                            setCatalogTabsInnerWidth(w);
-                          }
-                        }}
-                      >
-                        <Reanimated.View
-                          pointerEvents="none"
-                          style={[
-                            styles.catalogSubtabIndicator,
-                            { width: singleCatalogTabWidth },
-                            catalogIndicatorAnimStyle,
-                          ]}
-                        />
-
-                        <Pressable
-                          style={({ pressed }) => [
-                            styles.catalogSubtabBtn,
-                            pressed && { opacity: 0.8, transform: [{ scale: 0.98 }] },
-                          ]}
-                          onPress={() => setShowAllCatalogMuscles(false)}
-                        >
-                          <View
-                            style={[
-                              styles.catalogSubtabDot,
-                              !showAllCatalogMuscles && styles.catalogSubtabDotActive,
-                            ]}
-                          />
-                          <Text
-                            style={[
-                              styles.catalogSubtabText,
-                              !showAllCatalogMuscles && styles.catalogSubtabTextActive,
-                            ]}
-                            numberOfLines={1}
-                          >
-                            Seans Kasları
-                          </Text>
-                        </Pressable>
-
-                        <Pressable
-                          style={({ pressed }) => [
-                            styles.catalogSubtabBtn,
-                            pressed && { opacity: 0.8, transform: [{ scale: 0.98 }] },
-                          ]}
-                          onPress={() => setShowAllCatalogMuscles(true)}
-                        >
-                          <View
-                            style={[
-                              styles.catalogSubtabDot,
-                              showAllCatalogMuscles && styles.catalogSubtabDotActive,
-                            ]}
-                          />
-                          <Text
-                            style={[
-                              styles.catalogSubtabText,
-                              showAllCatalogMuscles && styles.catalogSubtabTextActive,
-                            ]}
-                            numberOfLines={1}
-                          >
-                            Tüm Hareketler
-                          </Text>
-                        </Pressable>
-                      </View>
-                    </View>
-
-                    {/* 120Hz Yatay Kaydırmalı Liste Görünümü */}
-                    <View
-                      style={styles.catalogPagerViewport}
-                      onLayout={(e) => {
-                        const w = Math.ceil(e.nativeEvent.layout.width);
-                        if (w > 0 && w !== catalogPagerWidth) {
-                          setCatalogPagerWidth(w);
-                        }
-                      }}
-                    >
-                      <Reanimated.View
-                        style={[
-                          styles.catalogPagerTrack,
-                          { width: catalogPagerWidth * 2 + CATALOG_PAGE_GAP },
-                          catalogPagerTrackAnimStyle,
-                        ]}
-                      >
-                        {/* Sayfa 1: Seans Kasları */}
-                        <View style={[styles.catalogPagerPage, { width: catalogPagerWidth }]}>
-                          <Text style={styles.catalogTargetHint} numberOfLines={1}>
-                            Hedef: {sessionCatalogResult.targetMuscles.join(' · ')}
-                          </Text>
-                          <ScrollView
-                            style={styles.modalListScroll}
-                            showsVerticalScrollIndicator={false}
-                            overScrollMode="never"
-                            keyboardShouldPersistTaps="handled"
-                            nestedScrollEnabled
-                          >
-                            {sessionCatalogResult.candidates.length === 0 ? (
-                              <View style={styles.catalogEmptyBox}>
-                                <Text style={styles.catalogEmptyText}>
-                                  Bu seans kasları için eklenmemiş başka hareket kalmadı.
-                                </Text>
-                                <TouchableOpacity
-                                  style={styles.catalogSwitchAllBtn}
-                                  onPress={() => setShowAllCatalogMuscles(true)}
-                                  activeOpacity={0.78}
-                                >
-                                  <Text style={styles.catalogSwitchAllText}>
-                                    Tüm Hareketleri Göster
-                                  </Text>
-                                </TouchableOpacity>
-                              </View>
-                            ) : (
-                              sessionCatalogResult.candidates.map((candidate: SessionCatalogCandidate) => {
-                                const ex = candidate.exercise;
-                                return (
-                                  <TouchableOpacity
-                                    key={ex.id}
-                                    style={[
-                                      styles.modalSelectRow,
-                                      candidate.isSystemRecommended &&
-                                        styles.modalSelectRowRecommended,
-                                    ]}
-                                    onPress={() => void handleAddExerciseFromCatalog(ex)}
-                                    activeOpacity={0.78}
-                                  >
-                                    <View style={styles.thumbnailFrame} />
-                                    <View style={styles.modalSelectBody}>
-                                      <View style={styles.modalSelectTitleRow}>
-                                        <Text
-                                          style={styles.modalSelectTitle}
-                                          numberOfLines={1}
-                                          ellipsizeMode="tail"
-                                        >
-                                          {ex.name}
-                                        </Text>
-                                        {candidate.isSystemRecommended ? (
-                                          <View style={styles.systemRecBadge}>
-                                            <Text style={styles.systemRecBadgeText}>
-                                              Sistem Önerisi
-                                            </Text>
-                                          </View>
-                                        ) : null}
-                                      </View>
-                                      <Text style={styles.modalSelectSub} numberOfLines={1}>
-                                        {ex.muscle || ex.muscle_group}
-                                      </Text>
-                                    </View>
-                                    <PlusIcon color={REC_C.emeraldLight} size={15} />
-                                  </TouchableOpacity>
-                                );
-                              })
-                            )}
-                          </ScrollView>
-                        </View>
-
-                        {/* Sayfa 2: Tüm Hareketler */}
-                        <View style={[styles.catalogPagerPage, { width: catalogPagerWidth }]}>
-                          <ScrollView
-                            style={styles.modalListScroll}
-                            showsVerticalScrollIndicator={false}
-                            overScrollMode="never"
-                            keyboardShouldPersistTaps="handled"
-                            nestedScrollEnabled
-                          >
-                            {allCatalogCandidates.length === 0 ? (
-                              <View style={styles.catalogEmptyBox}>
-                                <Text style={styles.catalogEmptyText}>
-                                  Aramanızla eşleşen hareket bulunamadı.
-                                </Text>
-                              </View>
-                            ) : (
-                              allCatalogCandidates.map((candidate: SessionCatalogCandidate) => {
-                                const ex = candidate.exercise;
-                                return (
-                                  <TouchableOpacity
-                                    key={ex.id}
-                                    style={[
-                                      styles.modalSelectRow,
-                                      candidate.isSystemRecommended &&
-                                        styles.modalSelectRowRecommended,
-                                    ]}
-                                    onPress={() => void handleAddExerciseFromCatalog(ex)}
-                                    activeOpacity={0.78}
-                                  >
-                                    <View style={styles.thumbnailFrame} />
-                                    <View style={styles.modalSelectBody}>
-                                      <View style={styles.modalSelectTitleRow}>
-                                        <Text
-                                          style={styles.modalSelectTitle}
-                                          numberOfLines={1}
-                                          ellipsizeMode="tail"
-                                        >
-                                          {ex.name}
-                                        </Text>
-                                        {candidate.isSystemRecommended ? (
-                                          <View style={styles.systemRecBadge}>
-                                            <Text style={styles.systemRecBadgeText}>
-                                              Sistem Önerisi
-                                            </Text>
-                                          </View>
-                                        ) : null}
-                                      </View>
-                                      <Text style={styles.modalSelectSub} numberOfLines={1}>
-                                        {ex.muscle || ex.muscle_group}
-                                      </Text>
-                                    </View>
-                                    <PlusIcon color={REC_C.emeraldLight} size={15} />
-                                  </TouchableOpacity>
-                                );
-                              })
-                            )}
-                          </ScrollView>
-                        </View>
-                      </Reanimated.View>
-                    </View>
-                  </>
-                ) : (
-                  <ScrollView
-                    style={styles.modalListScroll}
-                    showsVerticalScrollIndicator={false}
-                    overScrollMode="never"
-                    keyboardShouldPersistTaps="handled"
-                  >
-                    {sessionCatalogResult.candidates.length === 0 ? (
-                      <View style={styles.catalogEmptyBox}>
-                        <Text style={styles.catalogEmptyText}>
-                          Aramanızla eşleşen hareket bulunamadı.
-                        </Text>
-                      </View>
-                    ) : (
-                      sessionCatalogResult.candidates.map((candidate: SessionCatalogCandidate) => {
-                        const ex = candidate.exercise;
-                        return (
-                          <TouchableOpacity
-                            key={ex.id}
-                            style={[
-                              styles.modalSelectRow,
-                              candidate.isSystemRecommended && styles.modalSelectRowRecommended,
-                            ]}
-                            onPress={() => void handleAddExerciseFromCatalog(ex)}
-                            activeOpacity={0.78}
-                          >
-                            <View style={styles.thumbnailFrame} />
-                            <View style={styles.modalSelectBody}>
-                              <View style={styles.modalSelectTitleRow}>
-                                <Text
-                                  style={styles.modalSelectTitle}
-                                  numberOfLines={1}
-                                  ellipsizeMode="tail"
-                                >
-                                  {ex.name}
-                                </Text>
-                                {candidate.isSystemRecommended ? (
-                                  <View style={styles.systemRecBadge}>
-                                    <Text style={styles.systemRecBadgeText}>Sistem Önerisi</Text>
-                                  </View>
-                                ) : null}
-                              </View>
-                              <Text style={styles.modalSelectSub} numberOfLines={1}>
-                                {ex.muscle || ex.muscle_group}
-                              </Text>
-                            </View>
-                            <PlusIcon color={REC_C.emeraldLight} size={15} />
-                          </TouchableOpacity>
-                        );
-                      })
-                    )}
-                  </ScrollView>
-                )}
-              </>
-            ) : null}
-          </Pressable>
-        </Pressable>
-      </Modal>
-      ) : null}
-
-      {/* 4. Gün Kartı 3 Nokta Seçenek Panosu */}
+      {/* 3. Gün Kartı 3 Nokta Seçenek Panosu */}
       <DayOptionsSheet
         visible={dayMenuTarget !== null}
         dayLabel={dayMenuTarget?.dayLabel ?? ''}
@@ -1877,7 +1609,7 @@ const styles = StyleSheet.create({
   dayTopActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 7,
     flexShrink: 0,
   },
   daySetsBadge: {
@@ -2018,66 +1750,74 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: 10,
+  },
+  trackingHeaderLeft: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  trackingHeaderIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    backgroundColor: 'rgba(139, 92, 246, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(192, 132, 252, 0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  trackingHeaderCopy: {
+    flex: 1,
+    minWidth: 0,
   },
   adherenceBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     paddingHorizontal: 10,
-    paddingVertical: 4.5,
+    paddingVertical: 5,
     borderRadius: 999,
-    backgroundColor: REC_C.emeraldBg,
     borderWidth: 1,
-    borderColor: REC_C.emeraldBorder,
+    flexShrink: 0,
   },
   adherenceBadgeText: {
     fontSize: 11.5,
     fontWeight: '800',
-    color: REC_C.emeraldLight,
-  },
-  adherenceTrack: {
-    height: 6,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    overflow: 'hidden',
-  },
-  adherenceFill: {
-    height: '100%',
-    borderRadius: 999,
-    backgroundColor: REC_C.emeraldLight,
   },
   trackingStatsGrid: {
     flexDirection: 'row',
-    gap: 9,
+    gap: 8,
+    marginTop: 2,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.06)',
   },
   trackStatPill: {
     flex: 1,
     backgroundColor: REC_C.cardInner,
-    borderRadius: 13,
+    borderRadius: 11,
     borderWidth: 1,
-    paddingVertical: 11,
-    paddingHorizontal: 8,
-    alignItems: 'center',
+    padding: 9,
     gap: 4,
   },
-  trackStatVal: {
-    fontSize: 18,
-    fontWeight: '800',
-    letterSpacing: -0.3,
-  },
-  trackStatLabelRow: {
+  trackStatIconLine: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
     gap: 5,
   },
-  trackStatDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
+  trackStatVal: {
+    fontSize: 13,
+    fontWeight: '800',
   },
   trackStatLabel: {
-    fontSize: 10.5,
+    flexShrink: 1,
+    fontSize: 10,
     fontWeight: '700',
-    color: REC_C.textSecondary,
+    color: REC_C.textMuted,
   },
   trackExercisesList: {
     gap: 5,
@@ -2360,151 +2100,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     paddingVertical: 16,
-  },
-  modalListScroll: {
-    maxHeight: 310,
-  },
-  catalogSubtabsBar: {
-    backgroundColor: REC_C.cardInner,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(139, 92, 246, 0.24)',
-    padding: 4,
-  },
-  catalogSubtabsInner: {
-    position: 'relative',
-    flexDirection: 'row',
-    gap: CATALOG_TAB_GAP,
-  },
-  catalogSubtabIndicator: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: 0,
-    borderRadius: 8.5,
-    backgroundColor: 'rgba(139, 92, 246, 0.22)',
-    borderWidth: 1,
-    borderColor: 'rgba(192, 132, 252, 0.55)',
-  },
-  catalogSubtabBtn: {
-    flex: 1,
-    height: 32,
-    borderRadius: 8.5,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  catalogSubtabDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-    backgroundColor: REC_C.textDim,
-  },
-  catalogSubtabDotActive: {
-    backgroundColor: REC_C.purpleLight,
-  },
-  catalogSubtabText: {
-    fontSize: 11.5,
-    fontWeight: '700',
-    color: REC_C.textMuted,
-  },
-  catalogSubtabTextActive: {
-    color: '#FFFFFF',
-    fontWeight: '800',
-  },
-  catalogPagerViewport: {
-    width: '100%',
-    overflow: 'hidden',
-  },
-  catalogPagerTrack: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: CATALOG_PAGE_GAP,
-  },
-  catalogPagerPage: {
-    gap: 8,
-  },
-  catalogTargetHint: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: REC_C.purpleSoft,
-  },
-  catalogEmptyBox: {
-    paddingVertical: 20,
-    paddingHorizontal: 12,
-    alignItems: 'center',
-    gap: 10,
-  },
-  catalogEmptyText: {
-    fontSize: 12,
-    color: REC_C.textMuted,
-    textAlign: 'center',
-    lineHeight: 17,
-  },
-  catalogSwitchAllBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 8,
-    backgroundColor: REC_C.purpleBg,
-    borderWidth: 1,
-    borderColor: REC_C.purpleBorder,
-  },
-  catalogSwitchAllText: {
-    fontSize: 11.5,
-    fontWeight: '800',
-    color: REC_C.purpleSoft,
-  },
-  modalSelectRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: 9,
-    paddingHorizontal: 9,
-    borderRadius: 11,
-    backgroundColor: REC_C.cardInner,
-    borderWidth: 1,
-    borderColor: REC_C.subtleBorder,
-    marginBottom: 7,
-  },
-  modalSelectRowRecommended: {
-    borderColor: 'rgba(16, 185, 129, 0.34)',
-  },
-  modalSelectBody: {
-    flex: 1,
-    minWidth: 0,
-  },
-  modalSelectTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 6,
-  },
-  modalSelectTitle: {
-    flex: 1,
-    minWidth: 0,
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  modalSelectSub: {
-    fontSize: 11,
-    color: REC_C.textMuted,
-    marginTop: 3,
-  },
-  systemRecBadge: {
-    flexShrink: 0,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-    backgroundColor: 'rgba(16, 185, 129, 0.14)',
-    borderWidth: 1,
-    borderColor: 'rgba(16, 185, 129, 0.45)',
-  },
-  systemRecBadgeText: {
-    fontSize: 9.5,
-    fontWeight: '800',
-    color: '#34D399',
   },
   btnDisabled: {
     opacity: 0.5,

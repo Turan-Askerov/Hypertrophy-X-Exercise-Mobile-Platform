@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Animated,
   PanResponder,
@@ -17,6 +17,7 @@ import { FutureDateModal } from '@/components/ui/alert-panels';
 export type WorkoutCalendarViewProps = {
   selectedDate: string; // ISO "YYYY-MM-DD"
   workoutDatesSet?: Set<string>;
+  minDateIso?: string; // ISO "YYYY-MM-DD"
   onSelect: (dateIso: string) => void;
   title?: string;
 };
@@ -43,11 +44,21 @@ function formatMonthTR(yearMonth: string): string {
   return `${months[m - 1]} ${y}`;
 }
 
-let isCalendarAnimating = false;
+type CalendarRuntimeState = {
+  isAnimating: boolean;
+  viewMonth: string;
+  minMonth?: string;
+  maxMonth: string;
+};
+
+const EMPTY_DATE_SET = new Set<string>();
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const calendarStateByAnim = new WeakMap<Animated.Value, CalendarRuntimeState>();
 
 export function WorkoutCalendarView({
   selectedDate,
-  workoutDatesSet = new Set(),
+  workoutDatesSet = EMPTY_DATE_SET,
+  minDateIso,
   onSelect,
   title = 'Hangi Günün Antrenmanı?',
 }: WorkoutCalendarViewProps) {
@@ -85,17 +96,63 @@ export function WorkoutCalendarView({
     onSelect(cellIso);
   };
 
-  const [viewMonth, setViewMonth] = useState<string>(() =>
-    selectedDate ? selectedDate.slice(0, 7) : todayIso.slice(0, 7)
-  );
+  const maxMonth = todayIso.slice(0, 7);
+  const minMonth = useMemo(() => {
+    const validMin =
+      minDateIso && ISO_DATE_PATTERN.test(minDateIso) ? minDateIso.slice(0, 7) : undefined;
+    const validSelected =
+      selectedDate && ISO_DATE_PATTERN.test(selectedDate) ? selectedDate.slice(0, 7) : undefined;
+    if (validMin && validSelected && validSelected < validMin) {
+      return validSelected;
+    }
+    return validMin;
+  }, [minDateIso, selectedDate]);
+
+  const [viewMonth, setViewMonth] = useState<string>(() => {
+    const initial = selectedDate && ISO_DATE_PATTERN.test(selectedDate)
+      ? selectedDate.slice(0, 7)
+      : maxMonth;
+    return initial > maxMonth ? maxMonth : initial;
+  });
+
+  if (minMonth && viewMonth < minMonth) {
+    setViewMonth(minMonth);
+  } else if (viewMonth > maxMonth) {
+    setViewMonth(maxMonth);
+  }
+
+  const canGoPrev = !minMonth || viewMonth > minMonth;
+  const canGoNext = viewMonth < maxMonth;
 
   // Ay geçişinde yumuşak kayma (slide) ve opasite animasyonları
   const [slideAnim] = useState(() => new Animated.Value(0));
   const [opacityAnim] = useState(() => new Animated.Value(1));
 
+  useEffect(() => {
+    const prev = calendarStateByAnim.get(slideAnim);
+    calendarStateByAnim.set(slideAnim, {
+      isAnimating: prev?.isAnimating ?? false,
+      viewMonth,
+      minMonth,
+      maxMonth,
+    });
+  }, [slideAnim, viewMonth, minMonth, maxMonth]);
+
   const changeMonth = (direction: 1 | -1) => {
-    if (isCalendarAnimating) return;
-    isCalendarAnimating = true;
+    const st = calendarStateByAnim.get(slideAnim);
+    if (st?.isAnimating) return;
+    const curMonth = st?.viewMonth ?? viewMonth;
+    const curMin = st?.minMonth ?? minMonth;
+    const curMax = st?.maxMonth ?? maxMonth;
+    if (direction === -1 && curMin && curMonth <= curMin) return;
+    if (direction === 1 && curMonth >= curMax) return;
+
+    calendarStateByAnim.set(slideAnim, {
+      isAnimating: true,
+      viewMonth: curMonth,
+      minMonth: curMin,
+      maxMonth: curMax,
+    });
 
     Animated.parallel([
       Animated.timing(slideAnim, {
@@ -114,7 +171,10 @@ export function WorkoutCalendarView({
         const target = new Date(y, m - 1 + direction, 1);
         const tY = target.getFullYear();
         const tM = String(target.getMonth() + 1).padStart(2, '0');
-        return `${tY}-${tM}`;
+        const next = `${tY}-${tM}`;
+        if (curMin && next < curMin) return curMin;
+        if (next > curMax) return curMax;
+        return next;
       });
 
       slideAnim.setValue(direction === 1 ? 65 : -65);
@@ -131,7 +191,10 @@ export function WorkoutCalendarView({
           useNativeDriver: Platform.OS !== 'web',
         }),
       ]).start(() => {
-        isCalendarAnimating = false;
+        const latest = calendarStateByAnim.get(slideAnim);
+        if (latest) {
+          latest.isAnimating = false;
+        }
       });
     });
   };
@@ -149,14 +212,24 @@ export function WorkoutCalendarView({
         );
       },
       onPanResponderMove: (_, gestureState) => {
-        if (isCalendarAnimating) return;
+        const st = calendarStateByAnim.get(slideAnim);
+        if (st?.isAnimating) return;
+        const allowPrev = !st?.minMonth || st.viewMonth > st.minMonth;
+        const allowNext = !st || st.viewMonth < st.maxMonth;
+        if ((gestureState.dx > 0 && !allowPrev) || (gestureState.dx < 0 && !allowNext)) {
+          slideAnim.setValue(Math.max(-18, Math.min(18, gestureState.dx * 0.12)));
+          return;
+        }
         slideAnim.setValue(gestureState.dx * 0.4);
       },
       onPanResponderRelease: (_, gestureState) => {
-        if (isCalendarAnimating) return;
-        if (gestureState.dx < -40) {
+        const st = calendarStateByAnim.get(slideAnim);
+        if (st?.isAnimating) return;
+        const allowPrev = !st?.minMonth || st.viewMonth > st.minMonth;
+        const allowNext = !st || st.viewMonth < st.maxMonth;
+        if (gestureState.dx < -40 && allowNext) {
           handleNext();
-        } else if (gestureState.dx > 40) {
+        } else if (gestureState.dx > 40 && allowPrev) {
           handlePrev();
         } else {
           Animated.spring(slideAnim, {
@@ -219,22 +292,24 @@ export function WorkoutCalendarView({
       <View style={styles.navRow}>
         <TouchableOpacity
           onPress={handlePrev}
-          style={styles.navBtn}
+          disabled={!canGoPrev}
+          style={[styles.navBtn, !canGoPrev && styles.navBtnDisabled]}
           activeOpacity={0.7}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
-          <Text style={styles.navArrow}>‹</Text>
+          <Text style={[styles.navArrow, !canGoPrev && styles.navArrowDisabled]}>‹</Text>
         </TouchableOpacity>
 
         <Text style={styles.monthLabel}>{formatMonthTR(viewMonth)}</Text>
 
         <TouchableOpacity
           onPress={handleNext}
-          style={styles.navBtn}
+          disabled={!canGoNext}
+          style={[styles.navBtn, !canGoNext && styles.navBtnDisabled]}
           activeOpacity={0.7}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
-          <Text style={styles.navArrow}>›</Text>
+          <Text style={[styles.navArrow, !canGoNext && styles.navArrowDisabled]}>›</Text>
         </TouchableOpacity>
       </View>
 
@@ -305,10 +380,12 @@ export function WorkoutCalendarView({
         </Animated.View>
       </View>
 
-      <FutureDateModal
-        visible={futureModalOpen}
-        onClose={() => setFutureModalOpen(false)}
-      />
+      {futureModalOpen ? (
+        <FutureDateModal
+          visible
+          onClose={() => setFutureModalOpen(false)}
+        />
+      ) : null}
     </View>
   );
 }
@@ -385,10 +462,18 @@ const styles = StyleSheet.create({
     borderWidth: 1.2,
     borderColor: 'rgba(168, 85, 247, 0.35)',
   },
+  navBtnDisabled: {
+    opacity: 0.3,
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
   navArrow: {
     fontSize: 16,
     color: '#E9D5FF',
     fontWeight: '900',
+  },
+  navArrowDisabled: {
+    color: '#64748B',
   },
   monthLabel: {
     fontSize: 13,

@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -20,6 +21,7 @@ import Reanimated, {
   ZoomIn,
 } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Svg, { Path } from 'react-native-svg';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import { EmptyState } from '@/components/ui/empty-state';
@@ -27,9 +29,146 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Colors, Radius, Spacing, Typography } from '@/constants/theme';
 import { useExercises } from '@/hooks/use-exercises';
 import { useFeedback } from '@/providers/feedback-provider';
+import {
+  clearExpertExercisePickerContext,
+  getExpertExercisePickerContext,
+} from '@/lib/exercise-picker-bridge';
+import { getSessionCatalogCandidates } from '@/lib/expert-recommendation';
+import { fastLowerTR } from '@/lib/tr-text';
 import { getUserErrorMessage } from '@/lib/user-error';
 import { getWorkoutDraftStore } from '@/lib/workout-draft';
 import type { Exercise } from '@/types/exercise';
+
+const EXPERT_RECOMMENDED_FILTER = '__expert_recommended__';
+
+function BackIcon({ color = '#F8FAFC', size = 20 }: { color?: string; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
+      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M15 19l-7-7 7-7" />
+    </Svg>
+  );
+}
+
+type ExerciseCatalogRowProps = {
+  item: Exercise;
+  isAlreadyInDraft: boolean;
+  isSelected: boolean;
+  isReplaceMode: boolean;
+  isExpertMode: boolean;
+  isInitiallyInDay: boolean;
+  isSystemRecommended: boolean;
+  onPress: (item: Exercise) => void;
+};
+
+const ExerciseCatalogRow = React.memo(function ExerciseCatalogRow({
+  item,
+  isAlreadyInDraft,
+  isSelected,
+  isReplaceMode,
+  isExpertMode,
+  isInitiallyInDay,
+  isSystemRecommended,
+  onPress,
+}: ExerciseCatalogRowProps) {
+  const isMarkedForRemoval = isExpertMode && isInitiallyInDay && !isSelected;
+  const isBw = Boolean(
+    item.is_bodyweight || item.bw || item.analysis?.load_mode === 'bodyweight'
+  );
+  const lowerName = isBw ? '' : fastLowerTR(item.name);
+  const isWeighted = Boolean(
+    !isBw &&
+      (item.weighted ||
+        item.analysis?.load_mode === 'bodyweight_plus_external' ||
+        item.id.includes('weighted') ||
+        lowerName.includes('ağırlıklı') ||
+        lowerName.includes('weighted'))
+  );
+
+  return (
+    <TouchableOpacity
+      style={[
+        styles.itemCard,
+        isSelected && styles.itemCardSelected,
+        isMarkedForRemoval && styles.itemCardRemoved,
+        isAlreadyInDraft && styles.itemCardDisabled,
+      ]}
+      onPress={() => onPress(item)}
+      activeOpacity={0.75}
+    >
+      <View style={styles.itemLeftGroup}>
+        {/* Sol: Animasyonlu GIF / Egzersiz Görsel Çerçevesi (En Solda, Boş) */}
+        <View style={styles.thumbnailFrame} />
+
+        {/* Egzersiz Bilgileri */}
+        <View style={styles.itemInfo}>
+          <Text
+            style={[
+              styles.itemName,
+              isSelected && styles.itemNameSelected,
+              isMarkedForRemoval && styles.itemNameRemoved,
+              isAlreadyInDraft && styles.itemNameDisabled,
+            ]}
+          >
+            {item.name}
+          </Text>
+          <View style={styles.itemMeta}>
+            {item.muscle || item.muscle_group ? (
+              <View style={styles.muscleBadge}>
+                <Text style={styles.muscleBadgeText}>
+                  {item.muscle || item.muscle_group}
+                </Text>
+              </View>
+            ) : null}
+            {isSystemRecommended ? (
+              <View style={styles.systemRecTag}>
+                <Text style={styles.systemRecTagText}>Sistem Önerisi</Text>
+              </View>
+            ) : null}
+            {isExpertMode && isInitiallyInDay ? (
+              <View style={isSelected ? styles.inProgramTag : styles.removedProgramTag}>
+                <Text
+                  style={isSelected ? styles.inProgramTagText : styles.removedProgramTagText}
+                >
+                  {isSelected ? 'Programda' : 'Çıkarılacak'}
+                </Text>
+              </View>
+            ) : null}
+            {isBw ? (
+              <View style={styles.bwTag}>
+                <Text style={styles.bwTagText}>Vücut Ağırlığı</Text>
+              </View>
+            ) : isWeighted ? (
+              <View style={styles.weightedTag}>
+                <Text style={styles.weightedTagText}>Ağırlıklı</Text>
+              </View>
+            ) : null}
+          </View>
+        </View>
+      </View>
+
+      {/* Sağ Taraf: Ekli, Değiştirme Modunda 'Seç', Uzman/Çoklu Seçimde ✓ / − / + */}
+      {isAlreadyInDraft ? (
+        <View style={styles.alreadyAddedBadge}>
+          <Text style={styles.alreadyAddedText}>Ekli</Text>
+        </View>
+      ) : isReplaceMode ? (
+        <View style={styles.replaceTag}>
+          <Text style={styles.replaceTagText}>Seç</Text>
+        </View>
+      ) : (
+        <Text
+          style={[
+            styles.addIcon,
+            isSelected && styles.addIconSelected,
+            isMarkedForRemoval && styles.removeIcon,
+          ]}
+        >
+          {isSelected ? '✓' : isMarkedForRemoval ? '−' : '+'}
+        </Text>
+      )}
+    </TouchableOpacity>
+  );
+});
 
 export default function AddExerciseScreen() {
   const router = useRouter();
@@ -38,39 +177,162 @@ export default function AddExerciseScreen() {
     mode?: string;
     replaceIndex?: string;
     draftSlot?: string;
+    source?: string;
   }>();
+  const isExpertMode = params.source === 'expert';
+  const [expertCtx] = useState(() => (isExpertMode ? getExpertExercisePickerContext() : null));
   const draftStore = getWorkoutDraftStore(params.draftSlot);
-  const fallbackRoute =
-    params.draftSlot === 'edit' ? '/(app)/history' : '/(app)/(tabs)/workout';
-  const isReplaceMode = params.mode === 'replace';
+  const fallbackRoute = isExpertMode
+    ? '/(app)/expert/recommendation'
+    : params.draftSlot === 'edit'
+      ? '/(app)/history'
+      : '/(app)/(tabs)/workout';
+  const isReplaceMode = !isExpertMode && params.mode === 'replace';
   const replaceIndex = params.replaceIndex ? parseInt(params.replaceIndex, 10) : -1;
 
   const { exercises, muscleGroups, loading, error, refetch } = useExercises();
 
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedMuscle, setSelectedMuscle] = useState<string | null>(null);
-  const [selectedExercises, setSelectedExercises] = useState<Exercise[]>([]);
+  useEffect(() => {
+    return () => {
+      if (isExpertMode) {
+        clearExpertExercisePickerContext();
+      }
+    };
+  }, [isExpertMode]);
 
-  // ─── Egzersizleri Seç -> Egzersizleri Ekle Yumuşak Renk Geçişi (Büyüme/Küçülme olmadan sabit çerçeve) ───
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedMuscle, setSelectedMuscle] = useState<string | null>(() =>
+    isExpertMode ? EXPERT_RECOMMENDED_FILTER : null
+  );
+  const [selectedExercises, setSelectedExercises] = useState<Exercise[]>([]);
+  const [expertInitDone, setExpertInitDone] = useState(false);
+  const flatListRef = useRef<FlatList<Exercise>>(null);
+
+  const resolvedInitialExpertExercises = useMemo<Exercise[]>(() => {
+    if (!isExpertMode || !expertCtx) return [];
+    const byId = new Map<string, Exercise>();
+    const byCanonical = new Map<string, Exercise>();
+    const byName = new Map<string, Exercise>();
+    for (const ex of exercises) {
+      byId.set(String(ex.id), ex);
+      if (ex.canonical_exercise_id) {
+        byCanonical.set(String(ex.canonical_exercise_id), ex);
+      }
+      byName.set(fastLowerTR(ex.name), ex);
+    }
+
+    const seenResolvedIds = new Set<string>();
+    const resolved: Exercise[] = [];
+    for (const existing of expertCtx.existingExercises) {
+      const existingId = String(existing.id || '').trim();
+      const matched =
+        (existingId ? byId.get(existingId) || byCanonical.get(existingId) : undefined) ||
+        byName.get(fastLowerTR(existing.name));
+
+      const entry: Exercise = matched ?? {
+        id: existingId || existing.name,
+        canonical_exercise_id: existingId || existing.name,
+        name: existing.name,
+        muscle: '',
+        muscle_group: '',
+        display_muscle_groups: [],
+        is_bodyweight: false,
+        bw: false,
+        weighted: false,
+      };
+      if (seenResolvedIds.has(entry.id)) continue;
+      seenResolvedIds.add(entry.id);
+      resolved.push(entry);
+    }
+    return resolved;
+  }, [isExpertMode, expertCtx, exercises]);
+
+  if (isExpertMode && expertCtx && !loading && !error && !expertInitDone) {
+    setExpertInitDone(true);
+    setSelectedExercises(resolvedInitialExpertExercises);
+  }
+
+  const initialExpertIdSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const ex of resolvedInitialExpertExercises) {
+      set.add(ex.id);
+      if (ex.canonical_exercise_id) {
+        set.add(ex.canonical_exercise_id);
+      }
+    }
+    return set;
+  }, [resolvedInitialExpertExercises]);
+
+  const draftExerciseIdSet = useMemo(() => {
+    if (isExpertMode) return new Set<string>();
+    const excludeIdx = isReplaceMode ? replaceIndex : -1;
+    const ids = new Set<string>();
+    const current = draftStore.getSnapshot().exercises;
+    for (let idx = 0; idx < current.length; idx++) {
+      if (excludeIdx >= 0 && idx === excludeIdx) continue;
+      const e = current[idx];
+      if (e.exercise_id) ids.add(e.exercise_id);
+      if (e.canonical_exercise_id) ids.add(e.canonical_exercise_id);
+    }
+    return ids;
+  }, [draftStore, isExpertMode, isReplaceMode, replaceIndex]);
+
+  const selectedIdSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const e of selectedExercises) {
+      set.add(e.id);
+      if (isExpertMode && e.canonical_exercise_id) {
+        set.add(e.canonical_exercise_id);
+      }
+    }
+    return set;
+  }, [isExpertMode, selectedExercises]);
+
+  const { addedCount, removedCount } = useMemo(() => {
+    if (!isExpertMode) return { addedCount: 0, removedCount: 0 };
+    let added = 0;
+    for (const ex of selectedExercises) {
+      const isInitial =
+        initialExpertIdSet.has(ex.id) ||
+        Boolean(ex.canonical_exercise_id && initialExpertIdSet.has(ex.canonical_exercise_id));
+      if (!isInitial) added += 1;
+    }
+    let removed = 0;
+    for (const initialEx of resolvedInitialExpertExercises) {
+      const stillSelected =
+        selectedIdSet.has(initialEx.id) ||
+        Boolean(
+          initialEx.canonical_exercise_id && selectedIdSet.has(initialEx.canonical_exercise_id)
+        );
+      if (!stillSelected) removed += 1;
+    }
+    return { addedCount: added, removedCount: removed };
+  }, [isExpertMode, selectedExercises, initialExpertIdSet, resolvedInitialExpertExercises, selectedIdSet]);
+
+  const hasChanges = addedCount > 0 || removedCount > 0;
   const hasSelection = selectedExercises.length > 0;
-  const selectionProgress = useSharedValue(hasSelection ? 1 : 0);
+  const isConfirmActive = isExpertMode ? hasChanges : hasSelection;
+  const selectionProgress = useSharedValue(isConfirmActive ? 1 : 0);
 
   useEffect(() => {
-    selectionProgress.value = withTiming(hasSelection ? 1 : 0, {
-      duration: 220,
-      easing: ReanimatedEasing.bezier(0.25, 0.1, 0.25, 1),
-    });
-  }, [hasSelection, selectionProgress]);
+    selectionProgress.set(
+      withTiming(isConfirmActive ? 1 : 0, {
+        duration: 220,
+        easing: ReanimatedEasing.bezier(0.25, 0.1, 0.25, 1),
+      })
+    );
+  }, [isConfirmActive, selectionProgress]);
 
   const animatedBtnStyle = useAnimatedStyle(() => {
+    const progress = selectionProgress.get();
     const borderColor = interpolateColor(
-      selectionProgress.value,
+      progress,
       [0, 1],
       ['rgba(255, 255, 255, 0.12)', '#10B981']
     );
 
     const backgroundColor = interpolateColor(
-      selectionProgress.value,
+      progress,
       [0, 1],
       ['rgba(255, 255, 255, 0.04)', 'rgba(16, 185, 129, 0.16)']
     );
@@ -81,78 +343,195 @@ export default function AddExerciseScreen() {
     };
   });
 
-  const filteredExercises = exercises.filter((ex) => {
-    const matchesSearch =
-      ex.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      ex.muscle_group.toLowerCase().includes(searchQuery.toLowerCase());
+  const isInDraftSet = useCallback(
+    (exercise: Exercise): boolean =>
+      !isExpertMode &&
+      (draftExerciseIdSet.has(exercise.id) ||
+        Boolean(
+          exercise.canonical_exercise_id && draftExerciseIdSet.has(exercise.canonical_exercise_id)
+        )),
+    [draftExerciseIdSet, isExpertMode]
+  );
 
-    const matchesMuscle =
-      !selectedMuscle ||
-      ex.muscle === selectedMuscle ||
-      ex.muscle_group === selectedMuscle ||
-      ex.display_muscle_groups?.includes(selectedMuscle);
-
-    return matchesSearch && matchesMuscle;
-  });
-
-  const isExerciseAlreadyInDraft = (exercise: Exercise, excludeIndex = -1) => {
-    const current = draftStore.getSnapshot().exercises;
-    return current.some((e, idx) => {
-      if (excludeIndex >= 0 && idx === excludeIndex) return false;
-      return (
-        e.exercise_id === exercise.id ||
-        e.canonical_exercise_id === exercise.id ||
-        (exercise.canonical_exercise_id &&
-          (e.exercise_id === exercise.canonical_exercise_id ||
-            e.canonical_exercise_id === exercise.canonical_exercise_id))
-      );
+  const systemRecommendedIdSet = useMemo(() => {
+    if (!isExpertMode || !expertCtx || exercises.length === 0) return new Set<string>();
+    const allRecs = getSessionCatalogCandidates({
+      exercisesCatalog: exercises,
+      existingIds: new Set(),
+      existingExercises: expertCtx.existingExercises,
+      dayType: expertCtx.dayType,
+      dayFocus: expertCtx.dayFocus,
+      query: '',
+      showAllMuscles: true,
+      expertData: expertCtx.expertData,
+      maxResults: exercises.length,
     });
-  };
-
-  const toggleSelectExercise = (exercise: Exercise) => {
-    setSelectedExercises((prev) => {
-      const exists = prev.some((e) => e.id === exercise.id);
-      if (exists) {
-        return prev.filter((e) => e.id !== exercise.id);
+    const set = new Set<string>();
+    for (const candidate of allRecs.candidates) {
+      if (candidate.isSystemRecommended) {
+        set.add(candidate.exercise.id);
       }
-      return [...prev, exercise];
-    });
-  };
+    }
+    return set;
+  }, [isExpertMode, expertCtx, exercises]);
 
-  const handleItemPress = (item: Exercise) => {
-    if (isReplaceMode) {
-      if (isExerciseAlreadyInDraft(item, replaceIndex)) {
+  const expertSessionCandidates = useMemo(() => {
+    if (!isExpertMode || !expertCtx || exercises.length === 0) return [];
+    return getSessionCatalogCandidates({
+      exercisesCatalog: exercises,
+      existingIds: new Set(),
+      existingExercises: expertCtx.existingExercises,
+      dayType: expertCtx.dayType,
+      dayFocus: expertCtx.dayFocus,
+      query: searchQuery,
+      showAllMuscles: false,
+      expertData: expertCtx.expertData,
+      maxResults: 80,
+    }).candidates;
+  }, [isExpertMode, expertCtx, exercises, searchQuery]);
+
+  const filteredExercises = useMemo(() => {
+    const q = fastLowerTR(searchQuery.trim());
+    const matchesSearch = (ex: Exercise) =>
+      !q ||
+      fastLowerTR(ex.name).includes(q) ||
+      fastLowerTR(ex.muscle_group).includes(q) ||
+      fastLowerTR(ex.muscle).includes(q);
+
+    if (isExpertMode && selectedMuscle === EXPERT_RECOMMENDED_FILTER) {
+      const pinnedExisting = resolvedInitialExpertExercises.filter(matchesSearch);
+      const pinnedIds = new Set(pinnedExisting.map((e) => e.id));
+      const candidateExercises: Exercise[] = [];
+      for (const candidate of expertSessionCandidates) {
+        if (!pinnedIds.has(candidate.exercise.id)) {
+          candidateExercises.push(candidate.exercise);
+        }
+      }
+      return [...pinnedExisting, ...candidateExercises];
+    }
+
+    const baseMatches = exercises.filter((ex) => {
+      const matchesMuscle =
+        !selectedMuscle ||
+        selectedMuscle === EXPERT_RECOMMENDED_FILTER ||
+        ex.muscle === selectedMuscle ||
+        ex.muscle_group === selectedMuscle ||
+        ex.display_muscle_groups?.includes(selectedMuscle);
+      if (!matchesMuscle) return false;
+      return matchesSearch(ex);
+    });
+
+    if (isExpertMode && selectedMuscle === null) {
+      const catalogIdSet = new Set(exercises.map((e) => e.id));
+      const fallbackOnly = resolvedInitialExpertExercises.filter(
+        (ex) => !catalogIdSet.has(ex.id) && matchesSearch(ex)
+      );
+      return [...fallbackOnly, ...baseMatches];
+    }
+
+    return baseMatches;
+  }, [
+    exercises,
+    searchQuery,
+    selectedMuscle,
+    isExpertMode,
+    resolvedInitialExpertExercises,
+    expertSessionCandidates,
+  ]);
+
+  const listExtraData = useMemo(
+    () => [selectedIdSet, systemRecommendedIdSet, initialExpertIdSet] as const,
+    [selectedIdSet, systemRecommendedIdSet, initialExpertIdSet]
+  );
+
+  const handleSelectMuscle = useCallback(
+    (group: string | null) => {
+      if (isExpertMode && group === EXPERT_RECOMMENDED_FILTER) {
+        setSelectedMuscle(EXPERT_RECOMMENDED_FILTER);
+      } else if (group === null) {
+        setSelectedMuscle(null);
+      } else {
+        setSelectedMuscle((prev) =>
+          prev === group ? (isExpertMode ? EXPERT_RECOMMENDED_FILTER : null) : group
+        );
+      }
+      flatListRef.current?.scrollToOffset({ offset: 0, animated: false });
+    },
+    [isExpertMode]
+  );
+
+  const handleItemPress = useCallback(
+    (item: Exercise) => {
+      if (isReplaceMode) {
+        if (isInDraftSet(item)) {
+          showToast({
+            tone: 'warning',
+            title: 'Egzersiz Zaten Ekli',
+            message: `"${item.name}" zaten antrenman listenizde bulunuyor. Başka bir egzersiz seçiniz.`,
+          });
+          return;
+        }
+        if (replaceIndex >= 0) {
+          draftStore.replaceExercise(replaceIndex, item);
+        }
+        if (router.canGoBack()) {
+          router.back();
+        } else {
+          router.replace(fallbackRoute);
+        }
+        return;
+      }
+
+      if (isInDraftSet(item)) {
         showToast({
           tone: 'warning',
           title: 'Egzersiz Zaten Ekli',
-          message: `"${item.name}" zaten antrenman listenizde bulunuyor. Başka bir egzersiz seçiniz.`,
+          message: `"${item.name}" zaten antrenman listenizde bulunuyor. Aynı hareket birden fazla eklenemez.`,
         });
         return;
       }
-      if (replaceIndex >= 0) {
-        draftStore.replaceExercise(replaceIndex, item);
-      }
+
+      setSelectedExercises((prev) => {
+        const exists = prev.some(
+          (e) =>
+            e.id === item.id ||
+            Boolean(
+              isExpertMode &&
+                item.canonical_exercise_id &&
+                e.canonical_exercise_id === item.canonical_exercise_id
+            )
+        );
+        return exists
+          ? prev.filter(
+              (e) =>
+                e.id !== item.id &&
+                !(
+                  isExpertMode &&
+                  item.canonical_exercise_id &&
+                  e.canonical_exercise_id === item.canonical_exercise_id
+                )
+            )
+          : [...prev, item];
+      });
+    },
+    [draftStore, fallbackRoute, isExpertMode, isInDraftSet, isReplaceMode, replaceIndex, router, showToast]
+  );
+
+  const handleConfirmSelection = () => {
+    if (isExpertMode) {
+      if (!hasChanges || !expertCtx) return;
+      const onConfirm = expertCtx.onConfirm;
+      const nextSelection = selectedExercises;
+      clearExpertExercisePickerContext();
       if (router.canGoBack()) {
         router.back();
       } else {
         router.replace(fallbackRoute);
       }
+      void onConfirm(nextSelection);
       return;
     }
 
-    if (isExerciseAlreadyInDraft(item)) {
-      showToast({
-        tone: 'warning',
-        title: 'Egzersiz Zaten Ekli',
-        message: `"${item.name}" zaten antrenman listenizde bulunuyor. Aynı hareket birden fazla eklenemez.`,
-      });
-      return;
-    }
-
-    toggleSelectExercise(item);
-  };
-
-  const handleConfirmSelection = () => {
     if (selectedExercises.length === 0) return;
     draftStore.addExercises(selectedExercises);
     if (router.canGoBack()) {
@@ -162,29 +541,62 @@ export default function AddExerciseScreen() {
     }
   };
 
+  const expertConfirmText =
+    addedCount > 0 && removedCount > 0
+      ? 'Değişiklikleri Kaydet'
+      : addedCount > 0
+        ? 'Egzersizleri Ekle'
+        : removedCount > 0
+          ? 'Egzersizleri Çıkar'
+          : 'Hareket Seç veya Çıkar';
+
+  const expertDeltaBadgeText =
+    addedCount > 0 && removedCount > 0
+      ? `+${addedCount} / -${removedCount}`
+      : addedCount > 0
+        ? `+${addedCount}`
+        : removedCount > 0
+          ? `-${removedCount}`
+          : '';
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right', 'bottom']}>
-      <View style={styles.container}>
+      <Reanimated.View entering={FadeIn.duration(220)} style={styles.container}>
         {/* Başlık ve Geri */}
         <View style={styles.header}>
           <TouchableOpacity
             style={styles.backBtn}
             onPress={() => (router.canGoBack() ? router.back() : router.replace(fallbackRoute))}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            activeOpacity={0.7}
+            accessibilityLabel="Geri dön"
           >
-            <Text style={styles.backBtnText}>Geri</Text>
+            <BackIcon color="#F8FAFC" size={20} />
           </TouchableOpacity>
-          <Text style={styles.title}>
-            {isReplaceMode ? 'Egzersizi Değiştir' : 'Egzersiz Seç'}
-          </Text>
+          <View style={styles.headerTitleCol}>
+            <Text style={styles.title} numberOfLines={1}>
+              {isReplaceMode
+                ? 'Egzersizi Değiştir'
+                : isExpertMode
+                  ? 'Hareket Ekle / Çıkar'
+                  : 'Egzersiz Seç'}
+            </Text>
+            {isExpertMode && expertCtx?.title ? (
+              <Text style={styles.headerSubtitle} numberOfLines={1}>
+                {expertCtx.title}
+              </Text>
+            ) : null}
+          </View>
           {!isReplaceMode && (
             <View style={styles.counterBadge}>
               <Text style={styles.counterBadgeText}>
-                {selectedExercises.length} Seçili
+                {isExpertMode
+                  ? `${selectedExercises.length} Hareket`
+                  : `${selectedExercises.length} Seçili`}
               </Text>
             </View>
           )}
-          {isReplaceMode && <View style={{ width: 44 }} />}
+          {isReplaceMode && <View style={{ width: 38 }} />}
         </View>
 
         {/* Arama Çubuğu */}
@@ -206,12 +618,32 @@ export default function AddExerciseScreen() {
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.filtersScroll}
           >
+            {isExpertMode && (
+              <TouchableOpacity
+                style={[
+                  styles.filterChip,
+                  selectedMuscle === EXPERT_RECOMMENDED_FILTER && styles.selectedFilterChip,
+                ]}
+                onPress={() => handleSelectMuscle(EXPERT_RECOMMENDED_FILTER)}
+                activeOpacity={0.7}
+              >
+                <Text
+                  style={[
+                    styles.filterText,
+                    selectedMuscle === EXPERT_RECOMMENDED_FILTER && styles.selectedFilterText,
+                  ]}
+                >
+                  ⭐ Seans Önerileri
+                </Text>
+              </TouchableOpacity>
+            )}
+
             <TouchableOpacity
               style={[
                 styles.filterChip,
                 selectedMuscle === null && styles.selectedFilterChip,
               ]}
-              onPress={() => setSelectedMuscle(null)}
+              onPress={() => handleSelectMuscle(null)}
               activeOpacity={0.7}
             >
               <Text
@@ -233,7 +665,7 @@ export default function AddExerciseScreen() {
                     styles.filterChip,
                     isSelected && styles.selectedFilterChip,
                   ]}
-                  onPress={() => setSelectedMuscle(isSelected ? null : group)}
+                  onPress={() => handleSelectMuscle(group)}
                   activeOpacity={0.7}
                 >
                   <Text
@@ -270,10 +702,15 @@ export default function AddExerciseScreen() {
           />
         ) : (
           <FlatList
-            key={selectedMuscle || 'all'}
+            ref={flatListRef}
             data={filteredExercises}
+            extraData={listExtraData}
             keyExtractor={(item) => item.id}
             contentContainerStyle={styles.listContent}
+            initialNumToRender={16}
+            maxToRenderPerBatch={12}
+            windowSize={7}
+            removeClippedSubviews={Platform.OS === 'android'}
             ListEmptyComponent={
               <Reanimated.View entering={FadeInUp.duration(200)}>
                 <EmptyState
@@ -282,92 +719,32 @@ export default function AddExerciseScreen() {
                 />
               </Reanimated.View>
             }
-            renderItem={({ item, index }) => {
-              const isAlreadyInDraft = isReplaceMode
-                ? isExerciseAlreadyInDraft(item, replaceIndex)
-                : isExerciseAlreadyInDraft(item);
-              const isSelected = selectedExercises.some((e) => e.id === item.id);
-              const isBw = Boolean(
-                item.is_bodyweight || item.bw || item.analysis?.load_mode === 'bodyweight'
-              );
-              const isWeighted = Boolean(
-                !isBw && (
-                  item.weighted ||
-                  item.analysis?.load_mode === 'bodyweight_plus_external' ||
-                  item.id.includes('weighted') ||
-                  item.name.toLowerCase().includes('ağırlıklı') ||
-                  item.name.toLowerCase().includes('weighted')
-                )
-              );
-
-              return (
-                <Reanimated.View
-                  key={item.id}
-                  entering={FadeInUp.delay(Math.min(index * 22, 160))
-                    .duration(180)
-                    .easing(ReanimatedEasing.out(ReanimatedEasing.cubic))}
-                >
-                  <TouchableOpacity
-                    style={[
-                      styles.itemCard,
-                      isSelected && styles.itemCardSelected,
-                      isAlreadyInDraft && styles.itemCardDisabled,
-                    ]}
-                    onPress={() => handleItemPress(item)}
-                    activeOpacity={0.75}
-                  >
-                    <View style={styles.itemLeftGroup}>
-                      {/* Sol: Animasyonlu GIF / Egzersiz Görsel Çerçevesi (En Solda, Boş) */}
-                      <View style={styles.thumbnailFrame} />
-
-                      {/* Egzersiz Bilgileri */}
-                      <View style={styles.itemInfo}>
-                        <Text
-                          style={[
-                            styles.itemName,
-                            isSelected && styles.itemNameSelected,
-                            isAlreadyInDraft && styles.itemNameDisabled,
-                          ]}
-                        >
-                          {item.name}
-                        </Text>
-                        <View style={styles.itemMeta}>
-                          <View style={styles.muscleBadge}>
-                            <Text style={styles.muscleBadgeText}>
-                              {item.muscle || item.muscle_group}
-                            </Text>
-                          </View>
-                          {isBw ? (
-                            <View style={styles.bwTag}>
-                              <Text style={styles.bwTagText}>Vücut Ağırlığı</Text>
-                            </View>
-                          ) : isWeighted ? (
-                            <View style={styles.weightedTag}>
-                              <Text style={styles.weightedTagText}>Ağırlıklı</Text>
-                            </View>
-                          ) : null}
-                        </View>
-                      </View>
-                    </View>
-
-                    {/* Sağ Taraf: Ekli, Değiştirme Modunda 'Seç', Çoklu Seçimde + / ✓ */}
-                    {isAlreadyInDraft ? (
-                      <View style={styles.alreadyAddedBadge}>
-                        <Text style={styles.alreadyAddedText}>Ekli</Text>
-                      </View>
-                    ) : isReplaceMode ? (
-                      <View style={styles.replaceTag}>
-                        <Text style={styles.replaceTagText}>Seç</Text>
-                      </View>
-                    ) : (
-                      <Text style={[styles.addIcon, isSelected && styles.addIconSelected]}>
-                        {isSelected ? '✓' : '+'}
-                      </Text>
-                    )}
-                  </TouchableOpacity>
-                </Reanimated.View>
-              );
-            }}
+            renderItem={({ item }) => (
+              <ExerciseCatalogRow
+                item={item}
+                isAlreadyInDraft={isInDraftSet(item)}
+                isSelected={
+                  selectedIdSet.has(item.id) ||
+                  Boolean(
+                    isExpertMode &&
+                      item.canonical_exercise_id &&
+                      selectedIdSet.has(item.canonical_exercise_id)
+                  )
+                }
+                isReplaceMode={isReplaceMode}
+                isExpertMode={isExpertMode}
+                isInitiallyInDay={
+                  isExpertMode &&
+                  (initialExpertIdSet.has(item.id) ||
+                    Boolean(
+                      item.canonical_exercise_id &&
+                        initialExpertIdSet.has(item.canonical_exercise_id)
+                    ))
+                }
+                isSystemRecommended={isExpertMode && systemRecommendedIdSet.has(item.id)}
+                onPress={handleItemPress}
+              />
+            )}
           />
         )}
 
@@ -376,26 +753,32 @@ export default function AddExerciseScreen() {
           <View style={styles.bottomBar}>
             <TouchableOpacity
               onPress={handleConfirmSelection}
-              disabled={!hasSelection}
+              disabled={!isConfirmActive}
               activeOpacity={0.82}
               style={styles.confirmTouchable}
             >
               <Reanimated.View style={[styles.confirmBtn, animatedBtnStyle]}>
-                {hasSelection ? (
+                {isConfirmActive ? (
                   <Reanimated.View
                     key="active"
                     entering={FadeIn.duration(200)}
                     exiting={FadeOut.duration(150)}
                     style={styles.confirmContentRow}
                   >
-                    <Text style={styles.confirmBtnTextActive}>Egzersizleri Ekle</Text>
+                    <Text style={styles.confirmBtnTextActive}>
+                      {isExpertMode ? expertConfirmText : 'Egzersizleri Ekle'}
+                    </Text>
                     <Reanimated.View
-                      key={`count-${selectedExercises.length}`}
+                      key={
+                        isExpertMode
+                          ? `delta-${addedCount}-${removedCount}`
+                          : `count-${selectedExercises.length}`
+                      }
                       entering={ZoomIn.duration(180)}
                       style={styles.confirmCountBadge}
                     >
                       <Text style={styles.confirmCountBadgeText}>
-                        {selectedExercises.length}
+                        {isExpertMode ? expertDeltaBadgeText : selectedExercises.length}
                       </Text>
                     </Reanimated.View>
                   </Reanimated.View>
@@ -406,14 +789,16 @@ export default function AddExerciseScreen() {
                     exiting={FadeOut.duration(150)}
                     style={styles.confirmContentRow}
                   >
-                    <Text style={styles.confirmBtnTextDisabled}>Egzersizleri Seç</Text>
+                    <Text style={styles.confirmBtnTextDisabled}>
+                      {isExpertMode ? 'Hareket Seç veya Çıkar' : 'Egzersizleri Seç'}
+                    </Text>
                   </Reanimated.View>
                 )}
               </Reanimated.View>
             </TouchableOpacity>
           </View>
         )}
-      </View>
+      </Reanimated.View>
     </SafeAreaView>
   );
 }
@@ -437,23 +822,31 @@ const styles = StyleSheet.create({
     backgroundColor: '#0A0D18',
   },
   backBtn: {
-    borderWidth: 1.5,
-    borderColor: 'rgba(168, 85, 247, 0.45)',
-    backgroundColor: 'rgba(168, 85, 247, 0.12)',
-    paddingVertical: 6,
-    paddingHorizontal: 14,
-    borderRadius: 10,
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  backBtnText: {
-    fontSize: Typography.small,
-    fontWeight: '800',
-    color: '#D8B4FE',
+  headerTitleCol: {
+    flex: 1,
+    alignItems: 'center',
+    paddingHorizontal: 8,
   },
   title: {
     fontSize: Typography.heading - 2,
     fontWeight: '800',
     color: '#FFFFFF',
     letterSpacing: -0.2,
+  },
+  headerSubtitle: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#A78BFA',
+    marginTop: 1,
   },
   counterBadge: {
     backgroundColor: 'rgba(16, 185, 129, 0.12)',
@@ -534,6 +927,11 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     backgroundColor: 'rgba(16, 185, 129, 0.08)',
   },
+  itemCardRemoved: {
+    borderColor: 'rgba(248, 113, 113, 0.5)',
+    borderWidth: 1.3,
+    backgroundColor: 'rgba(239, 68, 68, 0.06)',
+  },
   itemCardDisabled: {
     opacity: 0.65,
     borderColor: 'rgba(255, 255, 255, 0.04)',
@@ -541,6 +939,9 @@ const styles = StyleSheet.create({
   },
   itemNameDisabled: {
     color: '#94A3B8',
+  },
+  itemNameRemoved: {
+    color: '#FCA5A5',
   },
   alreadyAddedBadge: {
     paddingHorizontal: 8,
@@ -599,8 +1000,54 @@ const styles = StyleSheet.create({
   itemMeta: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 6,
     marginTop: 2,
+  },
+  systemRecTag: {
+    backgroundColor: 'rgba(139, 92, 246, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(192, 132, 252, 0.45)',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  systemRecTagText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#DDD6FE',
+  },
+  inProgramTag: {
+    backgroundColor: 'rgba(16, 185, 129, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(52, 211, 153, 0.42)',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  inProgramTagText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#34D399',
+  },
+  removedProgramTag: {
+    backgroundColor: 'rgba(239, 68, 68, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(248, 113, 113, 0.45)',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  removedProgramTagText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#FCA5A5',
   },
   muscleBadge: {
     backgroundColor: 'rgba(255, 255, 255, 0.06)',
@@ -658,6 +1105,10 @@ const styles = StyleSheet.create({
   },
   addIconSelected: {
     color: '#10B981',
+    fontWeight: '800',
+  },
+  removeIcon: {
+    color: '#F87171',
     fontWeight: '800',
   },
   loadingContainer: {

@@ -1,4 +1,5 @@
 import type { CustomDay } from '../types/program';
+import { fastLowerTR } from './tr-text.ts';
 
 export const WEEKDAYS = [
   'Pazartesi',
@@ -34,21 +35,9 @@ export const DEFAULT_WEEKLY_SCHEDULE: DashboardProgramDay[] = [
   { day: 'Pazar', type: 'Pull Day', focus: 'Latissimus, Üst Sırt, Biceps', isRest: false },
 ];
 
-const TR_LOWER_MAP: Record<string, string> = {
-  İ: 'i',
-  I: 'ı',
-  Ü: 'ü',
-  Ğ: 'ğ',
-  Ş: 'ş',
-  Ö: 'ö',
-  Ç: 'ç',
-};
-
 export function isRestDayLabel(value?: string | null): boolean {
   if (!value) return false;
-  const text = value
-    .replace(/[İIÜĞŞÖÇ]/g, (ch) => TR_LOWER_MAP[ch] ?? ch)
-    .toLowerCase()
+  const text = fastLowerTR(value)
     .replace(/[^a-z0-9ğüşıöç]/g, ' ')
     .trim();
   if (!text) return false;

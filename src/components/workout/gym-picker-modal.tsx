@@ -29,6 +29,8 @@ export function GymPickerModal({
   onSelectGym,
   onManageGyms,
 }: GymPickerModalProps) {
+  if (!visible) return null;
+
   const isNoneSelected = !selectedGymId;
 
   return (

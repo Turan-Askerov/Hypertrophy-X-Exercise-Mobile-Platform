@@ -5,6 +5,8 @@
  * execute directly against this module without a bundler.
  */
 
+import { fastLowerTR } from './tr-text.ts';
+
 export type CoachBlockTone =
   | 'positive'
   | 'warning'
@@ -96,6 +98,42 @@ export interface ActionPlanBlockData {
   items: ActionPlanItem[];
 }
 
+export interface ProgramProposalExercise {
+  id?: string;
+  name: string;
+  sets: number;
+  reps: string;
+}
+
+export interface ProgramProposalDay {
+  day: string;
+  type: string;
+  focus: string;
+  isRest: boolean;
+  exercises: ProgramProposalExercise[];
+}
+
+export interface ProgramProposalWeek {
+  label: string;
+  days: ProgramProposalDay[];
+}
+
+export interface ProgramProposalBlockData {
+  type: 'program_proposal';
+  name: string;
+  duration_weeks: number;
+  summary?: string;
+  weeks: ProgramProposalWeek[];
+}
+
+export type CoachVisualBlockData =
+  | KpiRowBlockData
+  | BarChartBlockData
+  | LineChartBlockData
+  | ComparisonBlockData
+  | ActionPlanBlockData
+  | ProgramProposalBlockData;
+
 export interface RichTableBlock {
   type: 'table';
   headers: string[];
@@ -149,6 +187,7 @@ export type VisualPlaceholderKind =
   | 'line_chart'
   | 'comparison'
   | 'action_plan'
+  | 'program_proposal'
   | 'table'
   | 'generic';
 
@@ -160,11 +199,7 @@ export interface VisualPlaceholderBlock {
 }
 
 export type CoachMessageBlock =
-  | KpiRowBlockData
-  | BarChartBlockData
-  | LineChartBlockData
-  | ComparisonBlockData
-  | ActionPlanBlockData
+  | CoachVisualBlockData
   | RichTableBlock
   | VisualPlaceholderBlock
   | HeadingBlock
@@ -399,7 +434,368 @@ function parseActionPlanBlock(raw: Record<string, unknown>): ActionPlanBlockData
   return { type: 'action_plan', title, items };
 }
 
-function parseVisualBlockJson(rawJson: string): CoachMessageBlock | null {
+const PROPOSAL_WEEKDAYS = [
+  'Pazartesi',
+  'Salı',
+  'Çarşamba',
+  'Perşembe',
+  'Cuma',
+  'Cumartesi',
+  'Pazar',
+] as const;
+
+const WEEKDAY_ALIASES: Record<string, number> = {
+  pazartesi: 0,
+  pzt: 0,
+  monday: 0,
+  mon: 0,
+  salı: 1,
+  sali: 1,
+  sal: 1,
+  tuesday: 1,
+  tue: 1,
+  çarşamba: 2,
+  carsamba: 2,
+  çar: 2,
+  car: 2,
+  wednesday: 2,
+  wed: 2,
+  perşembe: 3,
+  persembe: 3,
+  per: 3,
+  thursday: 3,
+  thu: 3,
+  cuma: 4,
+  cum: 4,
+  friday: 4,
+  fri: 4,
+  cumartesi: 5,
+  cmt: 5,
+  saturday: 5,
+  sat: 5,
+  pazar: 6,
+  paz: 6,
+  sunday: 6,
+  sun: 6,
+};
+
+const PROPOSAL_REST_TOKENS = new Set([
+  'dinlenme',
+  'rest',
+  'off',
+  'tatil',
+  'toparlanma',
+  'recovery',
+]);
+
+function resolveProposalWeekdayIndex(dayValue: unknown): number | null {
+  const clean = fastLowerTR(typeof dayValue === 'string' ? dayValue.trim() : '');
+  if (!clean) return null;
+  if (clean in WEEKDAY_ALIASES) {
+    return WEEKDAY_ALIASES[clean];
+  }
+  const firstToken = clean.split(/[\s.,/-]+/)[0] ?? '';
+  if (firstToken in WEEKDAY_ALIASES) {
+    return WEEKDAY_ALIASES[firstToken];
+  }
+  return null;
+}
+
+function isProposalRestLabel(value?: string): boolean {
+  if (!value) return false;
+  const normalized = fastLowerTR(value)
+    .replace(/[^a-z0-9ğüşıöç]/g, ' ')
+    .trim();
+  if (!normalized) return false;
+  return normalized.split(/\s+/).some((token) => PROPOSAL_REST_TOKENS.has(token));
+}
+
+function parseOptionalRestFlag(raw: Record<string, unknown>): boolean | undefined {
+  const flag = raw.isRest !== undefined ? raw.isRest : raw.is_rest;
+  if (typeof flag === 'boolean') return flag;
+  if (flag === 1 || flag === '1' || flag === 'true') return true;
+  if (flag === 0 || flag === '0' || flag === 'false') return false;
+  return undefined;
+}
+
+function clampExerciseSets(value: unknown, setsData?: unknown): number {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return Math.max(1, Math.min(20, Math.round(value)));
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    const match = /^-?\d+/.exec(trimmed);
+    if (match) {
+      const parsed = Number(match[0]);
+      if (Number.isFinite(parsed)) {
+        return Math.max(1, Math.min(20, Math.round(parsed)));
+      }
+    }
+  }
+  if (Array.isArray(setsData) && setsData.length > 0) {
+    return Math.max(1, Math.min(20, setsData.length));
+  }
+  return 3;
+}
+
+function normalizeExerciseReps(value: unknown): string {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    return String(Math.round(value));
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim().replace(/\s+/g, ' ');
+    if (trimmed.length > 0) return trimmed;
+  }
+  return '8-12';
+}
+
+function mapRawDaysToWeekdaySlots<T>(rawDays: readonly T[], getDayLabel: (item: T) => unknown): (T | undefined)[] {
+  const slots: (T | undefined)[] = Array.from({ length: PROPOSAL_WEEKDAYS.length }, () => undefined);
+  const unassigned: T[] = [];
+
+  for (const item of rawDays) {
+    const slotIdx = resolveProposalWeekdayIndex(getDayLabel(item));
+    if (slotIdx !== null && slots[slotIdx] === undefined) {
+      slots[slotIdx] = item;
+    } else {
+      unassigned.push(item);
+    }
+  }
+
+  let nextFree = 0;
+  for (const item of unassigned) {
+    while (nextFree < slots.length && slots[nextFree] !== undefined) {
+      nextFree += 1;
+    }
+    if (nextFree >= slots.length) break;
+    slots[nextFree] = item;
+    nextFree += 1;
+  }
+
+  return slots;
+}
+
+/**
+ * Validates and normalizes a `program_proposal` JSON payload from AI output.
+ * Rejects payloads with no weeks or 0 total exercises across all weeks.
+ */
+export function normalizeProgramProposalBlock(raw: unknown): ProgramProposalBlockData | null {
+  if (!isRecord(raw)) return null;
+  if (raw.type !== undefined && raw.type !== 'program_proposal') return null;
+  if (!Array.isArray(raw.weeks) || raw.weeks.length === 0) return null;
+
+  const rawWeeks = raw.weeks.slice(0, 4);
+  const normalizedWeeks: ProgramProposalWeek[] = [];
+  let totalExercises = 0;
+
+  for (const rawWeek of rawWeeks) {
+    if (!isRecord(rawWeek) || !Array.isArray(rawWeek.days)) continue;
+    const rawDayObjects = rawWeek.days.filter(isRecord);
+    const slottedDays = mapRawDaysToWeekdaySlots(rawDayObjects, (d) => d.day);
+
+    const normalizedDays: ProgramProposalDay[] = PROPOSAL_WEEKDAYS.map((weekdayName, dayIdx) => {
+      const entry = slottedDays[dayIdx];
+      if (!entry) {
+        return {
+          day: weekdayName,
+          type: 'Dinlenme',
+          focus: 'Toparlanma',
+          isRest: true,
+          exercises: [],
+        };
+      }
+
+      const explicitRest = parseOptionalRestFlag(entry);
+      const rawType = asNonEmptyString(entry.type) ?? asNonEmptyString(entry.session_type);
+      const rawFocus = asNonEmptyString(entry.focus);
+
+      if (explicitRest === true) {
+        return {
+          day: weekdayName,
+          type: rawType ?? 'Dinlenme',
+          focus: rawFocus ?? 'Toparlanma',
+          isRest: true,
+          exercises: [],
+        };
+      }
+
+      const exercises: ProgramProposalExercise[] = [];
+      if (Array.isArray(entry.exercises)) {
+        for (const rawEx of entry.exercises) {
+          if (!isRecord(rawEx)) continue;
+          const exName =
+            asNonEmptyString(rawEx.name) ??
+            asNonEmptyString(rawEx.exercise_name) ??
+            asNonEmptyString(rawEx.title);
+          if (!exName) continue;
+
+          const exId = asNonEmptyString(rawEx.id) ?? asNonEmptyString(rawEx.exercise_id);
+          const sets = clampExerciseSets(rawEx.sets, rawEx.sets_data);
+          const reps = normalizeExerciseReps(rawEx.reps);
+          const normalizedEx: ProgramProposalExercise = exId
+            ? { id: exId, name: exName, sets, reps }
+            : { name: exName, sets, reps };
+          exercises.push(normalizedEx);
+        }
+      }
+
+      const isRest =
+        isProposalRestLabel(rawType) ||
+        exercises.length === 0;
+
+      if (isRest) {
+        return {
+          day: weekdayName,
+          type: rawType ?? 'Dinlenme',
+          focus: rawFocus ?? 'Toparlanma',
+          isRest: true,
+          exercises: [],
+        };
+      }
+
+      totalExercises += exercises.length;
+      return {
+        day: weekdayName,
+        type: rawType ?? 'Antrenman',
+        focus: rawFocus ?? '',
+        isRest: false,
+        exercises,
+      };
+    });
+
+    const weekLabel =
+      asNonEmptyString(rawWeek.label) ?? `${normalizedWeeks.length + 1}. Hafta`;
+    normalizedWeeks.push({
+      label: weekLabel,
+      days: normalizedDays,
+    });
+  }
+
+  if (normalizedWeeks.length === 0 || totalExercises === 0) {
+    return null;
+  }
+
+  const name = (
+    asNonEmptyString(raw.name) ??
+    asNonEmptyString(raw.title) ??
+    'AI Koç Antrenman Programı'
+  ).slice(0, 120);
+  const summary = asNonEmptyString(raw.summary);
+  const durationWeeks = Math.max(1, Math.min(4, normalizedWeeks.length));
+
+  const block: ProgramProposalBlockData = {
+    type: 'program_proposal',
+    name,
+    duration_weeks: durationWeeks,
+    weeks: normalizedWeeks,
+  };
+  if (summary) {
+    block.summary = summary;
+  }
+  return block;
+}
+
+export interface ProgramProposalFingerprintExercise {
+  id?: string;
+  exercise_id?: string;
+  name?: string;
+  exercise_name?: string;
+  title?: string;
+  sets?: number | string;
+  reps?: string | number;
+  sets_data?: readonly unknown[];
+}
+
+export interface ProgramProposalFingerprintDay {
+  day?: string;
+  isRest?: boolean;
+  type?: string;
+  session_type?: string;
+  exercises?: readonly ProgramProposalFingerprintExercise[] | null;
+}
+
+export interface ProgramProposalFingerprintWeek {
+  days?: readonly ProgramProposalFingerprintDay[] | null;
+}
+
+export interface ProgramProposalFingerprintInput {
+  name?: string | null;
+  duration_weeks?: number | null;
+  weeks?: readonly ProgramProposalFingerprintWeek[] | null;
+}
+
+/**
+ * Produces a deterministic fingerprint for both an AI `ProgramProposalBlockData`
+ * and a persisted `ExpertRecommendation` so UI state can verify whether a proposal
+ * has already been imported.
+ */
+export function buildProgramProposalFingerprint(
+  input: ProgramProposalFingerprintInput | null | undefined
+): string {
+  if (!input || !Array.isArray(input.weeks) || input.weeks.length === 0) {
+    return '';
+  }
+
+  const effectiveWeeks = input.weeks.slice(0, 4);
+  const normalizedName = fastLowerTR(String(input.name ?? '').trim())
+    .replace(/\s+/g, ' ')
+    .slice(0, 120);
+
+  let totalExercises = 0;
+  const weekTokens: string[] = [];
+
+  for (const week of effectiveWeeks) {
+    const rawDays: readonly ProgramProposalFingerprintDay[] = Array.isArray(week?.days)
+      ? week.days
+      : [];
+    const slottedDays = mapRawDaysToWeekdaySlots(rawDays, (d) => d?.day);
+
+    const dayTokens: string[] = [];
+    for (let dayIdx = 0; dayIdx < PROPOSAL_WEEKDAYS.length; dayIdx += 1) {
+      const day = slottedDays[dayIdx];
+      if (!day) {
+        dayTokens.push(`${dayIdx}:rest`);
+        continue;
+      }
+
+      const rawType = String(day.type ?? day.session_type ?? '').trim();
+      const rawExercises = Array.isArray(day.exercises) ? day.exercises : [];
+      const exTokens: string[] = [];
+
+      if (!day.isRest && !isProposalRestLabel(rawType)) {
+        for (const ex of rawExercises) {
+          if (!ex) continue;
+          const exName = fastLowerTR(
+            String(ex.name ?? ex.exercise_name ?? ex.title ?? '').trim()
+          ).replace(/\s+/g, ' ');
+          if (!exName) continue;
+          const sets = clampExerciseSets(ex.sets, ex.sets_data);
+          const reps = fastLowerTR(normalizeExerciseReps(ex.reps));
+          exTokens.push(`${exName}|${sets}|${reps}`);
+        }
+      }
+
+      if (exTokens.length === 0) {
+        dayTokens.push(`${dayIdx}:rest`);
+      } else {
+        totalExercises += exTokens.length;
+        const dayType = fastLowerTR(rawType || 'antrenman').replace(/\s+/g, ' ');
+        dayTokens.push(`${dayIdx}:${dayType}:${exTokens.join(';')}`);
+      }
+    }
+
+    weekTokens.push(dayTokens.join(','));
+  }
+
+  if (totalExercises === 0) {
+    return '';
+  }
+
+  const durationWeeks = Math.max(1, Math.min(4, effectiveWeeks.length));
+  return `${normalizedName}#${durationWeeks}#${weekTokens.join('||')}`;
+}
+
+export function parseVisualBlock(rawJson: string): CoachVisualBlockData | null {
   const trimmed = rawJson.trim();
   if (!trimmed) return null;
 
@@ -423,9 +819,15 @@ function parseVisualBlockJson(rawJson: string): CoachMessageBlock | null {
       return parseComparisonBlock(parsed);
     case 'action_plan':
       return parseActionPlanBlock(parsed);
+    case 'program_proposal':
+      return normalizeProgramProposalBlock(parsed);
     default:
       return null;
   }
+}
+
+function parseVisualBlockJson(rawJson: string): CoachMessageBlock | null {
+  return parseVisualBlock(rawJson);
 }
 
 const FENCE_OPEN_RE = /^\s*```([a-zA-Z0-9_-]*)\s*$/;
@@ -494,7 +896,7 @@ function isBlockStarter(lines: string[], index: number): boolean {
 function inferVisualPlaceholder(body: string): VisualPlaceholderBlock {
   const typeMatch = /"type"\s*:\s*"([^"]+)"/.exec(body);
   const rawType = typeMatch ? typeMatch[1].trim() : '';
-  const titleMatch = /"title"\s*:\s*"([^"\\]{1,64})"/.exec(body);
+  const titleMatch = /"(?:title|name)"\s*:\s*"([^"\\]{1,64})"/.exec(body);
   const title = titleMatch ? asNonEmptyString(titleMatch[1]) : undefined;
 
   let kind: VisualPlaceholderKind = 'generic';
@@ -520,6 +922,10 @@ function inferVisualPlaceholder(body: string): VisualPlaceholderBlock {
     case 'action_plan':
       kind = 'action_plan';
       label = 'Aksiyon planı derleniyor...';
+      break;
+    case 'program_proposal':
+      kind = 'program_proposal';
+      label = 'Antrenman programı hazırlanıyor...';
       break;
     default:
       break;

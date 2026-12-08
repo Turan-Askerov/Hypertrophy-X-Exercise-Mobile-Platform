@@ -109,6 +109,8 @@ export interface RecommendationWeek {
 
 export interface ExpertRecommendation {
   name?: string;
+  summary?: string | null;
+  source?: string | null;
   generated_at?: string;
   generated_on_display?: string;
   days_per_week?: number;
@@ -131,6 +133,34 @@ export interface ExerciseAlternativeItem {
 
 export interface GenerateRecommendationRequest {
   duration_weeks?: number;
+}
+
+export interface ImportRecommendationExerciseInput {
+  id?: string;
+  name: string;
+  sets?: number | string;
+  reps?: string;
+}
+
+export interface ImportRecommendationDayInput {
+  day?: string;
+  type?: string;
+  focus?: string;
+  isRest?: boolean;
+  exercises?: ImportRecommendationExerciseInput[];
+}
+
+export interface ImportRecommendationWeekInput {
+  label?: string;
+  days: ImportRecommendationDayInput[];
+}
+
+export interface ImportRecommendationRequest {
+  name: string;
+  duration_weeks: number;
+  summary?: string;
+  source?: string;
+  weeks: ImportRecommendationWeekInput[];
 }
 
 export interface ReorderRecommendationRequest {

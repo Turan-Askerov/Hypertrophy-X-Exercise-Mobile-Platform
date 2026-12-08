@@ -42,6 +42,14 @@ function DragGripIcon({ color = '#94A3B8', size = 18 }: { color?: string; size?:
   );
 }
 
+function BackIcon({ color = '#F8FAFC', size = 20 }: { color?: string; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
+      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M15 19l-7-7 7-7" />
+    </Svg>
+  );
+}
+
 function buildPositionsMap(keys: string[]): Record<string, number> {
   const map: Record<string, number> = {};
   for (let i = 0; i < keys.length; i += 1) {
@@ -464,17 +472,14 @@ const styles = StyleSheet.create({
     backgroundColor: '#0C101D',
   },
   backBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
-  },
-  backBtnText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#CBD5E1',
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   headerTitleWrap: {
     flex: 1,
@@ -494,7 +499,7 @@ const styles = StyleSheet.create({
     color: '#A855F7',
   },
   headerSpacer: {
-    width: 44,
+    width: 38,
   },
   hintBanner: {
     paddingHorizontal: Spacing.three,
@@ -677,8 +682,9 @@ export function ExpertReorderShell({
             onPress={onGoBack}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             activeOpacity={0.7}
+            accessibilityLabel="Geri dön"
           >
-            <Text style={styles.backBtnText}>Geri</Text>
+            <BackIcon color="#F8FAFC" size={20} />
           </TouchableOpacity>
 
           <View style={styles.headerTitleWrap}>

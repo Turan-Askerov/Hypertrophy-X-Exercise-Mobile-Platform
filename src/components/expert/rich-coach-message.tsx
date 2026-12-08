@@ -1,8 +1,10 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   ScrollView,
   StyleSheet,
   Text,
+  TouchableOpacity,
   View,
   type LayoutChangeEvent,
   type StyleProp,
@@ -24,6 +26,7 @@ import Svg, {
   Defs,
   Line,
   LinearGradient,
+  Path,
   Polygon,
   Polyline,
   Rect,
@@ -31,6 +34,7 @@ import Svg, {
 } from 'react-native-svg';
 
 import {
+  buildProgramProposalFingerprint,
   parseCoachMessage,
   parseInlineRuns,
   type ActionPlanBlockData,
@@ -46,6 +50,7 @@ import {
   type LineChartBlockData,
   type OrderedListBlock,
   type ParagraphBlock,
+  type ProgramProposalBlockData,
   type RichTableBlock,
   type VisualPlaceholderBlock,
 } from '@/lib/ai-rich-message';
@@ -1148,11 +1153,255 @@ function AnimatedBlockSlot({
   );
 }
 
+interface ProgramProposalCardActions {
+  onImportProgramProposal?: (proposal: ProgramProposalBlockData) => void;
+  onOpenExpertRecommendation?: () => void;
+  appliedProgramFingerprint?: string | null;
+  importingProgramFingerprint?: string | null;
+}
+
+function ProgramProposalCard({
+  block,
+  onImportProgramProposal,
+  onOpenExpertRecommendation,
+  appliedProgramFingerprint,
+  importingProgramFingerprint,
+}: {
+  block: ProgramProposalBlockData;
+} & ProgramProposalCardActions) {
+  const [selectedWeekIndex, setSelectedWeekIndex] = useState(0);
+  const [previewExpanded, setPreviewExpanded] = useState(true);
+
+  const fingerprint = useMemo(() => buildProgramProposalFingerprint(block), [block]);
+  const isApplied = Boolean(
+    appliedProgramFingerprint && fingerprint && appliedProgramFingerprint === fingerprint
+  );
+  const isImporting = Boolean(
+    importingProgramFingerprint && fingerprint && importingProgramFingerprint === fingerprint
+  );
+  const isAnotherImporting = Boolean(importingProgramFingerprint) && !isImporting;
+
+  const weeks = block.weeks;
+  const safeWeekIndex = Math.min(selectedWeekIndex, Math.max(0, weeks.length - 1));
+  const activeWeek = weeks[safeWeekIndex];
+  const days = activeWeek?.days ?? [];
+
+  let trainingDaysCount = 0;
+  let totalExercisesCount = 0;
+  let totalSetsCount = 0;
+  for (const day of days) {
+    if (!day.isRest) {
+      trainingDaysCount += 1;
+      totalExercisesCount += day.exercises.length;
+      for (const ex of day.exercises) {
+        totalSetsCount += ex.sets;
+      }
+    }
+  }
+
+  return (
+    <View
+      style={[
+        styles.proposalCard,
+        isApplied ? styles.proposalCardApplied : null,
+      ]}
+    >
+      <View style={styles.proposalHeaderTop}>
+        <View style={styles.proposalBadgeRow}>
+          <View style={styles.proposalCyclePill}>
+            <Text style={styles.proposalCyclePillText}>
+              {block.duration_weeks} Haftalık Döngü
+            </Text>
+          </View>
+          {isApplied ? (
+            <View style={styles.proposalAppliedBadge}>
+              <Text style={styles.proposalAppliedBadgeText}>Eklendi ✓</Text>
+            </View>
+          ) : null}
+        </View>
+        <Text style={styles.proposalTitle}>{block.name}</Text>
+        {block.summary ? (
+          <Text style={styles.proposalSummary}>{block.summary}</Text>
+        ) : null}
+      </View>
+
+      <View style={styles.proposalStatsRow}>
+        <View style={styles.proposalStatPill}>
+          <Text style={styles.proposalStatValue}>{trainingDaysCount}</Text>
+          <Text style={styles.proposalStatLabel}>Antrenman Günü</Text>
+        </View>
+        <View style={styles.proposalStatPill}>
+          <Text style={styles.proposalStatValue}>{totalExercisesCount}</Text>
+          <Text style={styles.proposalStatLabel}>Hareket</Text>
+        </View>
+        <View style={styles.proposalStatPill}>
+          <Text style={styles.proposalStatValue}>{totalSetsCount}</Text>
+          <Text style={styles.proposalStatLabel}>Toplam Set</Text>
+        </View>
+      </View>
+
+      {weeks.length > 1 ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.proposalWeekRow}
+        >
+          {weeks.map((week, idx) => {
+            const active = idx === safeWeekIndex;
+            return (
+              <TouchableOpacity
+                key={`${week.label}-${idx}`}
+                activeOpacity={0.78}
+                onPress={() => setSelectedWeekIndex(idx)}
+                style={[
+                  styles.proposalWeekPill,
+                  active ? styles.proposalWeekPillActive : null,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.proposalWeekPillText,
+                    active ? styles.proposalWeekPillTextActive : null,
+                  ]}
+                >
+                  {`${idx + 1}. Hafta`}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      ) : null}
+
+      <TouchableOpacity
+        activeOpacity={0.78}
+        onPress={() => setPreviewExpanded((prev) => !prev)}
+        style={styles.proposalPreviewToggle}
+      >
+        <Text style={styles.proposalPreviewToggleTitle}>
+          {weeks.length > 1
+            ? `${safeWeekIndex + 1}. Hafta Günlük Önizleme`
+            : 'Günlük Program Önizlemesi'}
+        </Text>
+        <View style={styles.proposalPreviewToggleRight}>
+          <Text style={styles.proposalPreviewToggleAction}>
+            {previewExpanded ? 'Gizle' : 'Göster'}
+          </Text>
+          <Svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke={C.purpleLight}>
+            <Path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2.2}
+              d={previewExpanded ? 'M18 15l-6-6-6 6' : 'M6 9l6 6 6-6'}
+            />
+          </Svg>
+        </View>
+      </TouchableOpacity>
+
+      {previewExpanded ? (
+        <View style={styles.proposalDaysList}>
+          {days.map((day, dIdx) => {
+            const daySets = day.exercises.reduce((sum, ex) => sum + ex.sets, 0);
+            return (
+              <View
+                key={`${day.day}-${dIdx}`}
+                style={[
+                  styles.proposalDayCard,
+                  day.isRest ? styles.proposalDayCardRest : null,
+                ]}
+              >
+                <View style={styles.proposalDayHeader}>
+                  <Text style={styles.proposalDayName}>{day.day}</Text>
+                  {day.isRest ? (
+                    <View style={styles.proposalRestBadge}>
+                      <Text style={styles.proposalRestBadgeText}>Dinlenme</Text>
+                    </View>
+                  ) : (
+                    <View style={styles.proposalDayMetaRight}>
+                      {day.type ? (
+                        <View style={styles.proposalDayTypePill}>
+                          <Text style={styles.proposalDayTypeText}>{day.type}</Text>
+                        </View>
+                      ) : null}
+                      <Text style={styles.proposalDayCountText}>
+                        {`${day.exercises.length} hareket · ${daySets} set`}
+                      </Text>
+                    </View>
+                  )}
+                </View>
+
+                {!day.isRest && day.focus ? (
+                  <Text style={styles.proposalDayFocus}>{day.focus}</Text>
+                ) : null}
+
+                {!day.isRest && day.exercises.length > 0 ? (
+                  <View style={styles.proposalExerciseList}>
+                    {day.exercises.map((ex, eIdx) => (
+                      <View key={`${ex.id ?? ex.name}-${eIdx}`} style={styles.proposalExerciseRow}>
+                        <View style={styles.proposalExerciseDot} />
+                        <Text style={styles.proposalExerciseName} numberOfLines={2}>
+                          {ex.name}
+                        </Text>
+                        <View style={styles.proposalExerciseVolumePill}>
+                          <Text style={styles.proposalExerciseVolumeText}>
+                            {`${ex.sets} × ${ex.reps}`}
+                          </Text>
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+              </View>
+            );
+          })}
+        </View>
+      ) : null}
+
+      <View style={styles.proposalFooter}>
+        {isApplied ? (
+          <TouchableOpacity
+            activeOpacity={0.82}
+            disabled={!onOpenExpertRecommendation}
+            onPress={() => onOpenExpertRecommendation?.()}
+            style={[
+              styles.proposalOpenBtn,
+              !onOpenExpertRecommendation ? styles.proposalBtnDisabled : null,
+            ]}
+          >
+            <Text style={styles.proposalOpenBtnText}>Uzman Önerisini Aç →</Text>
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity
+            activeOpacity={0.82}
+            disabled={isImporting || isAnotherImporting || !onImportProgramProposal}
+            onPress={() => onImportProgramProposal?.(block)}
+            style={[
+              styles.proposalImportBtn,
+              isImporting || isAnotherImporting || !onImportProgramProposal
+                ? styles.proposalBtnDisabled
+                : null,
+            ]}
+          >
+            {isImporting ? (
+              <View style={styles.proposalImportBtnContent}>
+                <ActivityIndicator size="small" color="#FFFFFF" />
+                <Text style={styles.proposalImportBtnText}>Ekleniyor...</Text>
+              </View>
+            ) : (
+              <Text style={styles.proposalImportBtnText}>Programı Ekle</Text>
+            )}
+          </TouchableOpacity>
+        )}
+      </View>
+    </View>
+  );
+}
+
 function renderBlock(
   block: CoachMessageBlock,
   isStreaming: boolean,
   isTailBlock: boolean,
-  reducedMotion: boolean
+  reducedMotion: boolean,
+  proposalActions: ProgramProposalCardActions
 ): React.ReactNode {
   const wave = isStreaming && isTailBlock && !reducedMotion;
   switch (block.type) {
@@ -1207,6 +1456,16 @@ function renderBlock(
       );
     case 'visual_placeholder':
       return <VisualPlaceholderRenderer block={block} />;
+    case 'program_proposal':
+      return (
+        <ProgramProposalCard
+          block={block}
+          onImportProgramProposal={proposalActions.onImportProgramProposal}
+          onOpenExpertRecommendation={proposalActions.onOpenExpertRecommendation}
+          appliedProgramFingerprint={proposalActions.appliedProgramFingerprint}
+          importingProgramFingerprint={proposalActions.importingProgramFingerprint}
+        />
+      );
   }
 }
 
@@ -1215,6 +1474,10 @@ export interface RichCoachMessageProps {
   animate?: boolean;
   isStreaming?: boolean;
   onDone?: () => void;
+  onImportProgramProposal?: (proposal: ProgramProposalBlockData) => void;
+  onOpenExpertRecommendation?: () => void;
+  appliedProgramFingerprint?: string | null;
+  importingProgramFingerprint?: string | null;
 }
 
 export const RichCoachMessage = React.memo(function RichCoachMessage({
@@ -1222,6 +1485,10 @@ export const RichCoachMessage = React.memo(function RichCoachMessage({
   animate = false,
   isStreaming = false,
   onDone,
+  onImportProgramProposal,
+  onOpenExpertRecommendation,
+  appliedProgramFingerprint,
+  importingProgramFingerprint,
 }: RichCoachMessageProps) {
   const reducedMotion = useReducedMotion();
   const blocks = useMemo(
@@ -1258,7 +1525,12 @@ export const RichCoachMessage = React.memo(function RichCoachMessage({
           shouldAnimate={shouldAnimateBlocks}
           reducedMotion={reducedMotion}
         >
-          {renderBlock(block, isStreaming, index === blocks.length - 1, reducedMotion)}
+          {renderBlock(block, isStreaming, index === blocks.length - 1, reducedMotion, {
+            onImportProgramProposal,
+            onOpenExpertRecommendation,
+            appliedProgramFingerprint,
+            importingProgramFingerprint,
+          })}
         </AnimatedBlockSlot>
       ))}
       <StreamingFadeVeil active={showFadeVeil} reducedMotion={reducedMotion} />
@@ -1815,5 +2087,290 @@ const styles = StyleSheet.create({
   },
   placeholderBarMid: {
     width: '58%',
+  },
+
+  // ─── Program Proposal Card ─────────────────────────────────────────────────
+  proposalCard: {
+    backgroundColor: C.cardInner,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: C.purpleBorder,
+    padding: 13,
+    gap: 11,
+  },
+  proposalCardApplied: {
+    borderColor: C.emeraldBorder,
+  },
+  proposalHeaderTop: {
+    gap: 6,
+  },
+  proposalBadgeRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  proposalCyclePill: {
+    borderRadius: 999,
+    backgroundColor: C.purpleBg,
+    borderWidth: 1,
+    borderColor: C.purpleBorder,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  proposalCyclePillText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: C.purpleLight,
+  },
+  proposalAppliedBadge: {
+    borderRadius: 999,
+    backgroundColor: C.emeraldBg,
+    borderWidth: 1,
+    borderColor: C.emeraldBorder,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  proposalAppliedBadgeText: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: C.emeraldLight,
+  },
+  proposalTitle: {
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '800',
+    color: C.text,
+  },
+  proposalSummary: {
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: C.muted,
+  },
+  proposalStatsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  proposalStatPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: C.surfaceSoft,
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: C.border,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+  },
+  proposalStatValue: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: C.text,
+    fontVariant: ['tabular-nums'],
+  },
+  proposalStatLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: C.muted,
+  },
+  proposalWeekRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  proposalWeekPill: {
+    borderRadius: 999,
+    backgroundColor: C.surfaceSoft,
+    borderWidth: 1,
+    borderColor: C.border,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+  },
+  proposalWeekPillActive: {
+    backgroundColor: C.purpleBg,
+    borderColor: C.purpleBorder,
+  },
+  proposalWeekPillText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: C.muted,
+  },
+  proposalWeekPillTextActive: {
+    color: C.purpleLight,
+  },
+  proposalPreviewToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: C.surfaceSoft,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: C.borderSoft,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  proposalPreviewToggleTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: C.textSoft,
+  },
+  proposalPreviewToggleRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  proposalPreviewToggleAction: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: C.purpleLight,
+  },
+  proposalDaysList: {
+    gap: 8,
+  },
+  proposalDayCard: {
+    backgroundColor: C.card,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: C.border,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    gap: 6,
+  },
+  proposalDayCardRest: {
+    backgroundColor: 'rgba(16, 21, 36, 0.55)',
+    borderColor: C.borderSoft,
+    paddingVertical: 7,
+  },
+  proposalDayHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  proposalDayName: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: C.text,
+  },
+  proposalDayMetaRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 1,
+  },
+  proposalDayTypePill: {
+    borderRadius: 999,
+    backgroundColor: C.infoBg,
+    borderWidth: 1,
+    borderColor: C.infoBorder,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  proposalDayTypeText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: C.info,
+  },
+  proposalDayCountText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: C.muted,
+    fontVariant: ['tabular-nums'],
+  },
+  proposalRestBadge: {
+    borderRadius: 999,
+    backgroundColor: C.neutralBg,
+    borderWidth: 1,
+    borderColor: C.neutralBorder,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  proposalRestBadgeText: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: C.muted,
+  },
+  proposalDayFocus: {
+    fontSize: 11.5,
+    lineHeight: 16,
+    color: C.muted,
+  },
+  proposalExerciseList: {
+    gap: 5,
+    paddingTop: 2,
+  },
+  proposalExerciseRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  proposalExerciseDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: C.purpleLight,
+  },
+  proposalExerciseName: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 16.5,
+    fontWeight: '600',
+    color: C.textSoft,
+  },
+  proposalExerciseVolumePill: {
+    borderRadius: 7,
+    backgroundColor: C.surfaceSoft,
+    borderWidth: 1,
+    borderColor: C.borderSoft,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  proposalExerciseVolumeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: C.purpleLight,
+    fontVariant: ['tabular-nums'],
+  },
+  proposalFooter: {
+    paddingTop: 2,
+  },
+  proposalImportBtn: {
+    borderRadius: 12,
+    backgroundColor: C.purple,
+    borderWidth: 1,
+    borderColor: C.purpleLight,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  proposalImportBtnContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  proposalImportBtnText: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  proposalOpenBtn: {
+    borderRadius: 12,
+    backgroundColor: C.emeraldBg,
+    borderWidth: 1,
+    borderColor: C.emeraldBorder,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  proposalOpenBtnText: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: C.emeraldLight,
+  },
+  proposalBtnDisabled: {
+    opacity: 0.55,
   },
 });

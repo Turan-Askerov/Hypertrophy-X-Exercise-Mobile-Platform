@@ -19,6 +19,7 @@ import type {
   ExerciseAlternativesResponse,
   ExpertDataState,
   GenerateRecommendationRequest,
+  ImportRecommendationRequest,
   RecommendationMutationResponse,
   ReorderRecommendationRequest,
   ReplaceRecommendationExerciseRequest,
@@ -177,6 +178,19 @@ export function createExpertApi(client: ApiCaller) {
       body: data,
       auth: true,
     });
+  }
+
+  function importRecommendation(
+    data: ImportRecommendationRequest
+  ): Promise<RecommendationMutationResponse> {
+    return client.call<RecommendationMutationResponse>(
+      `/api/expert-data/recommendation/import${NO_SESSIONS_QUERY}`,
+      {
+        method: 'POST',
+        body: data,
+        auth: true,
+      }
+    );
   }
 
   function reorderRecommendation(
@@ -354,6 +368,7 @@ export function createExpertApi(client: ApiCaller) {
     updateInjury,
     deleteInjury,
     generateRecommendation,
+    importRecommendation,
     reorderRecommendation,
     getExerciseAlternatives,
     replaceRecommendationExercise,

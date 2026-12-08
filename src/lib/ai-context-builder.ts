@@ -10,6 +10,7 @@ import type {
   AIMemoryItem,
   ExpertDataState,
 } from '../types/expert.ts';
+import type { Exercise } from '../types/exercise.ts';
 import type { NutritionHistoryItem, NutritionLog } from '../types/nutrition.ts';
 import type { BodyMeasurementsResponse, User } from '../types/user.ts';
 import type { Workout } from '../types/workout.ts';
@@ -104,6 +105,21 @@ export interface CoachMemoryContextEntry {
   summary: string;
 }
 
+export interface CatalogExerciseCompactItem {
+  id: string;
+  name: string;
+}
+
+export interface CatalogMuscleGroupSummary {
+  muscle_group: string;
+  exercises: CatalogExerciseCompactItem[];
+}
+
+export interface ExerciseCatalogContextSummary {
+  total_available: number;
+  groups: CatalogMuscleGroupSummary[];
+}
+
 export interface AIUserTrainingContext {
   generated_at: string;
   range: AIAnalysisRange;
@@ -146,6 +162,7 @@ export interface AIUserTrainingContext {
   nutrition: NutritionHypertrophySummary;
   body: BodyMeasurementsSummary;
   active_program: ActiveProgramSummary | null;
+  exercise_catalog?: ExerciseCatalogContextSummary;
 }
 
 export interface BuildTrainingContextOptions {
@@ -161,6 +178,7 @@ export interface BuildTrainingContextOptions {
   nutritionHistory?: NutritionHistoryItem[];
   todayNutrition?: NutritionLog | null;
   bodyMeasurements?: BodyMeasurementsResponse | null;
+  exercisesCatalog?: Exercise[];
 }
 
 const TR_MONTHS = [
@@ -579,6 +597,206 @@ function buildBodyMeasurementsSummary(
   };
 }
 
+const MAX_CATALOG_EXERCISES_FOR_PROMPT = 100;
+
+const INJURY_AREA_TOKEN_ALIASES: Record<string, string[]> = {
+  omuz: ['omuz', 'ön omuz', 'yan omuz', 'arka omuz', 'deltoid', 'shoulder', 'shoulders'],
+  göğüs: ['göğüs', 'üst göğüs', 'alt göğüs', 'chest', 'pectoral', 'pectorals'],
+  sırt: ['sırt', 'latissimus', 'üst sırt', 'back', 'lats', 'upper back'],
+  bel: ['bel', 'alt sırt', 'lower back', 'erector', 'erectors'],
+  diz: ['diz', 'quadriceps', 'quads'],
+  biceps: ['biceps'],
+  triceps: ['triceps'],
+  quadriceps: ['quadriceps', 'quads'],
+  hamstring: ['hamstring', 'hamstrings'],
+  gluteus: ['gluteus', 'glutes'],
+  calf: ['calf', 'calves', 'kalf', 'baldır'],
+  kalf: ['calf', 'calves', 'kalf', 'baldır'],
+};
+
+const BODYWEIGHT_EQUIPMENT_TOKENS = new Set([
+  'bodyweight',
+  'body weight',
+  'vücut ağırlığı',
+  'none',
+]);
+
+function expandBlockedMuscleTokens(rawMuscles: string[]): Set<string> {
+  const tokens = new Set<string>();
+  for (const raw of rawMuscles) {
+    const clean = fastLowerTR(raw.trim());
+    if (!clean) continue;
+    tokens.add(clean);
+    const aliases = INJURY_AREA_TOKEN_ALIASES[clean];
+    if (aliases) {
+      for (const alias of aliases) {
+        tokens.add(fastLowerTR(alias));
+      }
+    }
+  }
+  return tokens;
+}
+
+function buildFilteredExerciseCatalogSummary(params: {
+  exercisesCatalog?: Exercise[];
+  availableEquipmentIds: string[];
+  expertData?: ExpertDataState;
+  includeHealth: boolean;
+  activeInjuries: { area: string; severity: number }[];
+  recentDoms: { muscle_group: string; severity: number }[];
+  trainedExerciseNames: Set<string>;
+}): ExerciseCatalogContextSummary | undefined {
+  const {
+    exercisesCatalog,
+    availableEquipmentIds,
+    expertData,
+    includeHealth,
+    activeInjuries,
+    recentDoms,
+    trainedExerciseNames,
+  } = params;
+
+  if (!Array.isArray(exercisesCatalog) || exercisesCatalog.length === 0) {
+    return undefined;
+  }
+
+  const availableEquipmentSet = new Set(
+    availableEquipmentIds.map((id) => fastLowerTR(String(id).trim())).filter(Boolean)
+  );
+  const avoidIds = new Set(
+    (expertData?.avoid_exercise_ids ?? []).map((id) => String(id).trim()).filter(Boolean)
+  );
+  const preferredIds = new Set(
+    (expertData?.preferred_exercise_ids ?? []).map((id) => String(id).trim()).filter(Boolean)
+  );
+
+  const blockedRaw: string[] = [];
+  if (includeHealth) {
+    for (const inj of activeInjuries) {
+      if (Number(inj.severity) >= 3 && inj.area) {
+        blockedRaw.push(inj.area);
+      }
+    }
+    for (const doms of recentDoms) {
+      if (Number(doms.severity) >= 4 && doms.muscle_group) {
+        blockedRaw.push(doms.muscle_group);
+      }
+    }
+  }
+  const blockedTokens = expandBlockedMuscleTokens(blockedRaw);
+
+  const seenIds = new Set<string>();
+  const filtered: { ex: Exercise; order: number; score: number }[] = [];
+
+  for (let idx = 0; idx < exercisesCatalog.length; idx += 1) {
+    const ex = exercisesCatalog[idx];
+    if (!ex) continue;
+    const exId = String(ex.id ?? '').trim();
+    const exName = String(ex.name ?? '').trim();
+    if (!exId || !exName || seenIds.has(exId)) continue;
+    seenIds.add(exId);
+
+    if (avoidIds.has(exId)) continue;
+    if (ex.canonical_exercise_id && avoidIds.has(String(ex.canonical_exercise_id).trim())) {
+      continue;
+    }
+
+    const reqEquipment = Array.isArray(ex.analysis?.equipment)
+      ? ex.analysis.equipment.map((e) => fastLowerTR(String(e).trim())).filter(Boolean)
+      : [];
+    const hasEquipmentConstraint =
+      availableEquipmentSet.size > 0 &&
+      reqEquipment.length > 0 &&
+      !ex.bw &&
+      !reqEquipment.some((eq) => BODYWEIGHT_EQUIPMENT_TOKENS.has(eq));
+    if (hasEquipmentConstraint && !reqEquipment.some((eq) => availableEquipmentSet.has(eq))) {
+      continue;
+    }
+
+    if (blockedTokens.size > 0) {
+      const muscleCandidates = [
+        ex.muscle_group,
+        ex.muscle,
+        ...(Array.isArray(ex.display_muscle_groups) ? ex.display_muscle_groups : []),
+        ...(Array.isArray(ex.analysis?.primary_muscles) ? ex.analysis.primary_muscles : []),
+      ]
+        .map((m) => fastLowerTR(String(m ?? '').trim()))
+        .filter(Boolean);
+
+      if (muscleCandidates.some((m) => blockedTokens.has(m))) {
+        continue;
+      }
+    }
+
+    let score = 0;
+    if (preferredIds.has(exId)) score += 100;
+    if (trainedExerciseNames.has(fastLowerTR(exName))) score += 40;
+    const loadMode = fastLowerTR(String(ex.analysis?.load_mode ?? ''));
+    const category = fastLowerTR(
+      String((ex.analysis as Record<string, unknown> | undefined)?.category ?? '')
+    );
+    if (loadMode === 'compound' || category === 'compound') score += 20;
+
+    filtered.push({ ex, order: idx, score });
+  }
+
+  const groupBuckets = new Map<string, { ex: Exercise; order: number; score: number }[]>();
+  for (const item of filtered) {
+    const groupName = String(item.ex.muscle_group || 'Diğer').trim() || 'Diğer';
+    const bucket = groupBuckets.get(groupName);
+    if (bucket) {
+      bucket.push(item);
+    } else {
+      groupBuckets.set(groupName, [item]);
+    }
+  }
+
+  const groupOrder: string[] = [];
+  for (const [groupName, items] of groupBuckets.entries()) {
+    items.sort((a, b) => b.score - a.score || a.order - b.order);
+    groupOrder.push(groupName);
+  }
+
+  const selectedByGroup = new Map<string, CatalogExerciseCompactItem[]>();
+  for (const groupName of groupOrder) {
+    selectedByGroup.set(groupName, []);
+  }
+
+  // Round-robin across muscle groups up to MAX_CATALOG_EXERCISES_FOR_PROMPT so all muscle groups stay represented.
+  let totalSelected = 0;
+  let roundIdx = 0;
+  while (totalSelected < MAX_CATALOG_EXERCISES_FOR_PROMPT) {
+    let addedInRound = false;
+    for (const groupName of groupOrder) {
+      if (totalSelected >= MAX_CATALOG_EXERCISES_FOR_PROMPT) break;
+      const items = groupBuckets.get(groupName);
+      if (!items || roundIdx >= items.length) continue;
+      const picked = items[roundIdx].ex;
+      selectedByGroup.get(groupName)?.push({
+        id: String(picked.id).trim(),
+        name: String(picked.name).trim(),
+      });
+      totalSelected += 1;
+      addedInRound = true;
+    }
+    if (!addedInRound) break;
+    roundIdx += 1;
+  }
+
+  const groups: CatalogMuscleGroupSummary[] = [];
+  for (const groupName of groupOrder) {
+    const exercises = selectedByGroup.get(groupName) ?? [];
+    if (exercises.length > 0) {
+      groups.push({ muscle_group: groupName, exercises });
+    }
+  }
+
+  return {
+    total_available: filtered.length,
+    groups,
+  };
+}
+
 function buildActiveProgramSummary(
   user: User | null | undefined,
   expertData: ExpertDataState | undefined
@@ -949,7 +1167,12 @@ export function buildUserTrainingContext(
   }
 
   const preferredEq = expertData?.preferred_equipment || [];
-  const defaultGym = expertData?.gyms?.find((g) => g.is_default) || expertData?.gyms?.[0];
+  const defaultGym =
+    (expertData?.default_gym_id
+      ? expertData.gyms?.find((g) => g.id === expertData.default_gym_id)
+      : undefined) ||
+    expertData?.gyms?.find((g) => g.is_default) ||
+    expertData?.gyms?.[0];
   const rawEquipmentIds =
     preferredEq.length > 0 ? preferredEq : defaultGym?.equipment || [];
   const availableEquipment = rawEquipmentIds.map((id) => equipmentLabelMap.get(id) || id);
@@ -999,8 +1222,20 @@ export function buildUserTrainingContext(
         weekly_trend: [],
       };
   const activeProgram = buildActiveProgramSummary(options.user, expertData);
+  const trainedExerciseNames = new Set(
+    Array.from(exerciseMap.values()).map((item) => fastLowerTR(item.exercise_name.trim()))
+  );
+  const exerciseCatalogSummary = buildFilteredExerciseCatalogSummary({
+    exercisesCatalog: options.exercisesCatalog,
+    availableEquipmentIds: rawEquipmentIds,
+    expertData,
+    includeHealth,
+    activeInjuries,
+    recentDoms,
+    trainedExerciseNames,
+  });
 
-  return {
+  const contextResult: AIUserTrainingContext = {
     generated_at: new Date().toISOString(),
     range,
     range_label: rangeLabel,
@@ -1041,6 +1276,10 @@ export function buildUserTrainingContext(
     body,
     active_program: activeProgram,
   };
+  if (exerciseCatalogSummary) {
+    contextResult.exercise_catalog = exerciseCatalogSummary;
+  }
+  return contextResult;
 }
 
 function formatDeltaPct(delta: number | null): string {
@@ -1271,6 +1510,18 @@ export function formatTrainingContextForPrompt(context: AIUserTrainingContext): 
       }
     } else {
       lines.push('- Son DOMS kaydı yok.');
+    }
+  }
+
+  if (context.exercise_catalog && context.exercise_catalog.groups.length > 0) {
+    lines.push('');
+    lines.push('#### Kullanılabilir Egzersiz Kataloğu (id|ad)');
+    lines.push(
+      '_Program önerisi (`program_proposal`) oluştururken yalnızca aşağıdaki katalogdaki gerçek `id|ad` çiftlerini kullan:_'
+    );
+    for (const group of context.exercise_catalog.groups) {
+      const serialized = group.exercises.map((ex) => `${ex.id}|${ex.name}`).join(', ');
+      lines.push(`- **${group.muscle_group}**: ${serialized}`);
     }
   }
 

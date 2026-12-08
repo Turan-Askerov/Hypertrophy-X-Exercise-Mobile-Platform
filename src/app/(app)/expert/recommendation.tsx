@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   StyleSheet,
@@ -7,16 +7,15 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import Svg, { Path } from 'react-native-svg';
 
-import { AlertTriangleIcon, CheckIcon } from '@/components/expert/health-shared';
 import { ExpertPreferencesGateCard } from '@/components/expert/preferences-gate';
 import { RecommendationTabPane } from '@/components/expert/recommendation-pane';
-import { useExercises } from '@/hooks/use-exercises';
 import { useExpertData } from '@/hooks/use-expert';
 import { useWorkouts } from '@/hooks/use-workouts';
+import { useFeedback } from '@/providers/feedback-provider';
 import {
   computeWeekSummary,
   hasRequiredExpertPreferences,
@@ -55,8 +54,8 @@ function RefreshIcon({ color = C.purpleSoft, size = 14 }: { color?: string; size
 
 export default function ExpertRecommendationScreen() {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
+  const { showToast: showGlobalToast } = useFeedback();
 
   const {
     expertData,
@@ -67,36 +66,18 @@ export default function ExpertRecommendationScreen() {
     reorderRecommendationMutation,
   } = useExpertData();
   const { workouts } = useWorkouts();
-  const { exercises: exercisesCatalog } = useExercises();
 
   const [stageWidth, setStageWidth] = useState<number>(() =>
     Math.max(320, Math.round(windowWidth))
   );
   const [refreshTrigger, setRefreshTrigger] = useState(0);
-  const [toastState, setToastState] = useState<{
-    message: string;
-    tone: 'success' | 'error';
-  } | null>(null);
-  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => {
-    return () => {
-      if (toastTimerRef.current) {
-        clearTimeout(toastTimerRef.current);
-      }
-    };
-  }, []);
-
-  const showToast = useCallback((message: string, tone: 'success' | 'error' = 'success') => {
-    if (toastTimerRef.current) {
-      clearTimeout(toastTimerRef.current);
-    }
-    setToastState({ message, tone });
-    toastTimerRef.current = setTimeout(() => {
-      setToastState(null);
-      toastTimerRef.current = null;
-    }, 2800);
-  }, []);
+  const showToast = useCallback(
+    (message: string, tone: 'success' | 'error' = 'success') => {
+      showGlobalToast({ message, tone });
+    },
+    [showGlobalToast]
+  );
 
   const handleRefresh = useCallback(() => {
     void refetch();
@@ -201,7 +182,6 @@ export default function ExpertRecommendationScreen() {
             pagerWidth={Math.round(stageWidth > 0 ? stageWidth : windowWidth)}
             expertData={expertData}
             workouts={workouts}
-            exercisesCatalog={exercisesCatalog}
             isRefetching={isRefetching}
             onRefresh={handleRefresh}
             onOpenWorkoutTab={handleOpenWorkoutTab}
@@ -219,24 +199,6 @@ export default function ExpertRecommendationScreen() {
           />
         </View>
       )}
-
-      {toastState ? (
-        <View
-          pointerEvents="none"
-          style={[
-            styles.toastBanner,
-            { bottom: Math.max(18, insets.bottom + 12) },
-            toastState.tone === 'error' ? styles.toastBannerError : styles.toastBannerSuccess,
-          ]}
-        >
-          {toastState.tone === 'error' ? (
-            <AlertTriangleIcon color="#FB7185" size={16} />
-          ) : (
-            <CheckIcon color={C.emeraldLight} size={16} />
-          )}
-          <Text style={styles.toastText}>{toastState.message}</Text>
-        </View>
-      ) : null}
     </SafeAreaView>
   );
 }
@@ -323,35 +285,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 22,
-  },
-  toastBanner: {
-    position: 'absolute',
-    left: 18,
-    right: 18,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: 14,
-    borderWidth: 1.2,
-    backgroundColor: '#0D1324',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.45,
-    shadowRadius: 14,
-    elevation: 10,
-  },
-  toastBannerSuccess: {
-    borderColor: 'rgba(16, 185, 129, 0.55)',
-  },
-  toastBannerError: {
-    borderColor: 'rgba(244, 63, 94, 0.55)',
-  },
-  toastText: {
-    flex: 1,
-    fontSize: 12.5,
-    fontWeight: '700',
-    color: '#F8FAFC',
   },
 });

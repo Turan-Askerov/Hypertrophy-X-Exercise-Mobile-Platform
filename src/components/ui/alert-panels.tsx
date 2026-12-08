@@ -172,6 +172,8 @@ export function SuccessSummaryModal({
   buttonAlign = 'full',
   children,
 }: SuccessSummaryModalProps) {
+  if (!visible) return null;
+
   return (
     <Modal
       visible={visible}
@@ -1075,6 +1077,8 @@ export function DangerConfirmModal({
   onCancel,
   onConfirm,
 }: DangerConfirmModalProps) {
+  if (!visible) return null;
+
   return (
     <Modal
       visible={visible}
@@ -1310,6 +1314,7 @@ export type ConfirmDialogProps = {
   confirmText?: string;
   cancelText?: string;
   destructive?: boolean;
+  confirmTone?: 'default' | 'success' | 'destructive';
   busy?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
@@ -1323,10 +1328,17 @@ export function ConfirmDialog({
   confirmText = 'Evet',
   cancelText = 'Vazgeç',
   destructive = false,
+  confirmTone,
   busy = false,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
+  if (!visible) return null;
+
+  const resolvedTone = confirmTone ?? (destructive ? 'destructive' : 'default');
+  const isDestructive = resolvedTone === 'destructive';
+  const isSuccess = resolvedTone === 'success';
+
   return (
     <Modal
       visible={visible}
@@ -1354,9 +1366,11 @@ export function ConfirmDialog({
                 <TouchableOpacity
                   style={[
                     confirmDialogStyles.button,
-                    destructive
+                    isDestructive
                       ? confirmDialogStyles.destructiveButton
-                      : confirmDialogStyles.confirmButton,
+                      : isSuccess
+                        ? confirmDialogStyles.successButton
+                        : confirmDialogStyles.confirmButton,
                   ]}
                   onPress={onConfirm}
                   disabled={busy}
@@ -1365,13 +1379,14 @@ export function ConfirmDialog({
                   {busy ? (
                     <ActivityIndicator
                       size="small"
-                      color={destructive ? '#FB7185' : '#fff'}
+                      color={isDestructive ? '#FB7185' : isSuccess ? '#34D399' : '#fff'}
                     />
                   ) : (
                     <Text
                       style={[
                         confirmDialogStyles.confirmText,
-                        destructive && confirmDialogStyles.destructiveText,
+                        isDestructive && confirmDialogStyles.destructiveText,
+                        isSuccess && confirmDialogStyles.successText,
                       ]}
                     >
                       {confirmText}
@@ -1454,6 +1469,16 @@ const confirmDialogStyles = StyleSheet.create({
     borderWidth: 1.2,
     borderColor: 'rgba(244, 63, 94, 0.40)',
   },
+  successButton: {
+    backgroundColor: 'rgba(16, 185, 129, 0.16)',
+    borderWidth: 1.5,
+    borderColor: '#10B981',
+    shadowColor: '#10B981',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.45,
+    shadowRadius: 8,
+    elevation: 4,
+  },
   confirmText: {
     fontSize: 13.5,
     fontWeight: '700',
@@ -1463,6 +1488,11 @@ const confirmDialogStyles = StyleSheet.create({
     color: '#FB7185',
     fontWeight: '800',
     letterSpacing: 0.3,
+  },
+  successText: {
+    color: '#34D399',
+    fontWeight: '800',
+    letterSpacing: 0.2,
   },
 });
 
@@ -1509,6 +1539,8 @@ export function FinishWorkoutDialog({
   onConfirm,
   onCancel,
 }: FinishWorkoutDialogProps) {
+  if (!visible) return null;
+
   const displayDate = workoutDate?.trim() || formatFallbackDotDate();
 
   return (
@@ -1870,7 +1902,7 @@ function NeonNoticeModal({
   cancelLabel?: string;
   inlineOverlay?: boolean;
 }) {
-  if (inlineOverlay && !visible) return null;
+  if (!visible) return null;
 
   const handlePressAction = () => {
     if (onAction) {
@@ -2406,6 +2438,8 @@ export function AccountDeletedModal({
   message = 'Hesabınız, antrenman geçmişiniz ve tüm kişisel verileriniz kalıcı olarak silindi.',
   onConfirm,
 }: AccountDeletedModalProps) {
+  if (!visible) return null;
+
   return (
     <Modal
       visible={visible}

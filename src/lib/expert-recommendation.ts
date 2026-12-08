@@ -215,9 +215,26 @@ export function getRecommendationDates(
   const genMonday = startOfDay(genDateDay);
   genMonday.setDate(genDateDay.getDate() - genDow);
 
+  const todayDow = today.getDay() === 0 ? 6 : today.getDay() - 1;
+  const todayMonday = startOfDay(today);
+  todayMonday.setDate(today.getDate() - todayDow);
+
+  const cycleLength = Math.max(
+    1,
+    Array.isArray(recommendation?.weeks) && recommendation.weeks.length > 0
+      ? recommendation.weeks.length
+      : 1
+  );
+  const elapsedWeeks = Math.floor(
+    (todayMonday.getTime() - genMonday.getTime()) / (7 * 24 * 60 * 60 * 1000)
+  );
+  const currentCycleIndex = elapsedWeeks >= 0 ? Math.floor(elapsedWeeks / cycleLength) : 0;
+  const cycleStartMonday = startOfDay(genMonday);
+  cycleStartMonday.setDate(genMonday.getDate() + currentCycleIndex * cycleLength * 7);
+
   const safeWeekIdx = Math.max(0, Math.trunc(weekIndex) || 0);
-  const weekMonday = startOfDay(genMonday);
-  weekMonday.setDate(genMonday.getDate() + safeWeekIdx * 7);
+  const weekMonday = startOfDay(cycleStartMonday);
+  weekMonday.setDate(cycleStartMonday.getDate() + safeWeekIdx * 7);
 
   let userRegDate: Date | null = null;
   if (userCreatedAt) {
@@ -229,6 +246,8 @@ export function getRecommendationDates(
     today,
     genDateDay,
     genMonday,
+    currentCycleIndex,
+    cycleStartMonday,
     weekMonday,
     programGenDate: recommendation?.generated_at
       ? (() => {
@@ -254,7 +273,7 @@ export function resolveActiveRecommendationWeekIndex(
   const elapsed = Math.floor(
     (todayMonday.getTime() - genMonday.getTime()) / (7 * 24 * 60 * 60 * 1000)
   );
-  return Math.max(0, Math.min(weeks.length - 1, elapsed >= 0 ? elapsed : 0));
+  return elapsed >= 0 ? elapsed % weeks.length : 0;
 }
 
 function getDefaultFocus(rawType: string): string {
@@ -707,6 +726,83 @@ export function addExerciseToDay(
             reps: String(exercise.reps || '8-12'),
           },
         ],
+      };
+    });
+
+    return { ...week, days: nextDays };
+  });
+}
+
+export function syncDayExercises(
+  weeks: RecommendationWeek[],
+  weekIndex: number,
+  dayIndex: number,
+  selectedExercises: readonly {
+    id: string;
+    canonical_exercise_id?: string | null;
+    name: string;
+  }[]
+): RecommendationWeek[] {
+  return weeks.map((week, wIdx) => {
+    if (wIdx !== weekIndex) return week;
+    const days = Array.isArray(week.days) ? week.days : [];
+    if (dayIndex < 0 || dayIndex >= days.length) return week;
+
+    const selectedById = new Map<
+      string,
+      { id: string; canonical_exercise_id?: string | null; name: string }
+    >();
+    const selectedIdSet = new Set<string>();
+    for (const sel of selectedExercises) {
+      const selId = String(sel.id || '').trim();
+      const canonId = String(sel.canonical_exercise_id || '').trim();
+      if (selId) {
+        selectedIdSet.add(selId);
+        selectedById.set(selId, sel);
+      }
+      if (canonId) {
+        selectedIdSet.add(canonId);
+        selectedById.set(canonId, sel);
+      }
+    }
+
+    const nextDays = days.map((d, dIdx) => {
+      if (dIdx !== dayIndex) return d;
+      const exList = Array.isArray(d.exercises) ? d.exercises : [];
+      const keptIds = new Set<string>();
+      const keptExercises: RecommendationExercise[] = [];
+
+      for (const existing of exList) {
+        const existingId = resolveRecExerciseId(existing);
+        if (!existingId || !selectedIdSet.has(existingId)) continue;
+        keptIds.add(existingId);
+        const matchedSel = selectedById.get(existingId);
+        if (matchedSel?.id) keptIds.add(String(matchedSel.id));
+        if (matchedSel?.canonical_exercise_id) keptIds.add(String(matchedSel.canonical_exercise_id));
+        keptExercises.push(existing);
+      }
+
+      const appendedExercises: RecommendationExercise[] = [];
+      for (const sel of selectedExercises) {
+        const selId = String(sel.id || '').trim();
+        const canonId = String(sel.canonical_exercise_id || '').trim();
+        if ((selId && keptIds.has(selId)) || (canonId && keptIds.has(canonId))) {
+          continue;
+        }
+        if (!selId && !canonId) continue;
+        if (selId) keptIds.add(selId);
+        if (canonId) keptIds.add(canonId);
+        appendedExercises.push({
+          id: selId || canonId,
+          name: resolveRecExerciseName({ name: sel.name, id: selId || canonId }),
+          sets: 3,
+          reps: '8-12',
+        });
+      }
+
+      return {
+        ...d,
+        exercises: [...keptExercises, ...appendedExercises],
       };
     });
 

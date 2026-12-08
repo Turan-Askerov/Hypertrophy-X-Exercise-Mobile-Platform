@@ -6,6 +6,16 @@ import type { Workout, WorkoutCreate, WorkoutUpdate } from '@/types/workout';
 
 export const WORKOUTS_QUERY_KEY = ['workouts', 'list'];
 
+function sortWorkoutsDesc(list: Workout[]): Workout[] {
+  return [...list].sort((a, b) => {
+    const da = a.date || '';
+    const db = b.date || '';
+    if (db < da) return -1;
+    if (db > da) return 1;
+    return (b.id ?? 0) - (a.id ?? 0);
+  });
+}
+
 export function useWorkouts() {
   const queryClient = useQueryClient();
 
@@ -19,8 +29,16 @@ export function useWorkouts() {
 
   const saveMutation = useMutation({
     mutationFn: (newWorkout: WorkoutCreate) => workoutsApi.saveWorkout(newWorkout),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: WORKOUTS_QUERY_KEY });
+    onSuccess: (res) => {
+      if (res?.workout) {
+        const saved = res.workout;
+        queryClient.setQueryData<Workout[]>(WORKOUTS_QUERY_KEY, (prev) => {
+          const base = prev ? prev.filter((w) => w.id !== saved.id) : [];
+          return sortWorkoutsDesc([saved, ...base]);
+        });
+      } else {
+        queryClient.invalidateQueries({ queryKey: WORKOUTS_QUERY_KEY });
+      }
       queryClient.invalidateQueries({ queryKey: PROGRESS_KEY });
     },
   });
@@ -28,16 +46,30 @@ export function useWorkouts() {
   const updateMutation = useMutation({
     mutationFn: ({ id, data }: { id: number; data: WorkoutUpdate }) =>
       workoutsApi.updateWorkout(id, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: WORKOUTS_QUERY_KEY });
+    onSuccess: (res) => {
+      if (res?.workout) {
+        const updated = res.workout;
+        queryClient.setQueryData<Workout[]>(WORKOUTS_QUERY_KEY, (prev) => {
+          if (!prev) return [updated];
+          const found = prev.some((w) => w.id === updated.id);
+          const next = found
+            ? prev.map((w) => (w.id === updated.id ? updated : w))
+            : [updated, ...prev];
+          return sortWorkoutsDesc(next);
+        });
+      } else {
+        queryClient.invalidateQueries({ queryKey: WORKOUTS_QUERY_KEY });
+      }
       queryClient.invalidateQueries({ queryKey: PROGRESS_KEY });
     },
   });
 
   const deleteMutation = useMutation({
     mutationFn: (id: number) => workoutsApi.deleteWorkout(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: WORKOUTS_QUERY_KEY });
+    onSuccess: (_res, deletedId) => {
+      queryClient.setQueryData<Workout[]>(WORKOUTS_QUERY_KEY, (prev) =>
+        prev ? prev.filter((w) => w.id !== deletedId) : prev
+      );
       queryClient.invalidateQueries({ queryKey: PROGRESS_KEY });
     },
   });

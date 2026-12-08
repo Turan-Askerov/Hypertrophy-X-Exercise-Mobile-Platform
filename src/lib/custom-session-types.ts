@@ -1,3 +1,5 @@
+import { fastLowerTR } from "./tr-text.ts";
+
 export type DashboardPreferences = {
   schema_version?: number;
   pr_targets?: Record<string, number>;
@@ -48,7 +50,7 @@ export function normalizeSessionTypeLabel(raw: string): string {
 export function findBuiltInSessionType(raw: string): string | null {
   const clean = normalizeSessionTypeLabel(raw);
   if (!clean) return null;
-  return BUILTIN_SESSION_ALIASES[clean.toLocaleLowerCase('tr-TR')] ?? null;
+  return BUILTIN_SESSION_ALIASES[fastLowerTR(clean)] ?? null;
 }
 
 export function sanitizeCustomSessionTypes(rawTypes: unknown): string[] {
@@ -61,7 +63,7 @@ export function sanitizeCustomSessionTypes(rawTypes: unknown): string[] {
     const clean = normalizeSessionTypeLabel(item);
     if (!clean || clean.length > MAX_CUSTOM_SESSION_TYPE_LENGTH) continue;
     if (findBuiltInSessionType(clean) !== null) continue;
-    const key = clean.toLocaleLowerCase('tr-TR');
+    const key = fastLowerTR(clean);
     if (seen.has(key)) continue;
     seen.add(key);
     result.push(clean);
@@ -125,8 +127,8 @@ export function addCustomSessionTypeToList(
     return { nextTypes: current, selectedType: builtIn, didAdd: false };
   }
 
-  const key = clean.toLocaleLowerCase('tr-TR');
-  const existing = current.find((item) => item.toLocaleLowerCase('tr-TR') === key);
+  const key = fastLowerTR(clean);
+  const existing = current.find((item) => fastLowerTR(item) === key);
   if (existing) {
     return { nextTypes: current, selectedType: existing, didAdd: false };
   }
@@ -139,8 +141,8 @@ export function removeCustomSessionTypeFromList(
   current: string[],
   targetLabel: string,
 ): string[] {
-  const key = normalizeSessionTypeLabel(targetLabel).toLocaleLowerCase('tr-TR');
-  return current.filter((item) => item.toLocaleLowerCase('tr-TR') !== key);
+  const key = fastLowerTR(normalizeSessionTypeLabel(targetLabel));
+  return current.filter((item) => fastLowerTR(item) !== key);
 }
 
 export function renameCustomSessionTypeInList(
@@ -152,7 +154,7 @@ export function renameCustomSessionTypeInList(
   renamedTo: string;
   error?: string;
 } {
-  const oldKey = normalizeSessionTypeLabel(oldLabel).toLocaleLowerCase('tr-TR');
+  const oldKey = fastLowerTR(normalizeSessionTypeLabel(oldLabel));
   const cleanNew = normalizeSessionTypeLabel(rawNewLabel);
 
   if (!cleanNew) {
@@ -177,9 +179,9 @@ export function renameCustomSessionTypeInList(
     };
   }
 
-  const newKey = cleanNew.toLocaleLowerCase('tr-TR');
+  const newKey = fastLowerTR(cleanNew);
   const conflict = current.some((item) => {
-    const itemKey = item.toLocaleLowerCase('tr-TR');
+    const itemKey = fastLowerTR(item);
     return itemKey === newKey && itemKey !== oldKey;
   });
   if (conflict) {
@@ -191,7 +193,7 @@ export function renameCustomSessionTypeInList(
   }
 
   const nextTypes = current.map((item) =>
-    item.toLocaleLowerCase('tr-TR') === oldKey ? cleanNew : item,
+    fastLowerTR(item) === oldKey ? cleanNew : item,
   );
   return { nextTypes, renamedTo: cleanNew };
 }

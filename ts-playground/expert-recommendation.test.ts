@@ -13,6 +13,7 @@ import {
   removeExerciseFromDay,
   resolveActiveRecommendationWeekIndex,
   resolveSessionTargetMuscles,
+  syncDayExercises,
   updateExerciseSetsReps,
 } from '../src/lib/expert-recommendation.ts';
 import type { Exercise } from '../src/types/exercise.ts';
@@ -463,5 +464,98 @@ assert.equal(
   true,
   'Her iki tercih de doluysa girişe izin verilmeli'
 );
+
+// 6. Döngüsel hafta yenileme (1 haftalık ve çok haftalık programlar Pazar bitiminde otomatik döner)
+const oneWeekRec: ExpertRecommendation = {
+  ...sampleRecommendation,
+  generated_at: '2026-12-01T10:00:00Z', // Salı -> genMonday = 2026-11-30
+  duration_weeks: 1,
+  weeks: [sampleRecommendation.weeks![0]],
+};
+const wedNextCycle = new Date('2026-12-09T12:00:00Z'); // Çarşamba -> 2. döngü (todayMonday = 2026-12-07)
+assert.equal(
+  resolveActiveRecommendationWeekIndex(oneWeekRec, '2026-11-01T00:00:00Z', wedNextCycle),
+  0
+);
+const cycle1Dates = getRecommendationDates(oneWeekRec, 0, '2026-11-01T00:00:00Z', wedNextCycle);
+assert.equal(cycle1Dates.currentCycleIndex, 1);
+assert.equal(cycle1Dates.weekMonday.getFullYear(), 2026);
+assert.equal(cycle1Dates.weekMonday.getMonth(), 11);
+assert.equal(cycle1Dates.weekMonday.getDate(), 7);
+
+const wedStateNextCycle = computeDayTrackingState(
+  oneWeekRec.weeks![0].days![2],
+  2,
+  0,
+  oneWeekRec,
+  [],
+  'tracking',
+  '2026-11-01T00:00:00Z',
+  wedNextCycle
+);
+assert.equal(wedStateNextCycle.dateIso, '2026-12-09');
+assert.equal(wedStateNextCycle.status, 'today');
+
+const thuStateNextCycle = computeDayTrackingState(
+  oneWeekRec.weeks![0].days![3],
+  3,
+  0,
+  oneWeekRec,
+  [],
+  'tracking',
+  '2026-11-01T00:00:00Z',
+  wedNextCycle
+);
+assert.equal(thuStateNextCycle.dateIso, '2026-12-10');
+assert.equal(thuStateNextCycle.status, 'upcoming');
+
+const sunStateNextCycle = computeDayTrackingState(
+  oneWeekRec.weeks![0].days![6],
+  6,
+  0,
+  oneWeekRec,
+  [],
+  'tracking',
+  '2026-11-01T00:00:00Z',
+  wedNextCycle
+);
+assert.equal(sunStateNextCycle.dateIso, '2026-12-13');
+assert.equal(sunStateNextCycle.status, 'rest');
+
+// 2 haftalık programda 3. haftanın Pazartesi günü (2026-12-14) otomatik 1. haftaya döner
+const monTwoWeekRollover = new Date('2026-12-14T12:00:00Z');
+assert.equal(
+  resolveActiveRecommendationWeekIndex(sampleRecommendation, '2026-11-01T00:00:00Z', monTwoWeekRollover),
+  0
+);
+const twoWeekCycleDates0 = getRecommendationDates(
+  sampleRecommendation,
+  0,
+  '2026-11-01T00:00:00Z',
+  monTwoWeekRollover
+);
+const twoWeekCycleDates1 = getRecommendationDates(
+  sampleRecommendation,
+  1,
+  '2026-11-01T00:00:00Z',
+  monTwoWeekRollover
+);
+assert.equal(twoWeekCycleDates0.currentCycleIndex, 1);
+assert.equal(twoWeekCycleDates0.weekMonday.getDate(), 14);
+assert.equal(twoWeekCycleDates1.weekMonday.getDate(), 21);
+
+// 7. syncDayExercises mevcut set/tekrarları koruyup toplu ekleme & çıkarma yapar
+const synced = syncDayExercises(updatedSets, 0, 0, [
+  { id: 'incline_db', name: 'Incline Dumbbell Press' }, // özel 5x5-8 korunmalı
+  { id: 'cable_fly', canonical_exercise_id: 'cable_fly', name: 'Cable Fly' },
+  { id: 'cable_fly_alias', canonical_exercise_id: 'cable_fly', name: 'Cable Fly' }, // duplicate eklenmemeli
+]);
+assert.equal(synced[0].days[0].exercises?.length, 2);
+assert.equal(synced[0].days[0].exercises?.[0]?.id, 'incline_db');
+assert.equal(synced[0].days[0].exercises?.[0]?.sets, 5);
+assert.equal(synced[0].days[0].exercises?.[0]?.reps, '5-8');
+assert.equal(synced[0].days[0].exercises?.[1]?.id, 'cable_fly');
+assert.equal(synced[0].days[0].exercises?.[1]?.sets, 3);
+assert.equal(synced[0].days[0].exercises?.[1]?.reps, '8-12');
 
 console.log('expert-recommendation testleri geçti ✅');

@@ -40,11 +40,13 @@ import { expertApi } from '@/api/expert';
 import { CoachThinkingPanel } from '@/components/expert/coach-thinking-panel';
 import { RichCoachMessage } from '@/components/expert/rich-coach-message';
 import { ExpertPreferencesGateCard } from '@/components/expert/preferences-gate';
+import { ConfirmDialog } from '@/components/ui/alert-panels';
 import { TopNeonToast, type TopNeonToastTone } from '@/components/ui/top-neon-toast';
 import { useFeedback } from '@/providers/feedback-provider';
 import { getUserErrorInfo, getUserErrorMessage } from '@/lib/user-error';
 import { useAIChatSessionDetail, useAIChatSessions } from '@/hooks/use-ai-chats';
 import { useAIMemory } from '@/hooks/use-ai-memory';
+import { useExercises } from '@/hooks/use-exercises';
 import { useExpertData } from '@/hooks/use-expert';
 import { useNutrition } from '@/hooks/use-nutrition';
 import { useBodyMeasurements, useUser } from '@/hooks/use-user';
@@ -82,7 +84,11 @@ import {
   extractCoachMemoryOperations,
   formatMemoryBadgeLabel,
 } from '@/lib/ai-memory';
-import { parseCoachMessage } from '@/lib/ai-rich-message';
+import {
+  buildProgramProposalFingerprint,
+  parseCoachMessage,
+  type ProgramProposalBlockData,
+} from '@/lib/ai-rich-message';
 import {
   buildUserTrainingContext,
   formatTrainingContextForPrompt,
@@ -477,7 +483,12 @@ function NutritionToggleIcon({ color = C.emeraldLight, size = 16 }: { color?: st
 export default function ExpertAnalysisScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { expertData, isLoading: expertLoading } = useExpertData();
+  const {
+    expertData,
+    isLoading: expertLoading,
+    importRecommendationMutation,
+  } = useExpertData();
+  const { exercises: exercisesCatalog } = useExercises();
   const { workouts } = useWorkouts();
   const { user } = useUser();
   const { history: nutritionHistory, todayLog } = useNutrition();
@@ -552,6 +563,11 @@ export default function ExpertAnalysisScreen() {
   const [chatToDelete, setChatToDelete] = useState<SidebarChatItem | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [coachStyleModalOpen, setCoachStyleModalOpen] = useState(false);
+  const [pendingImportProposal, setPendingImportProposal] =
+    useState<ProgramProposalBlockData | null>(null);
+  const [importingProgramFingerprint, setImportingProgramFingerprint] = useState<string | null>(
+    null
+  );
   const { showErrorNotice } = useFeedback();
   const [toastState, setToastState] = useState<{
     visible: boolean;
@@ -834,11 +850,13 @@ export default function ExpertAnalysisScreen() {
       nutritionHistory,
       todayNutrition: todayLog,
       bodyMeasurements,
+      exercisesCatalog,
     });
     return formatTrainingContextForPrompt(ctx);
   }, [
     analysisRange,
     bodyMeasurements,
+    exercisesCatalog,
     expertData,
     includeHealthContext,
     includeNutritionContext,
@@ -851,6 +869,83 @@ export default function ExpertAnalysisScreen() {
     user,
     workouts,
   ]);
+
+  const appliedProgramFingerprint = useMemo(
+    () => buildProgramProposalFingerprint(expertData?.recommendation),
+    [expertData?.recommendation]
+  );
+
+  const executeImportProgramProposal = useCallback(
+    async (proposal: ProgramProposalBlockData) => {
+      if (importRecommendationMutation.isPending) return;
+      const fp = buildProgramProposalFingerprint(proposal);
+      setImportingProgramFingerprint(fp || null);
+      try {
+        await importRecommendationMutation.mutateAsync({
+          name: proposal.name,
+          duration_weeks: proposal.duration_weeks,
+          ...(proposal.summary ? { summary: proposal.summary } : {}),
+          source: 'ai_coach',
+          weeks: proposal.weeks.map((week) => ({
+            label: week.label,
+            days: week.days.map((day) => ({
+              day: day.day,
+              type: day.type,
+              focus: day.focus,
+              isRest: day.isRest,
+              exercises: day.exercises.map((ex) => ({
+                ...(ex.id ? { id: ex.id } : {}),
+                name: ex.name,
+                sets: ex.sets,
+                reps: ex.reps,
+              })),
+            })),
+          })),
+        });
+        setPendingImportProposal(null);
+        showToast({
+          title: 'Program Eklendi',
+          message: `"${proposal.name}" uzman önerisine eklendi.`,
+          tone: 'success',
+        });
+      } catch (err: unknown) {
+        setPendingImportProposal(null);
+        showToast({
+          title: 'Program Eklenemedi',
+          message: getUserErrorMessage(
+            err,
+            'Program uzman önerisine eklenirken bir hata oluştu.'
+          ),
+          tone: 'error',
+        });
+      } finally {
+        setImportingProgramFingerprint(null);
+      }
+    },
+    [importRecommendationMutation, showToast]
+  );
+
+  const handleRequestImportProgram = useCallback(
+    (proposal: ProgramProposalBlockData) => {
+      if (importRecommendationMutation.isPending) return;
+      const hasExistingRecommendation = Boolean(expertData?.recommendation?.weeks?.length);
+      if (hasExistingRecommendation) {
+        setPendingImportProposal(proposal);
+        return;
+      }
+      void executeImportProgramProposal(proposal);
+    },
+    [
+      executeImportProgramProposal,
+      expertData?.recommendation?.weeks?.length,
+      importRecommendationMutation.isPending,
+    ]
+  );
+
+  const handleOpenExpertRecommendation = useCallback(() => {
+    setReopenAISettingsPanelOnReturn(false);
+    router.push('/(app)/expert/recommendation' as never);
+  }, [router]);
 
   const effectiveCreds = useMemo(() => resolveEffectiveCredentials(aiConfig), [aiConfig]);
   const hasApiKeyReady = effectiveCreds.apiKey.length > 0;
@@ -2150,6 +2245,10 @@ export default function ExpertAnalysisScreen() {
                                 content={msg.content}
                                 isStreaming={isMsgStreaming}
                                 animate={msg.id === animatingMessageId}
+                                onImportProgramProposal={handleRequestImportProgram}
+                                onOpenExpertRecommendation={handleOpenExpertRecommendation}
+                                appliedProgramFingerprint={appliedProgramFingerprint}
+                                importingProgramFingerprint={importingProgramFingerprint}
                                 onDone={() =>
                                   setAnimatingMessageId((curr) =>
                                     curr === msg.id ? null : curr
@@ -3058,8 +3157,38 @@ export default function ExpertAnalysisScreen() {
       </Modal>
       ) : null}
 
+      <ConfirmDialog
+        visible={Boolean(pendingImportProposal)}
+        title="Mevcut Uzman Önerisi Değiştirilsin mi?"
+        message={
+          pendingImportProposal
+            ? `Mevcut uzman önerisi programın yerine "${pendingImportProposal.name}" (${pendingImportProposal.duration_weeks} haftalık) programı kaydedilecek.`
+            : ''
+        }
+        cancelText="Vazgeç"
+        confirmText="Onayla"
+        confirmTone="success"
+        busy={importRecommendationMutation.isPending}
+        onCancel={() => {
+          if (!importRecommendationMutation.isPending) {
+            setPendingImportProposal(null);
+          }
+        }}
+        onConfirm={() => {
+          if (pendingImportProposal) {
+            void executeImportProgramProposal(pendingImportProposal);
+          }
+        }}
+      />
+
       <TopNeonToast
-        visible={toastState.visible && !drawerOpen && !settingsOpen && !coachStyleModalOpen}
+        visible={
+          toastState.visible &&
+          !drawerOpen &&
+          !settingsOpen &&
+          !coachStyleModalOpen &&
+          !pendingImportProposal
+        }
         title={toastState.title}
         message={toastState.message}
         tone={toastState.tone}

@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { type MutableRefObject, useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 import { AppColors } from '@/constants/theme';
 
 export type WorkoutTimerBarProps = {
-  seconds: number;
+  seconds?: number;
+  elapsedSecondsRef?: MutableRefObject<number>;
   hasStarted: boolean;
   isRunning: boolean;
   onStart: () => void;
@@ -40,6 +41,7 @@ export function formatDurationHuman(totalSeconds: number): string {
 
 export const WorkoutTimerBar = React.memo(function WorkoutTimerBar({
   seconds,
+  elapsedSecondsRef,
   hasStarted,
   isRunning,
   onStart,
@@ -47,7 +49,41 @@ export const WorkoutTimerBar = React.memo(function WorkoutTimerBar({
   onFinish,
   onReset,
 }: WorkoutTimerBarProps) {
-  const timeFormatted = formatDuration(seconds);
+  const [internalSeconds, setInternalSeconds] = useState(seconds ?? 0);
+  const startTimeRef = useRef<number | null>(null);
+  const pausedSecondsRef = useRef<number>(seconds ?? 0);
+
+  useEffect(() => {
+    if (!elapsedSecondsRef) {
+      return;
+    }
+    if (!hasStarted || !isRunning) {
+      return;
+    }
+
+    startTimeRef.current = Date.now() - pausedSecondsRef.current * 1000;
+    const interval = setInterval(() => {
+      if (startTimeRef.current !== null) {
+        const elapsed = Math.floor((Date.now() - startTimeRef.current) / 1000);
+        pausedSecondsRef.current = elapsed;
+        elapsedSecondsRef.current = elapsed;
+        setInternalSeconds(elapsed);
+      }
+    }, 1000);
+
+    return () => {
+      if (startTimeRef.current !== null) {
+        const elapsed = Math.floor((Date.now() - startTimeRef.current) / 1000);
+        pausedSecondsRef.current = elapsed;
+        elapsedSecondsRef.current = elapsed;
+      }
+      clearInterval(interval);
+    };
+  }, [elapsedSecondsRef, hasStarted, isRunning]);
+
+  const timeFormatted = formatDuration(
+    elapsedSecondsRef ? internalSeconds : (seconds ?? internalSeconds)
+  );
 
   return (
     <View style={styles.container}>

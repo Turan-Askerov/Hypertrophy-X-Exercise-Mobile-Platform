@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { expertApi } from '@/api/expert';
+import { USER_QUERY_KEY } from '@/hooks/use-user';
 import type {
   ExpertDataState,
   GenerateRecommendationRequest,
+  ImportRecommendationRequest,
   ReorderRecommendationRequest,
   ReplaceRecommendationExerciseRequest,
   SaveDomsRequest,
@@ -11,8 +13,10 @@ import type {
   SaveGymRequest,
   SaveInjuryRequest,
   SaveMovementPreferencesRequest,
+  TargetMuscles,
   UpdateDomsEntryRequest,
 } from '@/types/expert';
+import type { User } from '@/types/user';
 
 export const EXPERT_DATA_QUERY_KEY = ['expert', 'data'];
 
@@ -177,6 +181,36 @@ export function useExpertData() {
     },
   });
 
+  const importRecommendationMutation = useMutation({
+    mutationFn: (data: ImportRecommendationRequest) => expertApi.importRecommendation(data),
+    onSuccess: (response) => {
+      queryClient.setQueryData<ExpertDataState | undefined>(EXPERT_DATA_QUERY_KEY, (prev) => {
+        if (!prev) return prev;
+        const prefsTargetMuscles =
+          response.dashboard_preferences &&
+          typeof response.dashboard_preferences.target_muscles === 'object' &&
+          response.dashboard_preferences.target_muscles !== null
+            ? (response.dashboard_preferences.target_muscles as TargetMuscles)
+            : undefined;
+        return {
+          ...prev,
+          recommendation: response.recommendation,
+          ...(prefsTargetMuscles ? { target_muscles: prefsTargetMuscles } : {}),
+        };
+      });
+      if (response.dashboard_preferences) {
+        queryClient.setQueryData<User | undefined>(USER_QUERY_KEY, (prev) =>
+          prev
+            ? {
+                ...prev,
+                dashboard_preferences: JSON.stringify(response.dashboard_preferences),
+              }
+            : prev
+        );
+      }
+    },
+  });
+
   const reorderRecommendationMutation = useMutation({
     mutationFn: (data: ReorderRecommendationRequest) => expertApi.reorderRecommendation(data),
     onSuccess: (response) => {
@@ -213,6 +247,7 @@ export function useExpertData() {
     updateInjuryMutation,
     deleteInjuryMutation,
     generateRecommendationMutation,
+    importRecommendationMutation,
     reorderRecommendationMutation,
     replaceRecommendationExerciseMutation,
   };

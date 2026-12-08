@@ -472,7 +472,7 @@ test('buildCoachSystemPrompt covers all 3 tones, hx-block schemas, hypertrophy-o
   const legacySci = buildCoachSystemPrompt({ coachTone: 'scientific' });
   assert.match(legacySci, /KOÇ TAVRI \(DESTEKLEYİCİ\)/);
 
-  for (const blockType of ['kpi_row', 'bar_chart', 'line_chart', 'comparison', 'action_plan']) {
+  for (const blockType of ['kpi_row', 'bar_chart', 'line_chart', 'comparison', 'action_plan', 'program_proposal']) {
     assert.ok(simpleSupportivePrompt.includes(blockType), `Expected schema for ${blockType}`);
   }
   assert.match(simpleSupportivePrompt, /```hx-block```/);

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  buildProgramProposalFingerprint,
+  normalizeProgramProposalBlock,
   parseCoachMessage,
   parseInlineRuns,
   type ActionPlanBlockData,
@@ -9,9 +11,11 @@ import {
   type ComparisonBlockData,
   type KpiRowBlockData,
   type LineChartBlockData,
+  type ProgramProposalBlockData,
   type RichTableBlock,
   type VisualPlaceholderBlock,
 } from '../src/lib/ai-rich-message.ts';
+import type { ExpertRecommendation } from '../src/types/expert.ts';
 
 test('empty and whitespace inputs return empty block array', () => {
   assert.deepEqual(parseCoachMessage(''), []);
@@ -324,4 +328,278 @@ test('streaming parser shows visual placeholder during unclosed hx-block and mor
   const completedBlocks = parseCoachMessage(completedRaw, { isStreaming: true });
   assert.equal(completedBlocks.length, 2);
   assert.equal(completedBlocks[1].type, 'bar_chart');
+});
+
+test('parses and normalizes program_proposal blocks with compact rest days, weekday mapping, and clamping', () => {
+  const raw = [
+    'İşte sana özel 2 haftalık program:',
+    '',
+    '```hx-block',
+    JSON.stringify({
+      type: 'program_proposal',
+      name: '  Üst / Alt Hipertrofi  ',
+      duration_weeks: 9,
+      summary: 'Öncelikli göğüs ve sırt hacmi.',
+      weeks: [
+        {
+          label: '1. Hafta',
+          days: [
+            {
+              day: 'Pazartesi',
+              type: 'Upper A',
+              focus: 'Göğüs & Sırt',
+              isRest: false,
+              exercises: [
+                { id: 'incline_db_press', name: 'Incline Dumbbell Press', sets: 25, reps: ' 8-10 ' },
+                { name: 'Barbell Row', sets: 0, reps: '' },
+                { name: 'Lat Pulldown' },
+              ],
+            },
+            { day: 'Salı', isRest: true },
+            {
+              day: 'Perşembe',
+              type: 'Lower A',
+              focus: 'Quadriceps & Hamstring',
+              exercises: [{ id: 'back_squat', name: 'Back Squat', sets: 4, reps: 6 }],
+            },
+          ],
+        },
+        {
+          days: [
+            {
+              day: 'Friday',
+              type: 'Full Body',
+              exercises: [{ id: 'rdl', name: 'Romanian Deadlift', sets: 3, reps: '8-12' }],
+            },
+          ],
+        },
+      ],
+    }),
+    '```',
+  ].join('\n');
+
+  const blocks = parseCoachMessage(raw);
+  assert.equal(blocks.length, 2);
+  assert.equal(blocks[1].type, 'program_proposal');
+
+  const proposal = blocks[1] as ProgramProposalBlockData;
+  assert.equal(proposal.name, 'Üst / Alt Hipertrofi');
+  assert.equal(proposal.duration_weeks, 2);
+  assert.equal(proposal.summary, 'Öncelikli göğüs ve sırt hacmi.');
+  assert.equal(proposal.weeks.length, 2);
+
+  // Week 1: 7 fixed Turkish weekdays, omitted days filled as rest days
+  assert.equal(proposal.weeks[0].days.length, 7);
+  assert.deepEqual(
+    proposal.weeks[0].days.map((d) => d.day),
+    ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar']
+  );
+
+  // Monday exercises clamped & normalized
+  const monday = proposal.weeks[0].days[0];
+  assert.equal(monday.isRest, false);
+  assert.equal(monday.exercises.length, 3);
+  assert.deepEqual(monday.exercises[0], {
+    id: 'incline_db_press',
+    name: 'Incline Dumbbell Press',
+    sets: 20,
+    reps: '8-10',
+  });
+  assert.deepEqual(monday.exercises[1], {
+    name: 'Barbell Row',
+    sets: 1,
+    reps: '8-12',
+  });
+  assert.deepEqual(monday.exercises[2], {
+    name: 'Lat Pulldown',
+    sets: 3,
+    reps: '8-12',
+  });
+
+  // Compact Tuesday rest day normalized cleanly + Wednesday auto-filled rest day
+  assert.equal(proposal.weeks[0].days[1].isRest, true);
+  assert.equal(proposal.weeks[0].days[1].type, 'Dinlenme');
+  assert.deepEqual(proposal.weeks[0].days[1].exercises, []);
+  assert.equal(proposal.weeks[0].days[2].isRest, true);
+  assert.equal(proposal.weeks[0].days[2].day, 'Çarşamba');
+
+  // Week 2: fallback label + English weekday "Friday" mapped to Cuma (index 4)
+  assert.equal(proposal.weeks[1].label, '2. Hafta');
+  assert.equal(proposal.weeks[1].days[4].day, 'Cuma');
+  assert.equal(proposal.weeks[1].days[4].isRest, false);
+  assert.equal(proposal.weeks[1].days[4].exercises[0].id, 'rdl');
+});
+
+test('streaming parser emits program_proposal placeholder while unclosed', () => {
+  const partialRaw = [
+    'Program taslağın hazır:',
+    '',
+    '```hx-block',
+    '{"type":"program_proposal","name":"4 Günlük Upper Lower","duration_weeks":2,"weeks":[{"label":"1. Hafta"',
+  ].join('\n');
+
+  const blocks = parseCoachMessage(partialRaw, { isStreaming: true });
+  assert.equal(blocks.length, 2);
+  assert.equal(blocks[1].type, 'visual_placeholder');
+  const placeholder = blocks[1] as VisualPlaceholderBlock;
+  assert.equal(placeholder.kind, 'program_proposal');
+  assert.equal(placeholder.title, '4 Günlük Upper Lower');
+  assert.match(placeholder.label, /programı hazırlanıyor/i);
+});
+
+test('rejects invalid program_proposal blocks including 0 total exercises', () => {
+  assert.equal(normalizeProgramProposalBlock(null), null);
+  assert.equal(normalizeProgramProposalBlock({ type: 'program_proposal', name: 'Boş', weeks: [] }), null);
+
+  const zeroExerciseRaw = [
+    '```hx-block',
+    JSON.stringify({
+      type: 'program_proposal',
+      name: 'Sadece Dinlenme',
+      duration_weeks: 1,
+      weeks: [
+        {
+          label: '1. Hafta',
+          days: [
+            { day: 'Pazartesi', isRest: true },
+            { day: 'Salı', isRest: false, exercises: [{ name: '   ' }] },
+          ],
+        },
+      ],
+    }),
+    '```',
+  ].join('\n');
+
+  const blocks = parseCoachMessage(zeroExerciseRaw);
+  assert.equal(blocks.length, 0);
+});
+
+test('buildProgramProposalFingerprint matches identically between ProgramProposalBlockData and ExpertRecommendation', () => {
+  const proposal = normalizeProgramProposalBlock({
+    type: 'program_proposal',
+    name: '  İtiş Çekiş Bacak (PPL)  ',
+    duration_weeks: 2,
+    weeks: [
+      {
+        label: '1. Hafta',
+        days: [
+          {
+            day: 'Pazartesi',
+            type: 'Push',
+            focus: 'Göğüs, Omuz',
+            isRest: false,
+            exercises: [
+              { id: 'bench_press', name: 'Bench Press', sets: 4, reps: '6-8' },
+              { name: 'Lateral Raise', sets: 3, reps: '12-15' },
+            ],
+          },
+          { day: 'Salı', isRest: true },
+        ],
+      },
+      {
+        label: '2. Hafta',
+        days: [
+          {
+            day: 'Çarşamba',
+            type: 'Pull',
+            exercises: [{ id: 'pull_up', name: 'Pull Up', sets: 3, reps: '8-10' }],
+          },
+        ],
+      },
+    ],
+  });
+  assert.ok(proposal);
+
+  const persistedRecommendation: ExpertRecommendation = {
+    name: 'İtiş Çekiş Bacak (PPL)',
+    duration_weeks: 2,
+    days_per_week: 2,
+    generated_at: '2026-12-09T00:00:00Z',
+    weeks: [
+      {
+        label: '1. Hafta',
+        days: [
+          {
+            day_id: 'week-1-day-1',
+            slot_id: 'week-1-day-1',
+            content_id: 'week-1-content-1',
+            day: 'Pazartesi',
+            type: 'Push',
+            focus: 'Göğüs, Omuz',
+            isRest: false,
+            exercises: [
+              {
+                id: 'bench_press',
+                exercise_id: 'bench_press',
+                name: 'Bench Press',
+                exercise_name: 'Bench Press',
+                sets: '4' as unknown as number,
+                reps: '6-8',
+              },
+              {
+                id: 'lateral_raise',
+                exercise_id: 'lateral_raise',
+                name: 'Lateral Raise',
+                sets: 3,
+                reps: '12-15',
+              },
+            ],
+          },
+          { day: 'Salı', type: 'Rest Day', focus: 'Toparlanma', isRest: true, exercises: [] },
+          { day: 'Çarşamba', type: 'Rest Day', isRest: true, exercises: [] },
+          { day: 'Perşembe', type: 'Rest Day', isRest: true, exercises: [] },
+          { day: 'Cuma', type: 'Rest Day', isRest: true, exercises: [] },
+          { day: 'Cumartesi', type: 'Rest Day', isRest: true, exercises: [] },
+          { day: 'Pazar', type: 'Rest Day', isRest: true, exercises: [] },
+        ],
+      },
+      {
+        label: '2. Hafta',
+        days: [
+          { day: 'Pazartesi', type: 'Rest Day', isRest: true, exercises: [] },
+          { day: 'Salı', type: 'Rest Day', isRest: true, exercises: [] },
+          {
+            day: 'Çarşamba',
+            type: 'Pull',
+            isRest: false,
+            exercises: [{ id: 'pull_up', name: 'Pull Up', sets: 3, reps: '8-10' }],
+          },
+          { day: 'Perşembe', type: 'Rest Day', isRest: true, exercises: [] },
+          { day: 'Cuma', type: 'Rest Day', isRest: true, exercises: [] },
+          { day: 'Cumartesi', type: 'Rest Day', isRest: true, exercises: [] },
+          { day: 'Pazar', type: 'Rest Day', isRest: true, exercises: [] },
+        ],
+      },
+    ],
+  };
+
+  const fpProposal = buildProgramProposalFingerprint(proposal);
+  const fpPersisted = buildProgramProposalFingerprint(persistedRecommendation);
+  assert.ok(fpProposal.length > 0);
+  assert.equal(fpProposal, fpPersisted);
+
+  // Modifying sets, reps, or exercise changes the fingerprint
+  const modifiedRec: ExpertRecommendation = {
+    ...persistedRecommendation,
+    weeks: [
+      {
+        ...persistedRecommendation.weeks[0],
+        days: persistedRecommendation.weeks[0].days.map((d, idx) =>
+          idx === 0
+            ? {
+                ...d,
+                exercises: [
+                  { id: 'bench_press', name: 'Bench Press', sets: 5, reps: '6-8' },
+                  { id: 'lateral_raise', name: 'Lateral Raise', sets: 3, reps: '12-15' },
+                ],
+              }
+            : d
+        ),
+      },
+      persistedRecommendation.weeks[1],
+    ],
+  };
+  assert.notEqual(buildProgramProposalFingerprint(modifiedRec), fpProposal);
+  assert.equal(buildProgramProposalFingerprint(null), '');
+  assert.equal(buildProgramProposalFingerprint(undefined), '');
 });

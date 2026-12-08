@@ -4,6 +4,7 @@ import type { ApiCaller } from "./create-auth-api.ts";
 export type SaveWorkoutResponse = {
   id: number;
   message?: string;
+  workout?: Workout | null;
   [key: string]: unknown;
 };
 
@@ -16,6 +17,7 @@ export type DeleteWorkoutResponse = {
 export type UpdateWorkoutResponse = {
   success?: boolean;
   message?: string;
+  workout?: Workout | null;
   [key: string]: unknown;
 };
 

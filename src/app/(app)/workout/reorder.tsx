@@ -17,6 +17,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Svg, { Path } from 'react-native-svg';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import { EmptyState } from '@/components/ui/empty-state';
@@ -29,6 +30,14 @@ import type { ExerciseEntry } from '@/types/workout';
 const CARD_HEIGHT = 64;
 const CARD_GAP = 10;
 const SLOT_HEIGHT = CARD_HEIGHT + CARD_GAP;
+
+function BackIcon({ color = '#F8FAFC', size = 20 }: { color?: string; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
+      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M15 19l-7-7 7-7" />
+    </Svg>
+  );
+}
 
 // ─── TEKİL KART BİLEŞENİ (Akıcı Pan & Spring Animasyonlu) ───
 type ReorderCardItemProps = {
@@ -301,8 +310,9 @@ export default function ReorderExercisesScreen() {
             onPress={handleGoBack}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             activeOpacity={0.7}
+            accessibilityLabel="Geri dön"
           >
-            <Text style={styles.backBtnText}>Geri</Text>
+            <BackIcon color="#F8FAFC" size={20} />
           </TouchableOpacity>
 
           <View style={styles.headerTitleWrap}>
@@ -391,13 +401,14 @@ export default function ReorderExercisesScreen() {
         </View>
 
         {/* ─── EKRANIN ORTASINDA ONAY PANOSU (MODAL) ─── */}
-        <Modal
-          visible={deleteTarget !== null}
-          transparent
-          animationType="fade"
-          onRequestClose={() => setDeleteTarget(null)}
-          statusBarTranslucent
-        >
+        {deleteTarget !== null ? (
+          <Modal
+            visible
+            transparent
+            animationType="fade"
+            onRequestClose={() => setDeleteTarget(null)}
+            statusBarTranslucent
+          >
           <View style={styles.modalOverlay}>
             <Pressable
               style={styles.modalBackdrop}
@@ -437,6 +448,7 @@ export default function ReorderExercisesScreen() {
             </View>
           </View>
         </Modal>
+        ) : null}
       </View>
     </SafeAreaView>
   );
@@ -461,17 +473,14 @@ const styles = StyleSheet.create({
     backgroundColor: '#0C101D',
   },
   backBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
-  },
-  backBtnText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#CBD5E1',
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   headerTitleWrap: {
     alignItems: 'center',
@@ -489,7 +498,7 @@ const styles = StyleSheet.create({
     color: '#A855F7',
   },
   headerSpacer: {
-    width: 44,
+    width: 38,
   },
   hintBanner: {
     paddingHorizontal: Spacing.three,

@@ -60,7 +60,7 @@ export function SupersetPickerSheet({
         toValue: 1,
         duration: 250,
         easing: Easing.out(Easing.cubic),
-        useNativeDriver: false,
+        useNativeDriver: true,
       }),
       Animated.spring(translateY, {
         toValue: 0,
@@ -69,7 +69,7 @@ export function SupersetPickerSheet({
         stiffness: 220,
         restDisplacementThreshold: 0.1,
         restSpeedThreshold: 0.1,
-        useNativeDriver: false,
+        useNativeDriver: true,
       }),
     ]).start();
   }, [backdropAnim, estimatedSheetHeight, sheetHeight, translateY]);
@@ -80,13 +80,13 @@ export function SupersetPickerSheet({
         toValue: sheetHeight || estimatedSheetHeight,
         duration: 220,
         easing: Easing.bezier(0.25, 0.1, 0.25, 1),
-        useNativeDriver: false,
+        useNativeDriver: true,
       }),
       Animated.timing(backdropAnim, {
         toValue: 0,
         duration: 180,
         easing: Easing.out(Easing.quad),
-        useNativeDriver: false,
+        useNativeDriver: true,
       }),
     ]).start(({ finished }) => {
       if (finished) {
@@ -135,13 +135,13 @@ export function SupersetPickerSheet({
                 damping: 22,
                 mass: 0.8,
                 stiffness: 240,
-                useNativeDriver: false,
+                useNativeDriver: true,
               }),
               Animated.timing(backdropAnim, {
                 toValue: 1,
                 duration: 160,
                 easing: Easing.out(Easing.quad),
-                useNativeDriver: false,
+                useNativeDriver: true,
               }),
             ]).start();
           }
@@ -149,6 +149,8 @@ export function SupersetPickerSheet({
       }),
     [backdropAnim, closeSheet, sheetHeight, translateY]
   );
+
+  if (!visible) return null;
 
   return (
     <Modal

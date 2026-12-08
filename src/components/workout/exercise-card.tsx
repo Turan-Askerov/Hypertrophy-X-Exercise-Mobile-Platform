@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Animated, {
   Easing,
@@ -24,21 +24,15 @@ import type { ExerciseEntry, SetData } from '@/types/workout';
 export type ExerciseCardProps = {
   entry: ExerciseEntry;
   index: number;
-  totalExercises: number;
-  allExercises?: ExerciseEntry[];
   draftSlot?: WorkoutDraftSlot;
-  onUpdate: (updated: ExerciseEntry) => void;
-  onRemove: () => void;
-  onMoveUp?: () => void;
-  onMoveDown?: () => void;
+  onUpdate: (index: number, updated: ExerciseEntry) => void;
+  onRemove: (index: number) => void;
   onTriggerRestTimer?: () => void;
 };
 
 export const ExerciseCard = React.memo(function ExerciseCard({
   entry,
   index,
-  totalExercises,
-  allExercises,
   draftSlot = 'create',
   onUpdate,
   onRemove,
@@ -49,93 +43,110 @@ export const ExerciseCard = React.memo(function ExerciseCard({
   const [optionsSheetVisible, setOptionsSheetVisible] = useState(false);
   const [supersetSheetVisible, setSupersetSheetVisible] = useState(false);
 
-  const sets = entry.sets_data ?? [];
+  const sets = entry.sets_data;
 
-  const handleSetChange = (setIdx: number, updatedSet: SetData) => {
-    const nextSets = sets.map((s) => ({ ...s }));
-    const oldSet = sets[setIdx];
-    nextSets[setIdx] = {
-      ...updatedSet,
-      _id: oldSet._id || updatedSet._id || generateSetId(),
-    };
+  const handleSetChange = useCallback(
+    (setIdx: number, updatedSet: SetData) => {
+      const currentSets = entry.sets_data ?? [];
+      const oldSet = currentSets[setIdx];
+      if (!oldSet) return;
 
-    // Web sürümündeki otomatik yayılım (auto-propagation) mantığı:
-    // Bir sette (özellikle 1. sette) ağırlık, tekrar veya RİR değiştirildiğinde;
-    // alttaki henüz özel değer girilmemiş (eski değerle aynı veya boş/0 olan) setler de aynı değere güncellenir.
-    const weightChanged = updatedSet.weight_kg !== oldSet.weight_kg;
-    const repsChanged = updatedSet.reps !== oldSet.reps;
-    const rirChanged = updatedSet.rir !== oldSet.rir;
+      const nextSets = currentSets.map((s) => ({ ...s }));
+      nextSets[setIdx] = {
+        ...updatedSet,
+        _id: oldSet._id || updatedSet._id || generateSetId(),
+      };
 
-    for (let i = setIdx + 1; i < nextSets.length; i++) {
-      if (weightChanged) {
-        if (nextSets[i].weight_kg === oldSet.weight_kg || nextSets[i].weight_kg === 0) {
-          nextSets[i].weight_kg = updatedSet.weight_kg;
+      // Web sürümündeki otomatik yayılım (auto-propagation) mantığı:
+      // Bir sette (özellikle 1. sette) ağırlık, tekrar veya RİR değiştirildiğinde;
+      // alttaki henüz özel değer girilmemiş (eski değerle aynı veya boş/0 olan) setler de aynı değere güncellenir.
+      const weightChanged = updatedSet.weight_kg !== oldSet.weight_kg;
+      const repsChanged = updatedSet.reps !== oldSet.reps;
+      const rirChanged = updatedSet.rir !== oldSet.rir;
+
+      for (let i = setIdx + 1; i < nextSets.length; i++) {
+        if (weightChanged) {
+          if (nextSets[i].weight_kg === oldSet.weight_kg || nextSets[i].weight_kg === 0) {
+            nextSets[i].weight_kg = updatedSet.weight_kg;
+          }
+        }
+        if (repsChanged) {
+          if (nextSets[i].reps === oldSet.reps || nextSets[i].reps === 0) {
+            nextSets[i].reps = updatedSet.reps;
+          }
+        }
+        if (rirChanged) {
+          if (nextSets[i].rir === oldSet.rir || nextSets[i].rir === null) {
+            nextSets[i].rir = updatedSet.rir;
+          }
         }
       }
-      if (repsChanged) {
-        if (nextSets[i].reps === oldSet.reps || nextSets[i].reps === 0) {
-          nextSets[i].reps = updatedSet.reps;
-        }
-      }
-      if (rirChanged) {
-        if (nextSets[i].rir === oldSet.rir || nextSets[i].rir === null) {
-          nextSets[i].rir = updatedSet.rir;
-        }
-      }
-    }
 
-    onUpdate({ ...entry, sets_data: nextSets });
-  };
+      onUpdate(index, { ...entry, sets_data: nextSets });
+    },
+    [entry, index, onUpdate]
+  );
 
-  const handleAddSet = () => {
-    const lastSet = sets[sets.length - 1];
+  const handleAddSet = useCallback(() => {
+    const currentSets = entry.sets_data ?? [];
+    const lastSet = currentSets[currentSets.length - 1];
     const newSet: SetData = {
       weight_kg: lastSet?.weight_kg ?? 0,
       reps: lastSet?.reps ?? 0,
       rir: lastSet?.rir ?? null,
       _id: generateSetId(),
     };
-    onUpdate({ ...entry, sets_data: [...sets, newSet] });
-  };
+    onUpdate(index, { ...entry, sets_data: [...currentSets, newSet] });
+  }, [entry, index, onUpdate]);
 
-  const handleDeleteSet = (setIdx: number) => {
-    if (sets.length <= 1) {
-      const currentId = sets[0]?._id || generateSetId();
-      onUpdate({
-        ...entry,
-        sets_data: [{ weight_kg: 0, reps: 0, rir: null, _id: currentId }],
-      });
-      return;
-    }
-    const nextSets = sets.filter((_, i) => i !== setIdx);
-    onUpdate({ ...entry, sets_data: nextSets });
-  };
+  const handleDeleteSet = useCallback(
+    (setIdx: number) => {
+      const currentSets = entry.sets_data ?? [];
+      if (currentSets.length <= 1) {
+        const currentId = currentSets[0]?._id || generateSetId();
+        onUpdate(index, {
+          ...entry,
+          sets_data: [{ weight_kg: 0, reps: 0, rir: null, _id: currentId }],
+        });
+        return;
+      }
+      const nextSets = currentSets.filter((_, i) => i !== setIdx);
+      onUpdate(index, { ...entry, sets_data: nextSets });
+    },
+    [entry, index, onUpdate]
+  );
 
-  const totalVolume = exerciseVolume(sets, entry.is_bodyweight);
-  const exerciseList = allExercises ?? draftStore.getSnapshot().exercises;
+  const totalVolume = exerciseVolume(sets ?? [], entry.is_bodyweight);
   const supersetTheme = getSupersetTheme(entry.superset_id);
 
-  const handleReorder = () => {
+  const handleReorder = useCallback(() => {
     router.push({
       pathname: '/(app)/workout/reorder',
       params: { draftSlot },
     });
-  };
+  }, [draftSlot, router]);
 
-  const handleReplace = () => {
+  const handleReplace = useCallback(() => {
     router.push({
       pathname: '/(app)/workout/add-exercise',
       params: { mode: 'replace', replaceIndex: String(index), draftSlot },
     });
-  };
+  }, [draftSlot, index, router]);
 
-  const handleLinkSuperset = (targetIndex: number) => {
-    draftStore.linkSuperset(index, targetIndex);
-  };
+  const handleLinkSuperset = useCallback(
+    (targetIndex: number) => {
+      draftStore.linkSuperset(index, targetIndex);
+    },
+    [draftStore, index]
+  );
 
-  const handleUnlinkSuperset = () => {
+  const handleUnlinkSuperset = useCallback(() => {
     draftStore.unlinkSuperset(index);
-  };
+  }, [draftStore, index]);
+
+  const handleRemoveThisExercise = useCallback(() => {
+    onRemove(index);
+  }, [index, onRemove]);
 
   return (
     <Animated.View
@@ -223,7 +234,7 @@ export const ExerciseCard = React.memo(function ExerciseCard({
         layout={LinearTransition.duration(260).easing(Easing.bezier(0.25, 1, 0.5, 1))}
         style={styles.setsList}
       >
-        {sets.map((set, setIdx) => {
+        {(sets ?? []).map((set, setIdx) => {
           const setId = set._id || `set_${entry.exercise_id}_${setIdx}`;
           return (
             <Animated.View
@@ -236,8 +247,8 @@ export const ExerciseCard = React.memo(function ExerciseCard({
                 index={setIdx}
                 set={set}
                 isBodyweight={entry.is_bodyweight}
-                onChange={(updated) => handleSetChange(setIdx, updated)}
-                onDelete={() => handleDeleteSet(setIdx)}
+                onChange={handleSetChange}
+                onDelete={handleDeleteSet}
                 onAddSet={handleAddSet}
                 onComplete={onTriggerRestTimer}
               />
@@ -247,29 +258,33 @@ export const ExerciseCard = React.memo(function ExerciseCard({
       </Animated.View>
 
       {/* ─── 3 NOKTA ALTTAN AÇILAN SEÇENEK PANOSU ─── */}
-      <ExerciseOptionsSheet
-        visible={optionsSheetVisible}
-        exerciseName={entry.exercise_name}
-        muscleGroup={entry.muscle_group}
-        isSuperset={Boolean(entry.superset_id)}
-        supersetTheme={supersetTheme}
-        onClose={() => setOptionsSheetVisible(false)}
-        onReorder={handleReorder}
-        onReplace={handleReplace}
-        onAddSuperset={() => setSupersetSheetVisible(true)}
-        onRemoveSuperset={handleUnlinkSuperset}
-        onRemove={onRemove}
-      />
+      {optionsSheetVisible ? (
+        <ExerciseOptionsSheet
+          visible
+          exerciseName={entry.exercise_name}
+          muscleGroup={entry.muscle_group}
+          isSuperset={Boolean(entry.superset_id)}
+          supersetTheme={supersetTheme}
+          onClose={() => setOptionsSheetVisible(false)}
+          onReorder={handleReorder}
+          onReplace={handleReplace}
+          onAddSuperset={() => setSupersetSheetVisible(true)}
+          onRemoveSuperset={handleUnlinkSuperset}
+          onRemove={handleRemoveThisExercise}
+        />
+      ) : null}
 
       {/* ─── SÜPERSET SEÇİM PANOSU ─── */}
-      <SupersetPickerSheet
-        visible={supersetSheetVisible}
-        currentExerciseIndex={index}
-        currentExerciseName={entry.exercise_name}
-        exercises={exerciseList}
-        onClose={() => setSupersetSheetVisible(false)}
-        onSelectTarget={handleLinkSuperset}
-      />
+      {supersetSheetVisible ? (
+        <SupersetPickerSheet
+          visible
+          currentExerciseIndex={index}
+          currentExerciseName={entry.exercise_name}
+          exercises={draftStore.getSnapshot().exercises}
+          onClose={() => setSupersetSheetVisible(false)}
+          onSelectTarget={handleLinkSuperset}
+        />
+      ) : null}
     </Animated.View>
   );
 });

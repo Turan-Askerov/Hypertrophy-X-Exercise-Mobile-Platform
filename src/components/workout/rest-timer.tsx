@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 import { AppColors, Colors, Radius, Spacing, Typography } from '@/constants/theme';
@@ -13,19 +13,36 @@ export function RestTimer({
   onClose,
 }: RestTimerProps) {
   const [secondsLeft, setSecondsLeft] = useState(initialSeconds);
+  const [hasTimeLeft, setHasTimeLeft] = useState(initialSeconds > 0);
+  const endTimeRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (secondsLeft <= 0) return;
+    if (!hasTimeLeft) return;
+    if (endTimeRef.current === null) {
+      endTimeRef.current = Date.now() + initialSeconds * 1000;
+    }
 
     const timer = setInterval(() => {
-      setSecondsLeft((prev) => Math.max(0, prev - 1));
-    }, 1000);
+      if (endTimeRef.current === null) return;
+      const remaining = Math.max(0, Math.ceil((endTimeRef.current - Date.now()) / 1000));
+      setSecondsLeft(remaining);
+      if (remaining <= 0) {
+        setHasTimeLeft(false);
+      }
+    }, 500);
 
     return () => clearInterval(timer);
-  }, [secondsLeft]);
+  }, [hasTimeLeft, initialSeconds]);
 
   const addTime = (secs: number) => {
-    setSecondsLeft((prev) => prev + secs);
+    const now = Date.now();
+    const base = endTimeRef.current !== null ? Math.max(now, endTimeRef.current) : now + secondsLeft * 1000;
+    endTimeRef.current = base + secs * 1000;
+    const remaining = Math.max(0, Math.ceil((endTimeRef.current - now) / 1000));
+    setSecondsLeft(remaining);
+    if (remaining > 0) {
+      setHasTimeLeft(true);
+    }
   };
 
   const formatTime = (secs: number) => {

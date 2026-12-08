@@ -52,6 +52,14 @@ export default function AppLayout() {
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="(tabs)" />
       <Stack.Screen
+        name="workout/add-exercise"
+        options={{
+          animation: 'slide_from_right',
+          animationDuration: 260,
+          gestureEnabled: true,
+        }}
+      />
+      <Stack.Screen
         name="onboarding"
         options={{ gestureEnabled: false, animation: 'fade' }}
       />

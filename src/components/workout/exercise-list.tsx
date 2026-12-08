@@ -13,8 +13,6 @@ export type ExerciseListProps = {
   draftSlot?: WorkoutDraftSlot;
   onUpdateExercise: (index: number, updated: ExerciseEntry) => void;
   onRemoveExercise: (index: number) => void;
-  onMoveUpExercise?: (index: number) => void;
-  onMoveDownExercise?: (index: number) => void;
   onAddExercise: () => void;
   onTriggerRestTimer?: () => void;
 };
@@ -24,8 +22,6 @@ export const ExerciseList = React.memo(function ExerciseList({
   draftSlot = 'create',
   onUpdateExercise,
   onRemoveExercise,
-  onMoveUpExercise,
-  onMoveDownExercise,
   onAddExercise,
   onTriggerRestTimer,
 }: ExerciseListProps) {
@@ -49,16 +45,12 @@ export const ExerciseList = React.memo(function ExerciseList({
     >
       {exercises.map((entry, index) => (
         <ExerciseCard
-          key={`${entry.exercise_id}_${index}`}
+          key={entry.exercise_id}
           entry={entry}
           index={index}
-          totalExercises={exercises.length}
-          allExercises={exercises}
           draftSlot={draftSlot}
-          onUpdate={(updated) => onUpdateExercise(index, updated)}
-          onRemove={() => onRemoveExercise(index)}
-          onMoveUp={onMoveUpExercise ? () => onMoveUpExercise(index) : undefined}
-          onMoveDown={onMoveDownExercise ? () => onMoveDownExercise(index) : undefined}
+          onUpdate={onUpdateExercise}
+          onRemove={onRemoveExercise}
           onTriggerRestTimer={onTriggerRestTimer}
         />
       ))}

@@ -22,8 +22,8 @@ export type SetRowProps = {
   index: number;
   set: SetData;
   isBodyweight: boolean;
-  onChange: (updated: SetData) => void;
-  onDelete: () => void;
+  onChange: (setIndex: number, updated: SetData) => void;
+  onDelete: (setIndex: number) => void;
   onAddSet?: () => void;
   onComplete?: () => void;
 };
@@ -79,7 +79,7 @@ export const SetRow = React.memo(function SetRow({
   const handleWeightChange = (text: string) => {
     const { text: nextText, value } = parseSetWeightInput(text);
     setWeightStr(nextText);
-    onChange({
+    onChange(index, {
       ...set,
       weight_kg: value,
     });
@@ -88,14 +88,14 @@ export const SetRow = React.memo(function SetRow({
   const handleRepsChange = (text: string) => {
     const { text: nextText, value } = parseSetRepsInput(text);
     setRepsStr(nextText);
-    onChange({
+    onChange(index, {
       ...set,
       reps: value,
     });
   };
 
   const handleSelectRir = (val: number | null) => {
-    onChange({ ...set, rir: val });
+    onChange(index, { ...set, rir: val });
     setRirModalOpen(false);
     if (onComplete) onComplete();
   };
@@ -170,7 +170,7 @@ export const SetRow = React.memo(function SetRow({
           ) : (
             <TouchableOpacity
               style={styles.deleteSetRowBtn}
-              onPress={onDelete}
+              onPress={() => onDelete(index)}
               activeOpacity={0.7}
               hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
             >
@@ -181,12 +181,13 @@ export const SetRow = React.memo(function SetRow({
       </View>
 
       {/* RIR Seçim Modalı */}
-      <Modal
-        visible={rirModalOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setRirModalOpen(false)}
-      >
+      {rirModalOpen ? (
+        <Modal
+          visible
+          transparent
+          animationType="fade"
+          onRequestClose={() => setRirModalOpen(false)}
+        >
         <TouchableWithoutFeedback onPress={() => setRirModalOpen(false)}>
           <View style={styles.modalOverlay}>
             <TouchableWithoutFeedback>
@@ -245,6 +246,7 @@ export const SetRow = React.memo(function SetRow({
           </View>
         </TouchableWithoutFeedback>
       </Modal>
+      ) : null}
     </>
   );
 });

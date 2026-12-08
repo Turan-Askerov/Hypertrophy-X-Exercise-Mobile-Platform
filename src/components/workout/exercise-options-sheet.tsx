@@ -51,14 +51,14 @@ export function ExerciseOptionsSheet({
       Animated.timing(backdropAnim, {
         toValue: 1,
         duration: 200,
-        useNativeDriver: false,
+        useNativeDriver: true,
       }),
       Animated.spring(translateY, {
         toValue: 0,
         damping: 24,
         mass: 0.8,
         stiffness: 260,
-        useNativeDriver: false,
+        useNativeDriver: true,
       }),
     ]).start();
   }, [backdropAnim, estimatedSheetHeight, translateY]);
@@ -68,13 +68,13 @@ export function ExerciseOptionsSheet({
       Animated.timing(backdropAnim, {
         toValue: 0,
         duration: 180,
-        useNativeDriver: false,
+        useNativeDriver: true,
       }),
       Animated.timing(translateY, {
         toValue: estimatedSheetHeight,
         duration: 200,
         easing: Easing.in(Easing.quad),
-        useNativeDriver: false,
+        useNativeDriver: true,
       }),
     ]).start(() => {
       onClose();
@@ -121,13 +121,13 @@ export function ExerciseOptionsSheet({
                 damping: 22,
                 mass: 0.8,
                 stiffness: 240,
-                useNativeDriver: false,
+                useNativeDriver: true,
               }),
               Animated.timing(backdropAnim, {
                 toValue: 1,
                 duration: 160,
                 easing: Easing.out(Easing.quad),
-                useNativeDriver: false,
+                useNativeDriver: true,
               }),
             ]).start();
           }
@@ -135,6 +135,8 @@ export function ExerciseOptionsSheet({
       }),
     [backdropAnim, closeSheet, estimatedSheetHeight, translateY]
   );
+
+  if (!visible) return null;
 
   return (
     <Modal
