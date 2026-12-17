@@ -120,6 +120,36 @@ export interface ExerciseCatalogContextSummary {
   groups: CatalogMuscleGroupSummary[];
 }
 
+export interface ProgramPlanningSplitExercise {
+  id: string;
+  name: string;
+  prescription: string;
+}
+
+export interface ProgramPlanningSplitDay {
+  day: string;
+  session_type: string;
+  focus: string;
+  is_rest: boolean;
+  exercises: ProgramPlanningSplitExercise[];
+}
+
+export interface ProgramPlanningContext {
+  days_per_week: number | null;
+  days_per_week_source: 'profil' | 'uzman_onerisi' | 'ozel_program' | null;
+  session_time_mins: number | null;
+  fitness_level: string | null;
+  custom_program: {
+    rest_days: string[];
+    training_days: string[];
+  } | null;
+  expert_split: {
+    name: string;
+    days_per_week: number | null;
+    days: ProgramPlanningSplitDay[];
+  } | null;
+}
+
 export interface AIUserTrainingContext {
   generated_at: string;
   range: AIAnalysisRange;
@@ -163,6 +193,7 @@ export interface AIUserTrainingContext {
   body: BodyMeasurementsSummary;
   active_program: ActiveProgramSummary | null;
   exercise_catalog?: ExerciseCatalogContextSummary;
+  program_planning?: ProgramPlanningContext;
 }
 
 export interface BuildTrainingContextOptions {
@@ -179,6 +210,7 @@ export interface BuildTrainingContextOptions {
   todayNutrition?: NutritionLog | null;
   bodyMeasurements?: BodyMeasurementsResponse | null;
   exercisesCatalog?: Exercise[];
+  includeProgramCatalog?: boolean;
 }
 
 const TR_MONTHS = [
@@ -598,70 +630,131 @@ function buildBodyMeasurementsSummary(
 }
 
 const MAX_CATALOG_EXERCISES_FOR_PROMPT = 100;
+/** Kullanıcının tercih ettiği hareket işaretlemediği kas grupları için verilen küçük yedek havuz boyutu. */
+const FALLBACK_EXERCISES_PER_EMPTY_GROUP = 4;
 
-const INJURY_AREA_TOKEN_ALIASES: Record<string, string[]> = {
-  omuz: ['omuz', 'ön omuz', 'yan omuz', 'arka omuz', 'deltoid', 'shoulder', 'shoulders'],
-  göğüs: ['göğüs', 'üst göğüs', 'alt göğüs', 'chest', 'pectoral', 'pectorals'],
-  sırt: ['sırt', 'latissimus', 'üst sırt', 'back', 'lats', 'upper back'],
-  bel: ['bel', 'alt sırt', 'lower back', 'erector', 'erectors'],
-  diz: ['diz', 'quadriceps', 'quads'],
-  biceps: ['biceps'],
-  triceps: ['triceps'],
-  quadriceps: ['quadriceps', 'quads'],
-  hamstring: ['hamstring', 'hamstrings'],
-  gluteus: ['gluteus', 'glutes'],
-  calf: ['calf', 'calves', 'kalf', 'baldır'],
-  kalf: ['calf', 'calves', 'kalf', 'baldır'],
-};
-
-const BODYWEIGHT_EQUIPMENT_TOKENS = new Set([
+/**
+ * Uzman sistemin (backend `_is_equipment_satisfied`) kullanıcıdan ayrıca istemediği temel imkânlar.
+ * Bu ekipmanlar her hareket için sağlanmış kabul edilir.
+ */
+const BASIC_EQUIPMENT_TOKENS = new Set([
+  'floor',
   'bodyweight',
-  'body weight',
-  'vücut ağırlığı',
-  'none',
+  'bench_optional',
+  'step_optional',
+  'weight_plate_or_vest',
+  'dip_belt_or_vest',
+  'bench',
+  'flat_bench',
+  'incline_bench',
+  'decline_bench',
+  'adjustable_bench',
+  'preacher_bench',
+  'preacher_curl_bench',
+  'dumbbell',
+  'barbell',
+  'ez_bar',
+  'kettlebell',
+  'weight_plates',
+  'free_weight',
+  'landmine',
+  'bar',
+  'bar_or_suspension_trainer',
+  'rope',
+  'single_handle',
+  'ankle_strap',
+  'rope_or_handles',
+  'handles',
 ]);
 
-function expandBlockedMuscleTokens(rawMuscles: string[]): Set<string> {
-  const tokens = new Set<string>();
-  for (const raw of rawMuscles) {
-    const clean = fastLowerTR(raw.trim());
-    if (!clean) continue;
-    tokens.add(clean);
-    const aliases = INJURY_AREA_TOKEN_ALIASES[clean];
-    if (aliases) {
-      for (const alias of aliases) {
-        tokens.add(fastLowerTR(alias));
-      }
-    }
-  }
-  return tokens;
+function normalizeEquipmentToken(value: unknown): string {
+  return fastLowerTR(String(value ?? '').trim()).replace(/[\s-]+/g, '_');
 }
 
-function buildFilteredExerciseCatalogSummary(params: {
+export function isEquipmentSatisfied(required: readonly string[], available: ReadonlySet<string>): boolean {
+  for (const item of required) {
+    if (!item) continue;
+    if (BASIC_EQUIPMENT_TOKENS.has(item) || item.endsWith('_optional')) continue;
+    if (item.includes('_or_')) {
+      const choices = item.split('_or_');
+      if (
+        available.has(item) ||
+        choices.some((choice) => BASIC_EQUIPMENT_TOKENS.has(choice) || available.has(choice))
+      ) {
+        continue;
+      }
+      return false;
+    }
+    if (!available.has(item)) return false;
+  }
+  return true;
+}
+
+/**
+ * Salon ekipmanları ile kullanıcının kişisel (tercih ettiği/hâkim olduğu) ekipmanlarının KESİŞİMİ.
+ * - İkisi de doluysa: yalnızca salonda bulunan VE kullanıcının tercih ettiği ekipmanlar.
+ * - Yalnızca biri doluysa: o küme kullanılır.
+ * - İkisi de boşsa: boş küme (yalnızca temel imkânlar / vücut ağırlığı hareketleri geçer).
+ */
+export function resolveEffectiveEquipmentIds(
+  gymEquipmentIds: readonly string[],
+  preferredEquipmentIds: readonly string[]
+): string[] {
+  const dedupe = (ids: readonly string[]): string[] => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const id of ids) {
+      const token = normalizeEquipmentToken(id);
+      if (!token || seen.has(token)) continue;
+      seen.add(token);
+      out.push(String(id).trim());
+    }
+    return out;
+  };
+
+  const gym = dedupe(gymEquipmentIds);
+  const preferred = dedupe(preferredEquipmentIds);
+
+  if (gym.length > 0 && preferred.length > 0) {
+    const gymSet = new Set(gym.map(normalizeEquipmentToken));
+    return preferred.filter((id) => gymSet.has(normalizeEquipmentToken(id)));
+  }
+  if (gym.length > 0) return gym;
+  return preferred;
+}
+
+interface SelectedCatalogItem {
+  id: string;
+  canonicalId: string;
+  name: string;
+}
+
+interface FilteredExerciseCatalog {
+  summary: ExerciseCatalogContextSummary;
+  selectedItems: SelectedCatalogItem[];
+}
+
+/**
+ * Egzersiz kataloğunu AI'a vermeden önce küme kesişimiyle süzer:
+ *   (salon ekipmanı ∩ kişisel ekipman ile yapılabilen hareketler)
+ *   ∩ (tercih edilen hareketler — kullanıcı o kas grubunda işaretleme yaptıysa)
+ *   \ ("Önerilmesin" listesindeki hareketler)
+ * Kullanıcının hiç hareket işaretlemediği kas grupları için küçük bir yedek havuz verilir.
+ */
+function buildFilteredExerciseCatalog(params: {
   exercisesCatalog?: Exercise[];
-  availableEquipmentIds: string[];
+  effectiveEquipmentIds: string[];
   expertData?: ExpertDataState;
-  includeHealth: boolean;
-  activeInjuries: { area: string; severity: number }[];
-  recentDoms: { muscle_group: string; severity: number }[];
   trainedExerciseNames: Set<string>;
-}): ExerciseCatalogContextSummary | undefined {
-  const {
-    exercisesCatalog,
-    availableEquipmentIds,
-    expertData,
-    includeHealth,
-    activeInjuries,
-    recentDoms,
-    trainedExerciseNames,
-  } = params;
+}): FilteredExerciseCatalog | undefined {
+  const { exercisesCatalog, effectiveEquipmentIds, expertData, trainedExerciseNames } = params;
 
   if (!Array.isArray(exercisesCatalog) || exercisesCatalog.length === 0) {
     return undefined;
   }
 
   const availableEquipmentSet = new Set(
-    availableEquipmentIds.map((id) => fastLowerTR(String(id).trim())).filter(Boolean)
+    effectiveEquipmentIds.map(normalizeEquipmentToken).filter(Boolean)
   );
   const avoidIds = new Set(
     (expertData?.avoid_exercise_ids ?? []).map((id) => String(id).trim()).filter(Boolean)
@@ -669,24 +762,12 @@ function buildFilteredExerciseCatalogSummary(params: {
   const preferredIds = new Set(
     (expertData?.preferred_exercise_ids ?? []).map((id) => String(id).trim()).filter(Boolean)
   );
+  const hasPreferredSelection = preferredIds.size > 0;
 
-  const blockedRaw: string[] = [];
-  if (includeHealth) {
-    for (const inj of activeInjuries) {
-      if (Number(inj.severity) >= 3 && inj.area) {
-        blockedRaw.push(inj.area);
-      }
-    }
-    for (const doms of recentDoms) {
-      if (Number(doms.severity) >= 4 && doms.muscle_group) {
-        blockedRaw.push(doms.muscle_group);
-      }
-    }
-  }
-  const blockedTokens = expandBlockedMuscleTokens(blockedRaw);
+  type Candidate = { ex: Exercise; order: number; score: number; isPreferred: boolean };
 
   const seenIds = new Set<string>();
-  const filtered: { ex: Exercise; order: number; score: number }[] = [];
+  const candidates: Candidate[] = [];
 
   for (let idx = 0; idx < exercisesCatalog.length; idx += 1) {
     const ex = exercisesCatalog[idx];
@@ -696,40 +777,21 @@ function buildFilteredExerciseCatalogSummary(params: {
     if (!exId || !exName || seenIds.has(exId)) continue;
     seenIds.add(exId);
 
-    if (avoidIds.has(exId)) continue;
-    if (ex.canonical_exercise_id && avoidIds.has(String(ex.canonical_exercise_id).trim())) {
-      continue;
-    }
+    const canonicalId = String(ex.canonical_exercise_id ?? '').trim();
+
+    if (avoidIds.has(exId) || (canonicalId && avoidIds.has(canonicalId))) continue;
 
     const reqEquipment = Array.isArray(ex.analysis?.equipment)
-      ? ex.analysis.equipment.map((e) => fastLowerTR(String(e).trim())).filter(Boolean)
+      ? ex.analysis.equipment.map(normalizeEquipmentToken).filter(Boolean)
       : [];
-    const hasEquipmentConstraint =
-      availableEquipmentSet.size > 0 &&
-      reqEquipment.length > 0 &&
-      !ex.bw &&
-      !reqEquipment.some((eq) => BODYWEIGHT_EQUIPMENT_TOKENS.has(eq));
-    if (hasEquipmentConstraint && !reqEquipment.some((eq) => availableEquipmentSet.has(eq))) {
-      continue;
-    }
+    if (!isEquipmentSatisfied(reqEquipment, availableEquipmentSet)) continue;
 
-    if (blockedTokens.size > 0) {
-      const muscleCandidates = [
-        ex.muscle_group,
-        ex.muscle,
-        ...(Array.isArray(ex.display_muscle_groups) ? ex.display_muscle_groups : []),
-        ...(Array.isArray(ex.analysis?.primary_muscles) ? ex.analysis.primary_muscles : []),
-      ]
-        .map((m) => fastLowerTR(String(m ?? '').trim()))
-        .filter(Boolean);
-
-      if (muscleCandidates.some((m) => blockedTokens.has(m))) {
-        continue;
-      }
-    }
+    const isPreferred =
+      hasPreferredSelection &&
+      (preferredIds.has(exId) || (canonicalId.length > 0 && preferredIds.has(canonicalId)));
 
     let score = 0;
-    if (preferredIds.has(exId)) score += 100;
+    if (isPreferred) score += 100;
     if (trainedExerciseNames.has(fastLowerTR(exName))) score += 40;
     const loadMode = fastLowerTR(String(ex.analysis?.load_mode ?? ''));
     const category = fastLowerTR(
@@ -737,11 +799,11 @@ function buildFilteredExerciseCatalogSummary(params: {
     );
     if (loadMode === 'compound' || category === 'compound') score += 20;
 
-    filtered.push({ ex, order: idx, score });
+    candidates.push({ ex, order: idx, score, isPreferred });
   }
 
-  const groupBuckets = new Map<string, { ex: Exercise; order: number; score: number }[]>();
-  for (const item of filtered) {
+  const groupBuckets = new Map<string, Candidate[]>();
+  for (const item of candidates) {
     const groupName = String(item.ex.muscle_group || 'Diğer').trim() || 'Diğer';
     const bucket = groupBuckets.get(groupName);
     if (bucket) {
@@ -752,17 +814,30 @@ function buildFilteredExerciseCatalogSummary(params: {
   }
 
   const groupOrder: string[] = [];
-  for (const [groupName, items] of groupBuckets.entries()) {
+  for (const [groupName, items] of Array.from(groupBuckets.entries())) {
     items.sort((a, b) => b.score - a.score || a.order - b.order);
+    if (hasPreferredSelection) {
+      const preferredItems = items.filter((item) => item.isPreferred);
+      groupBuckets.set(
+        groupName,
+        preferredItems.length > 0 ? preferredItems : items.slice(0, FALLBACK_EXERCISES_PER_EMPTY_GROUP)
+      );
+    }
     groupOrder.push(groupName);
+  }
+
+  let totalAvailable = 0;
+  for (const items of groupBuckets.values()) {
+    totalAvailable += items.length;
   }
 
   const selectedByGroup = new Map<string, CatalogExerciseCompactItem[]>();
   for (const groupName of groupOrder) {
     selectedByGroup.set(groupName, []);
   }
+  const selectedItems: SelectedCatalogItem[] = [];
 
-  // Round-robin across muscle groups up to MAX_CATALOG_EXERCISES_FOR_PROMPT so all muscle groups stay represented.
+  // Tüm kas grupları temsil edilsin diye grup bazında round-robin seçim (MAX_CATALOG_EXERCISES_FOR_PROMPT sınırına kadar).
   let totalSelected = 0;
   let roundIdx = 0;
   while (totalSelected < MAX_CATALOG_EXERCISES_FOR_PROMPT) {
@@ -772,9 +847,13 @@ function buildFilteredExerciseCatalogSummary(params: {
       const items = groupBuckets.get(groupName);
       if (!items || roundIdx >= items.length) continue;
       const picked = items[roundIdx].ex;
-      selectedByGroup.get(groupName)?.push({
-        id: String(picked.id).trim(),
-        name: String(picked.name).trim(),
+      const pickedId = String(picked.id).trim();
+      const pickedName = String(picked.name).trim();
+      selectedByGroup.get(groupName)?.push({ id: pickedId, name: pickedName });
+      selectedItems.push({
+        id: pickedId,
+        canonicalId: String(picked.canonical_exercise_id ?? '').trim(),
+        name: pickedName,
       });
       totalSelected += 1;
       addedInRound = true;
@@ -792,9 +871,229 @@ function buildFilteredExerciseCatalogSummary(params: {
   }
 
   return {
-    total_available: filtered.length,
-    groups,
+    summary: { total_available: totalAvailable, groups },
+    selectedItems,
   };
+}
+
+const WEEKDAY_ALIASES: Record<string, string> = {
+  pazartesi: 'Pazartesi',
+  monday: 'Pazartesi',
+  salı: 'Salı',
+  sali: 'Salı',
+  tuesday: 'Salı',
+  çarşamba: 'Çarşamba',
+  carsamba: 'Çarşamba',
+  wednesday: 'Çarşamba',
+  perşembe: 'Perşembe',
+  persembe: 'Perşembe',
+  thursday: 'Perşembe',
+  cuma: 'Cuma',
+  friday: 'Cuma',
+  cumartesi: 'Cumartesi',
+  saturday: 'Cumartesi',
+  pazar: 'Pazar',
+  sunday: 'Pazar',
+};
+
+function canonicalWeekdayLabel(raw: unknown, fallbackIndex: number): string {
+  const key = fastLowerTR(String(raw ?? '').trim());
+  return WEEKDAY_ALIASES[key] ?? WEEKDAYS[fallbackIndex % WEEKDAYS.length];
+}
+
+function parseRecommendationExerciseSets(ex: unknown): string {
+  const raw = ex as { sets?: unknown; reps?: unknown } | null | undefined;
+  const sets = Number(raw?.sets);
+  const reps = String(raw?.reps ?? '').trim();
+  if (Number.isFinite(sets) && sets > 0 && reps) return `${Math.round(sets)}x${reps}`;
+  if (Number.isFinite(sets) && sets > 0) return `${Math.round(sets)} set`;
+  return '';
+}
+
+/**
+ * Program üretimi için zamanlama bağlamı:
+ * kullanıcının seçtiği haftalık gün sayısı, (varsa) özel programındaki dinlenme günleri ve
+ * uzman sistemin bu gün sayısı için ürettiği split taslağı (hareketleri kesişim kataloğuyla süzülmüş).
+ */
+function buildProgramPlanningContext(params: {
+  user?: User | null;
+  expertData?: ExpertDataState;
+  selectedItems?: SelectedCatalogItem[];
+}): ProgramPlanningContext {
+  const { user, expertData, selectedItems } = params;
+  const rec = expertData?.recommendation;
+
+  const profileDays = Number(user?.days_per_week);
+  const recDays = Number(rec?.days_per_week);
+  let daysPerWeek: number | null = null;
+  let daysSource: ProgramPlanningContext['days_per_week_source'] = null;
+  if (Number.isFinite(profileDays) && profileDays >= 1 && profileDays <= 7) {
+    daysPerWeek = Math.round(profileDays);
+    daysSource = 'profil';
+  } else if (Number.isFinite(recDays) && recDays >= 1 && recDays <= 7) {
+    daysPerWeek = Math.round(recDays);
+    daysSource = 'uzman_onerisi';
+  }
+
+  let customProgram: ProgramPlanningContext['custom_program'] = null;
+  if (user?.custom_split) {
+    const parsed = parseCustomProgramWeeks(user.custom_split);
+    if (parsed.hasCustomProgram && parsed.firstWeekDashboardDays.length > 0) {
+      const restDays: string[] = [];
+      const trainingDays: string[] = [];
+      parsed.firstWeekDashboardDays.forEach((d, idx) => {
+        const label = canonicalWeekdayLabel(d.day, idx);
+        (d.isRest ? restDays : trainingDays).push(label);
+      });
+      customProgram = { rest_days: restDays, training_days: trainingDays };
+      if (daysPerWeek === null && trainingDays.length > 0) {
+        daysPerWeek = trainingDays.length;
+        daysSource = 'ozel_program';
+      }
+    }
+  }
+
+  const selectedLookup = new Map<string, SelectedCatalogItem>();
+  const selectedByName = new Map<string, SelectedCatalogItem>();
+  for (const item of selectedItems ?? []) {
+    selectedLookup.set(item.id, item);
+    if (item.canonicalId) selectedLookup.set(item.canonicalId, item);
+    const nameKey = fastLowerTR(item.name.trim());
+    if (nameKey && !selectedByName.has(nameKey)) {
+      selectedByName.set(nameKey, item);
+    }
+  }
+
+  let expertSplit: ProgramPlanningContext['expert_split'] = null;
+  const firstWeek = rec?.weeks?.[0];
+  if (firstWeek && Array.isArray(firstWeek.days) && firstWeek.days.length > 0) {
+    expertSplit = {
+      name: rec?.name?.trim() || 'Uzman Programı',
+      days_per_week: Number.isFinite(recDays) && recDays > 0 ? Math.round(recDays) : null,
+      days: firstWeek.days.slice(0, 7).map((d, idx) => {
+        const seen = new Set<string>();
+        const exercises: ProgramPlanningSplitExercise[] = [];
+        if (
+          !d.isRest &&
+          Array.isArray(d.exercises) &&
+          (selectedLookup.size > 0 || selectedByName.size > 0)
+        ) {
+          for (const ex of d.exercises) {
+            const loose = ex as unknown as {
+              id?: unknown;
+              exercise_id?: unknown;
+              name?: unknown;
+              exercise_name?: unknown;
+              title?: unknown;
+            };
+            const rawId = String(loose.id ?? loose.exercise_id ?? '').trim();
+            const rawName = String(loose.name ?? loose.exercise_name ?? loose.title ?? '').trim();
+            const match =
+              (rawId ? selectedLookup.get(rawId) : undefined) ??
+              (rawName ? selectedByName.get(fastLowerTR(rawName)) : undefined);
+            if (!match || seen.has(match.id)) continue;
+            seen.add(match.id);
+            exercises.push({
+              id: match.id,
+              name: match.name,
+              prescription: parseRecommendationExerciseSets(ex),
+            });
+          }
+        }
+        return {
+          day: canonicalWeekdayLabel(d.day, idx),
+          session_type: d.session_type || d.type || (d.isRest ? 'Dinlenme' : 'Antrenman'),
+          focus: d.focus || '',
+          is_rest: Boolean(d.isRest),
+          exercises,
+        };
+      }),
+    };
+  }
+
+  const sessionMins = Number(user?.session_time_mins);
+
+  return {
+    days_per_week: daysPerWeek,
+    days_per_week_source: daysSource,
+    session_time_mins: Number.isFinite(sessionMins) && sessionMins > 0 ? Math.round(sessionMins) : null,
+    fitness_level: String(user?.fitness_level ?? '').trim() || null,
+    custom_program: customProgram,
+    expert_split: expertSplit,
+  };
+}
+
+const PROGRAM_INTENT_NOUNS = [
+  'program',
+  'split',
+  'antrenman plan',
+  'haftalık plan',
+  'haftalik plan',
+  'rutin',
+  'routine',
+  'workout plan',
+  'ppl',
+  'full body',
+  'upper lower',
+  'upper/lower',
+  'arnold',
+  'torso',
+  'ulppl',
+  'bro split',
+];
+const PROGRAM_INTENT_VERBS = [
+  'hazırla',
+  'hazirla',
+  'oluştur',
+  'olustur',
+  'yap',
+  'yaz',
+  'öner',
+  'oner',
+  'çıkar',
+  'cikar',
+  'ver',
+  'tasarla',
+  'üret',
+  'uret',
+  'istiyorum',
+  'lazım',
+  'lazim',
+  'kur',
+  'planla',
+  'haftalık',
+  'haftalik',
+  'güncelle',
+  'guncelle',
+  'değiştir',
+  'degistir',
+  'revize',
+  'yenile',
+  'düzenle',
+  'duzenle',
+  'uyarla',
+  'build',
+  'create',
+  'design',
+  'make',
+  'generate',
+  'give',
+];
+
+/**
+ * Kullanıcı mesajlarında program/split isteği var mı? (Yalnızca program istendiğinde katalog + planlama
+ * bağlamı prompt'a eklenir; normal sohbetlerde token harcanmaz.)
+ */
+export function isProgramRequestIntent(messages: readonly string[]): boolean {
+  for (const message of messages) {
+    const text = fastLowerTR(String(message ?? ''));
+    if (!text) continue;
+    if (text.includes('program_proposal')) return true;
+    const hasNoun = PROGRAM_INTENT_NOUNS.some((noun) => text.includes(noun));
+    if (!hasNoun) continue;
+    if (PROGRAM_INTENT_VERBS.some((verb) => text.includes(verb))) return true;
+  }
+  return false;
 }
 
 function buildActiveProgramSummary(
@@ -1173,9 +1472,13 @@ export function buildUserTrainingContext(
       : undefined) ||
     expertData?.gyms?.find((g) => g.is_default) ||
     expertData?.gyms?.[0];
-  const rawEquipmentIds =
-    preferredEq.length > 0 ? preferredEq : defaultGym?.equipment || [];
-  const availableEquipment = rawEquipmentIds.map((id) => equipmentLabelMap.get(id) || id);
+  const effectiveEquipmentIds = resolveEffectiveEquipmentIds(
+    defaultGym?.equipment || [],
+    preferredEq
+  );
+  const availableEquipment = effectiveEquipmentIds.map(
+    (id) => equipmentLabelMap.get(id) || id
+  );
 
   const activeInjuries = includeHealth
     ? (expertData?.injuries || [])
@@ -1225,15 +1528,23 @@ export function buildUserTrainingContext(
   const trainedExerciseNames = new Set(
     Array.from(exerciseMap.values()).map((item) => fastLowerTR(item.exercise_name.trim()))
   );
-  const exerciseCatalogSummary = buildFilteredExerciseCatalogSummary({
-    exercisesCatalog: options.exercisesCatalog,
-    availableEquipmentIds: rawEquipmentIds,
-    expertData,
-    includeHealth,
-    activeInjuries,
-    recentDoms,
-    trainedExerciseNames,
-  });
+  const shouldIncludeProgramCatalog =
+    options.includeProgramCatalog ?? Boolean(options.exercisesCatalog?.length);
+  const filteredCatalog = shouldIncludeProgramCatalog
+    ? buildFilteredExerciseCatalog({
+        exercisesCatalog: options.exercisesCatalog,
+        effectiveEquipmentIds,
+        expertData,
+        trainedExerciseNames,
+      })
+    : undefined;
+  const programPlanning = shouldIncludeProgramCatalog
+    ? buildProgramPlanningContext({
+        user: options.user,
+        expertData,
+        selectedItems: filteredCatalog?.selectedItems,
+      })
+    : undefined;
 
   const contextResult: AIUserTrainingContext = {
     generated_at: new Date().toISOString(),
@@ -1276,8 +1587,18 @@ export function buildUserTrainingContext(
     body,
     active_program: activeProgram,
   };
-  if (exerciseCatalogSummary) {
-    contextResult.exercise_catalog = exerciseCatalogSummary;
+  if (filteredCatalog) {
+    contextResult.exercise_catalog = filteredCatalog.summary;
+  }
+  if (
+    programPlanning &&
+    (programPlanning.days_per_week !== null ||
+      programPlanning.session_time_mins !== null ||
+      programPlanning.fitness_level !== null ||
+      programPlanning.custom_program !== null ||
+      programPlanning.expert_split !== null)
+  ) {
+    contextResult.program_planning = programPlanning;
   }
   return contextResult;
 }
@@ -1513,11 +1834,73 @@ export function formatTrainingContextForPrompt(context: AIUserTrainingContext): 
     }
   }
 
+  if (context.program_planning) {
+    const pp = context.program_planning;
+    const sourceLabels: Record<NonNullable<ProgramPlanningContext['days_per_week_source']>, string> = {
+      profil: 'Profil',
+      uzman_onerisi: 'Uzman Önerisi',
+      ozel_program: 'Özel Program',
+    };
+    const daysText =
+      pp.days_per_week !== null
+        ? `${pp.days_per_week} gün${pp.days_per_week_source ? ` (${sourceLabels[pp.days_per_week_source]})` : ''}`
+        : 'Belirtilmedi';
+    const metaParts = [`Haftalık Antrenman Günü: ${daysText}`];
+    if (pp.session_time_mins !== null) {
+      metaParts.push(`Seans Süresi: ${pp.session_time_mins} dk`);
+    }
+    if (pp.fitness_level) {
+      metaParts.push(`Seviye: ${pp.fitness_level}`);
+    }
+
+    lines.push('');
+    lines.push('#### Program Planlama & Split Bağlamı');
+    lines.push(`- ${metaParts.join(' | ')}`);
+    if (pp.custom_program) {
+      const restText =
+        pp.custom_program.rest_days.length > 0
+          ? pp.custom_program.rest_days.join(', ')
+          : 'Yok';
+      const trainText =
+        pp.custom_program.training_days.length > 0
+          ? pp.custom_program.training_days.join(', ')
+          : 'Yok';
+      lines.push(
+        `- Özel Program Dinlenme Günleri: ${restText} | Antrenman Günleri: ${trainText}`
+      );
+    }
+    if (pp.expert_split) {
+      const splitDaysLabel = pp.expert_split.days_per_week
+        ? `, ${pp.expert_split.days_per_week} gün/hafta`
+        : '';
+      lines.push(
+        `- Uzman Sistem Referans Spliti (${pp.expert_split.name}${splitDaysLabel} — yalnızca kesişim kataloğundan geçen hareketlerle):`
+      );
+      for (const d of pp.expert_split.days) {
+        if (d.is_rest) {
+          lines.push(`  • ${d.day}: Dinlenme`);
+        } else {
+          const exText =
+            d.exercises.length > 0
+              ? d.exercises
+                  .map((e) =>
+                    e.prescription ? `${e.id}|${e.name} (${e.prescription})` : `${e.id}|${e.name}`
+                  )
+                  .join(', ')
+              : 'Kesişim kataloğundan uygun hareket seç';
+          lines.push(
+            `  • ${d.day} (${d.session_type}${d.focus ? ` — ${d.focus}` : ''}): ${exText}`
+          );
+        }
+      }
+    }
+  }
+
   if (context.exercise_catalog && context.exercise_catalog.groups.length > 0) {
     lines.push('');
     lines.push('#### Kullanılabilir Egzersiz Kataloğu (id|ad)');
     lines.push(
-      '_Program önerisi (`program_proposal`) oluştururken yalnızca aşağıdaki katalogdaki gerçek `id|ad` çiftlerini kullan:_'
+      '_Salon ekipmanları, kişisel ekipman tercihleri ve tercih edilen hareketlerin kesişimiyle süzülmüş havuz (önerilmesin listesi hariç). Program önerisinde (`program_proposal`) yalnızca aşağıdaki gerçek `id|ad` çiftlerini kullan:_'
     );
     for (const group of context.exercise_catalog.groups) {
       const serialized = group.exercises.map((ex) => `${ex.id}|${ex.name}`).join(', ');

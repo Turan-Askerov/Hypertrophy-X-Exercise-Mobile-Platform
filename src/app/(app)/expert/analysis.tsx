@@ -92,6 +92,7 @@ import {
 import {
   buildUserTrainingContext,
   formatTrainingContextForPrompt,
+  isProgramRequestIntent,
 } from '@/lib/ai-context-builder';
 import {
   buildCoachSystemPrompt,
@@ -837,38 +838,42 @@ export default function ExpertAnalysisScreen() {
     return detected ? AI_PROVIDER_META[detected] : null;
   }, [draftApiKey]);
 
-  const buildCurrentContextPromptText = useCallback(() => {
-    const ctx = buildUserTrainingContext(expertData, workouts, {
-      range: analysisRange,
-      includeHealth: includeHealthContext,
-      includeNutrition: includeNutritionContext,
-      memoryEnabled: memorySettings.memory_enabled,
-      personalProfileNotes: memorySettings.personal_profile_notes,
-      athleteProfile: memorySettings.athlete_profile,
-      memories,
-      user,
-      nutritionHistory,
-      todayNutrition: todayLog,
+  const buildCurrentContextPromptText = useCallback(
+    (includeProgramCatalog = false) => {
+      const ctx = buildUserTrainingContext(expertData, workouts, {
+        range: analysisRange,
+        includeHealth: includeHealthContext,
+        includeNutrition: includeNutritionContext,
+        memoryEnabled: memorySettings.memory_enabled,
+        personalProfileNotes: memorySettings.personal_profile_notes,
+        athleteProfile: memorySettings.athlete_profile,
+        memories,
+        user,
+        nutritionHistory,
+        todayNutrition: todayLog,
+        bodyMeasurements,
+        exercisesCatalog,
+        includeProgramCatalog,
+      });
+      return formatTrainingContextForPrompt(ctx);
+    },
+    [
+      analysisRange,
       bodyMeasurements,
       exercisesCatalog,
-    });
-    return formatTrainingContextForPrompt(ctx);
-  }, [
-    analysisRange,
-    bodyMeasurements,
-    exercisesCatalog,
-    expertData,
-    includeHealthContext,
-    includeNutritionContext,
-    memories,
-    memorySettings.athlete_profile,
-    memorySettings.memory_enabled,
-    memorySettings.personal_profile_notes,
-    nutritionHistory,
-    todayLog,
-    user,
-    workouts,
-  ]);
+      expertData,
+      includeHealthContext,
+      includeNutritionContext,
+      memories,
+      memorySettings.athlete_profile,
+      memorySettings.memory_enabled,
+      memorySettings.personal_profile_notes,
+      nutritionHistory,
+      todayLog,
+      user,
+      workouts,
+    ]
+  );
 
   const appliedProgramFingerprint = useMemo(
     () => buildProgramProposalFingerprint(expertData?.recommendation),
@@ -1728,7 +1733,11 @@ export default function ExpertAnalysisScreen() {
       };
 
       try {
-        const userContextText = buildCurrentContextPromptText();
+        const wantsProgramContext = isProgramRequestIntent([
+          ...previousHistory.slice(-4).map((m) => m.content),
+          text,
+        ]);
+        const userContextText = buildCurrentContextPromptText(wantsProgramContext);
         const systemPrompt = buildCoachSystemPrompt({
           userContextText,
           explanationLevel,

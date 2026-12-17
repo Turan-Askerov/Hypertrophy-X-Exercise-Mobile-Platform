@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -9,14 +10,9 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import Svg, { Circle, Path, Rect } from 'react-native-svg';
-import Animated, {
-  Easing,
-  FadeIn,
-  FadeOut,
-  LinearTransition,
-} from 'react-native-reanimated';
+import Svg, { Path } from 'react-native-svg';
 
+import { SmoothAccordion, SmoothAccordionChevron } from '@/components/ui/smooth-accordion';
 import { useProgram } from '@/hooks/use-program';
 import { useUser } from '@/hooks/use-user';
 import { useFeedback } from '@/providers/feedback-provider';
@@ -263,34 +259,6 @@ function ChevronDownIcon({ color = colors.textDim, size = 18 }: { color?: string
   );
 }
 
-function TargetIcon({ color = colors.purpleLight, size = 16 }: { color?: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Circle cx="12" cy="12" r="10" strokeWidth="2" />
-      <Circle cx="12" cy="12" r="6" strokeWidth="2" />
-      <Circle cx="12" cy="12" r="2" strokeWidth="2" fill={color} />
-    </Svg>
-  );
-}
-
-function CheckCircleIcon({ color = colors.emeraldLight, size = 16 }: { color?: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Circle cx="12" cy="12" r="10" strokeWidth="2" />
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M9 12l2 2 4-4" />
-    </Svg>
-  );
-}
-
-function CalendarIcon({ color = colors.cyan, size = 14 }: { color?: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Rect x="3" y="4" width="18" height="18" rx="2" ry="2" strokeWidth="2" />
-      <Path strokeLinecap="round" strokeWidth="2" d="M16 2v4M8 2v4M3 10h18" />
-    </Svg>
-  );
-}
-
 function ExpertPulseIcon({ color = colors.emeraldLight, size = 20 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
@@ -311,6 +279,214 @@ function BackIcon({ color = colors.text, size = 20 }: { color?: string; size?: n
     </Svg>
   );
 }
+
+const WEEK_SHORT_LABELS = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'] as const;
+
+type ProgramPoolCardProps = {
+  program: PresetProgram;
+  isExpanded: boolean;
+  isActive: boolean;
+  isCurrentlySaving: boolean;
+  isSavingAny: boolean;
+  onToggle: (id: string) => void;
+  onSelect: (program: PresetProgram) => void;
+};
+
+const ProgramPoolCard = React.memo(function ProgramPoolCard({
+  program,
+  isExpanded,
+  isActive,
+  isCurrentlySaving,
+  isSavingAny,
+  onToggle,
+  onSelect,
+}: ProgramPoolCardProps) {
+  const restDaysCount = 7 - program.daysPerWeek;
+
+  return (
+    <View
+      style={[
+        styles.programCard,
+        isExpanded && styles.programCardExpanded,
+        isActive && styles.programCardActive,
+      ]}
+    >
+      {/* Kart Başlık Bölümü (Tıklanabilir) */}
+      <Pressable
+        style={({ pressed }) => [
+          styles.cardHeaderPressable,
+          pressed && styles.cardHeaderPressed,
+        ]}
+        onPress={() => onToggle(program.id)}
+      >
+        <View style={styles.cardHeaderTop}>
+          <View style={styles.cardTitleGroup}>
+            <View style={styles.cardTitleLine}>
+              <Text style={styles.cardTitle}>{program.name}</Text>
+              {isActive && (
+                <View style={styles.activeInlineStatus}>
+                  <View style={styles.activeDot} />
+                  <Text style={styles.activeInlineText}>Aktif</Text>
+                </View>
+              )}
+            </View>
+            <Text style={styles.cardMetaLine}>
+              <Text style={styles.cardMetaStrong}>{program.daysPerWeek} Gün/Hafta</Text>
+              {` · ${program.level} · ${program.badge}`}
+            </Text>
+          </View>
+
+          <View style={[styles.chevronWrap, isExpanded && styles.chevronWrapOpen]}>
+            <SmoothAccordionChevron isOpen={isExpanded}>
+              <ChevronDownIcon
+                size={18}
+                color={isExpanded ? '#E2E8F0' : colors.textDim}
+              />
+            </SmoothAccordionChevron>
+          </View>
+        </View>
+
+        <Text style={styles.cardTagline} numberOfLines={isExpanded ? undefined : 2}>
+          {program.tagline}
+        </Text>
+
+        {/* 7 Günlük Haftalık Ritim Şeridi */}
+        <View style={styles.rhythmStrip}>
+          {program.days.slice(0, 7).map((dayItem, idx) => (
+            <View
+              key={WEEK_SHORT_LABELS[idx]}
+              style={[
+                styles.rhythmCell,
+                dayItem.isRest
+                  ? styles.rhythmCellRest
+                  : isActive
+                    ? styles.rhythmCellWorkoutActive
+                    : styles.rhythmCellWorkout,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.rhythmCellText,
+                  dayItem.isRest
+                    ? styles.rhythmCellTextRest
+                    : isActive
+                      ? styles.rhythmCellTextActive
+                      : styles.rhythmCellTextWorkout,
+                ]}
+              >
+                {WEEK_SHORT_LABELS[idx]}
+              </Text>
+            </View>
+          ))}
+        </View>
+      </Pressable>
+
+      {/* 120Hz Geçmiş Kartı Stili Akordiyon İçeriği */}
+      <SmoothAccordion isOpen={isExpanded}>
+        <View style={styles.expandedContent}>
+          {/* 1. Amaç ve Strateji */}
+          <View style={styles.strategySection}>
+            <Text style={styles.detailSectionLabel}>Amaç ve Strateji</Text>
+            <Text style={styles.goalHeadline}>{program.mainGoal}</Text>
+            <Text style={styles.goalDescText}>{program.strategySummary}</Text>
+
+            <View style={styles.keyBenefitsList}>
+              {program.keyBenefits.map((benefit, bIdx) => (
+                <View key={bIdx} style={styles.benefitRow}>
+                  <View style={styles.benefitBullet} />
+                  <Text style={styles.benefitText}>{benefit}</Text>
+                </View>
+              ))}
+            </View>
+          </View>
+
+          {/* 2. Haftalık Dağılım (7 Gün) */}
+          <View style={styles.scheduleSection}>
+            <View style={styles.scheduleHeaderRow}>
+              <Text style={styles.detailSectionLabel}>Haftalık Dağılım</Text>
+              <Text style={styles.scheduleCountMeta}>
+                {`${program.daysPerWeek} antrenman · ${restDaysCount} dinlenme`}
+              </Text>
+            </View>
+
+            <View style={styles.daysTable}>
+              {program.days.map((dayItem, dIdx) => (
+                <View
+                  key={dIdx}
+                  style={[
+                    styles.dayTableRow,
+                    dayItem.isRest && styles.dayTableRowRest,
+                    dIdx === program.days.length - 1 && styles.dayTableRowLast,
+                  ]}
+                >
+                  <View style={styles.dayColLeft}>
+                    <Text
+                      style={[
+                        styles.dayNameText,
+                        dayItem.isRest && styles.dayNameTextRest,
+                      ]}
+                    >
+                      {dayItem.day}
+                    </Text>
+                  </View>
+
+                  <View style={styles.dayColRight}>
+                    <View style={styles.daySessionRow}>
+                      <View
+                        style={[
+                          styles.dayStatusDot,
+                          dayItem.isRest
+                            ? styles.dayStatusDotRest
+                            : styles.dayStatusDotWorkout,
+                        ]}
+                      />
+                      <Text
+                        style={[
+                          styles.dayTypeText,
+                          dayItem.isRest && styles.dayTypeTextRest,
+                        ]}
+                      >
+                        {dayItem.isRest ? 'Dinlenme' : dayItem.type}
+                      </Text>
+                    </View>
+                    <Text
+                      style={[
+                        styles.dayFocusText,
+                        dayItem.isRest && styles.dayFocusTextRest,
+                      ]}
+                    >
+                      {dayItem.focus}
+                    </Text>
+                  </View>
+                </View>
+              ))}
+            </View>
+          </View>
+
+          {/* 3. Programı Seç Butonu */}
+          <TouchableOpacity
+            style={[
+              styles.selectProgramBtn,
+              isActive && styles.selectProgramActiveBtn,
+              (isCurrentlySaving || isSavingAny) && styles.selectProgramDisabled,
+            ]}
+            onPress={() => onSelect(program)}
+            disabled={isCurrentlySaving || isSavingAny}
+            activeOpacity={0.78}
+          >
+            {isCurrentlySaving ? (
+              <ActivityIndicator size="small" color={colors.emeraldLight} />
+            ) : (
+              <Text style={styles.selectProgramBtnText}>
+                {isActive ? 'Aktif Program' : 'Bu Programı Seç'}
+              </Text>
+            )}
+          </TouchableOpacity>
+        </View>
+      </SmoothAccordion>
+    </View>
+  );
+});
 
 export default function ProgramPoolScreen() {
   const router = useRouter();
@@ -356,41 +532,44 @@ export default function ProgramPoolScreen() {
     return null;
   }, [user?.custom_split]);
 
-  // Kartı genişletme / daraltma (120Hz akıcı reanimated geçişi)
-  const toggleCard = (id: string) => {
+  // Kartı genişletme / daraltma (120Hz akıcı SmoothAccordion geçişi)
+  const toggleCard = useCallback((id: string) => {
     setExpandedId((prev) => (prev === id ? null : id));
-  };
+  }, []);
 
   // Programı Seçme İşlemi
-  const handleSelectProgram = async (program: PresetProgram) => {
-    if (!user) {
-      showNotice({
-        tone: 'warning',
-        eyebrowText: 'OTURUM GEREKLİ',
-        title: 'Giriş Gerekli',
-        message: 'Program seçebilmek için önce hesabına giriş yapmalısın.',
-        showCancel: true,
-        cancelLabel: 'Kapat',
-        actionLabel: 'Giriş Yap',
-        onAction: () => {
-          router.replace('/(auth)/login');
-        },
-      });
-      return;
-    }
+  const handleSelectProgram = useCallback(
+    async (program: PresetProgram) => {
+      if (!user) {
+        showNotice({
+          tone: 'warning',
+          eyebrowText: 'OTURUM GEREKLİ',
+          title: 'Giriş Gerekli',
+          message: 'Program seçebilmek için önce hesabına giriş yapmalısın.',
+          showCancel: true,
+          cancelLabel: 'Kapat',
+          actionLabel: 'Giriş Yap',
+          onAction: () => {
+            router.replace('/(auth)/login');
+          },
+        });
+        return;
+      }
 
-    setSavingProgramId(program.id);
-    try {
-      await saveCustomProgram({
-        program: [program.days],
-      });
-      showToast(`"${program.name}" programı aktif edildi`);
-    } catch (err: unknown) {
-      showErrorToast(err, 'Program kaydedilirken bir sorun oluştu.', 'Program Aktif Edilemedi');
-    } finally {
-      setSavingProgramId(null);
-    }
-  };
+      setSavingProgramId(program.id);
+      try {
+        await saveCustomProgram({
+          program: [program.days],
+        });
+        showToast(`"${program.name}" programı aktif edildi`);
+      } catch (err: unknown) {
+        showErrorToast(err, 'Program kaydedilirken bir sorun oluştu.', 'Program Aktif Edilemedi');
+      } finally {
+        setSavingProgramId(null);
+      }
+    },
+    [router, saveCustomProgram, showErrorToast, showNotice, showToast, user]
+  );
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
@@ -407,12 +586,7 @@ export default function ProgramPoolScreen() {
               <BackIcon size={20} color={colors.text} />
             </TouchableOpacity>
             <View style={styles.headerTextCol}>
-              <View style={styles.headerTitleRow}>
-                <Text style={styles.screenTitle}>Program Havuzu</Text>
-                <View style={styles.poolBadge}>
-                  <Text style={styles.poolBadgeText}>{POPULAR_PROGRAMS.length} Popüler Plan</Text>
-                </View>
-              </View>
+              <Text style={styles.screenTitle}>Program Havuzu</Text>
               <Text style={styles.screenSubtitle}>
                 Haftalık antrenman programlarını keşfedin
               </Text>
@@ -476,195 +650,32 @@ export default function ProgramPoolScreen() {
             </View>
           </TouchableOpacity>
 
-          {/* Bölüm Başlığı */}
+          {/* Bölüm Başlığı + Sağda Popüler Plan Rozeti */}
           <View style={styles.sectionHeaderRow}>
             <Text style={styles.sectionTitle}>SEÇİLEBİLİR POPÜLER PROGRAMLAR</Text>
+            <View style={styles.sectionCountBadge}>
+              <Text style={styles.sectionCountBadgeText}>
+                {POPULAR_PROGRAMS.length} Popüler Plan
+              </Text>
+            </View>
           </View>
 
           {/* ══════════════════════════════════════════════════
               2. KART KART DİZİLEN PROGRAM HAVUZU LİSTESİ
              ══════════════════════════════════════════════════ */}
           <View style={styles.programCardsList}>
-            {POPULAR_PROGRAMS.map((program) => {
-              const isExpanded = expandedId === program.id;
-              const isActive = activePresetId === program.id;
-              const isCurrentlySaving = savingProgramId === program.id;
-
-              return (
-                <Animated.View
-                  key={program.id}
-                  layout={LinearTransition.duration(450).easing(Easing.bezier(0.25, 1, 0.35, 1))}
-                  style={[
-                    styles.programCard,
-                    isExpanded && styles.programCardExpanded,
-                    isActive && styles.programCardActive,
-                  ]}
-                >
-                  {/* Kart Başlık Bölümü (Tıklanabilir) */}
-                  <TouchableOpacity
-                    style={styles.cardHeaderPressable}
-                    onPress={() => toggleCard(program.id)}
-                    activeOpacity={0.75}
-                  >
-                    <View style={styles.cardHeaderTopRow}>
-                      <View style={styles.cardBadgesRow}>
-                        <View style={styles.daysBadge}>
-                          <CalendarIcon size={12} color={colors.cyanLight} />
-                          <Text style={styles.daysBadgeText}>{program.daysPerWeek} Gün / Hafta</Text>
-                        </View>
-                        <View style={styles.levelBadge}>
-                          <Text style={styles.levelBadgeText}>{program.level}</Text>
-                        </View>
-                        <View style={styles.splitBadge}>
-                          <Text style={styles.splitBadgeText}>{program.badge}</Text>
-                        </View>
-                      </View>
-
-                      {isActive && (
-                        <View style={styles.activePill}>
-                          <View style={styles.activeDot} />
-                          <Text style={styles.activePillText}>AKTİF</Text>
-                        </View>
-                      )}
-                    </View>
-
-                    <View style={styles.cardTitleRow}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.cardTitle}>{program.name}</Text>
-                        <Text style={styles.cardTagline} numberOfLines={isExpanded ? undefined : 2}>
-                          {program.tagline}
-                        </Text>
-                      </View>
-
-                      <View
-                        style={[
-                          styles.chevronWrap,
-                          isExpanded && { transform: [{ rotate: '180deg' }] },
-                        ]}
-                      >
-                        <ChevronDownIcon size={20} color={isExpanded ? colors.purpleLight : colors.textDim} />
-                      </View>
-                    </View>
-                  </TouchableOpacity>
-
-                  {/* ═══════════════════════════════════════════════
-                      KART GENİŞLEDİĞİNDE GÖRÜNEN İÇERİK
-                     ═══════════════════════════════════════════════ */}
-                  {isExpanded && (
-                    <Animated.View
-                      entering={FadeIn.duration(380).easing(Easing.bezier(0.25, 1, 0.35, 1))}
-                      exiting={FadeOut.duration(260).easing(Easing.bezier(0.25, 1, 0.35, 1))}
-                      style={styles.expandedContent}
-                    >
-                      {/* 1. Programın Ana Amacı ve Hedefi */}
-                      <View style={styles.goalSectionBox}>
-                        <View style={styles.goalSectionHeader}>
-                          <TargetIcon size={16} color={colors.purpleLight} />
-                          <Text style={styles.goalSectionHeading}>PROGRAMIN ANA AMACI VE STRATEJİSİ</Text>
-                        </View>
-
-                        <View style={styles.goalTitleBadge}>
-                          <Text style={styles.goalTitleBadgeText}>{program.mainGoal}</Text>
-                        </View>
-
-                        <Text style={styles.goalDescText}>{program.strategySummary}</Text>
-
-                        <View style={styles.keyBenefitsBox}>
-                          <Text style={styles.keyBenefitsHeading}>Öne Çıkan Faydalar:</Text>
-                          {program.keyBenefits.map((benefit, bIdx) => (
-                            <View key={bIdx} style={styles.benefitRow}>
-                              <CheckCircleIcon size={14} color={colors.emeraldLight} />
-                              <Text style={styles.benefitText}>{benefit}</Text>
-                            </View>
-                          ))}
-                        </View>
-                      </View>
-
-                      {/* 2. Haftalık Rutin Dağılımı (7 Gün) */}
-                      <View style={styles.scheduleSection}>
-                        <View style={styles.scheduleHeaderRow}>
-                          <CalendarIcon size={15} color={colors.cyanLight} />
-                          <Text style={styles.scheduleSectionHeading}>HAFTALIK GÜN DAĞILIMI (7 GÜN)</Text>
-                        </View>
-
-                        <View style={styles.daysTable}>
-                          {program.days.map((dayItem, dIdx) => (
-                            <View
-                              key={dIdx}
-                              style={[
-                                styles.dayTableRow,
-                                dayItem.isRest ? styles.dayTableRowRest : styles.dayTableRowWorkout,
-                                dIdx === program.days.length - 1 && { borderBottomWidth: 0 },
-                              ]}
-                            >
-                              {/* Sol Sütun: Gün Adı ve Program/Seans İsmi (Alt Alta) */}
-                              <View style={styles.dayColLeft}>
-                                <Text
-                                  style={[
-                                    styles.dayNameText,
-                                    dayItem.isRest && styles.dayNameTextRest,
-                                  ]}
-                                >
-                                  {dayItem.day}
-                                </Text>
-                                <View
-                                  style={[
-                                    styles.dayTypeChip,
-                                    dayItem.isRest ? styles.dayTypeChipRest : styles.dayTypeChipWorkout,
-                                  ]}
-                                >
-                                  <Text
-                                    style={[
-                                      styles.dayTypeChipText,
-                                      dayItem.isRest ? styles.dayTypeChipTextRest : styles.dayTypeChipTextWorkout,
-                                    ]}
-                                    numberOfLines={1}
-                                  >
-                                    {dayItem.isRest ? '💤 Dinlenme' : `🔥 ${dayItem.type}`}
-                                  </Text>
-                                </View>
-                              </View>
-
-                              {/* Sağ Sütun / Önü: Günün İçeriği */}
-                              <View style={styles.dayColRight}>
-                                <Text
-                                  style={[
-                                    styles.dayFocusText,
-                                    dayItem.isRest && styles.dayFocusTextRest,
-                                  ]}
-                                >
-                                  {dayItem.focus}
-                                </Text>
-                              </View>
-                            </View>
-                          ))}
-                        </View>
-                      </View>
-
-                      {/* 3. Programı Seç Butonu (Yeşil Neon Çerçeveli) */}
-                      <TouchableOpacity
-                        style={[
-                          styles.selectProgramNeonBtn,
-                          isActive && styles.selectProgramActiveBtn,
-                          (isCurrentlySaving || isSaving) && { opacity: 0.6 },
-                        ]}
-                        onPress={() => handleSelectProgram(program)}
-                        disabled={isCurrentlySaving || isSaving}
-                        activeOpacity={0.75}
-                      >
-                        {isCurrentlySaving ? (
-                          <ActivityIndicator size="small" color={colors.emeraldLight} />
-                        ) : (
-                          <Text style={styles.selectProgramNeonBtnText}>
-                            {isActive ? '✓ Bu Program Şu Anda Aktif' : 'Bu Programı Seç ve Başla'}
-                          </Text>
-                        )}
-                      </TouchableOpacity>
-                    </Animated.View>
-                  )}
-                </Animated.View>
-              );
-            })}
+            {POPULAR_PROGRAMS.map((program) => (
+              <ProgramPoolCard
+                key={program.id}
+                program={program}
+                isExpanded={expandedId === program.id}
+                isActive={activePresetId === program.id}
+                isCurrentlySaving={savingProgramId === program.id}
+                isSavingAny={isSaving}
+                onToggle={toggleCard}
+                onSelect={handleSelectProgram}
+              />
+            ))}
           </View>
         </ScrollView>
       </View>
@@ -707,29 +718,11 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
-  headerTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
   screenTitle: {
     fontSize: 22,
     fontWeight: '800',
     color: colors.text,
     letterSpacing: -0.4,
-  },
-  poolBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
-    backgroundColor: colors.purpleBg,
-    borderWidth: 1,
-    borderColor: colors.purpleBorder,
-  },
-  poolBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: colors.purpleLight,
   },
   screenSubtitle: {
     fontSize: 12.5,
@@ -854,6 +847,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 10,
     marginBottom: 12,
     paddingHorizontal: 2,
   },
@@ -863,101 +857,71 @@ const styles = StyleSheet.create({
     color: colors.textDim,
     letterSpacing: 0.8,
   },
-  sectionHint: {
+  sectionCountBadge: {
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 8,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.09)',
+  },
+  sectionCountBadgeText: {
     fontSize: 11,
-    color: colors.textDim,
+    fontWeight: '600',
+    color: colors.textMuted,
+    fontVariant: ['tabular-nums'],
   },
 
-  // ─── Program Kartları ───
+  // ─── Program Kartları (Sakin, Net, AI Slop'suz Tasarım) ───
   programCardsList: {
-    gap: 14,
+    gap: 12,
   },
   programCard: {
-    backgroundColor: colors.cardBg,
-    borderRadius: 18,
-    borderWidth: 1.2,
-    borderColor: colors.cardBorder,
+    backgroundColor: '#0E1322',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
     overflow: 'hidden',
   },
   programCardExpanded: {
-    borderColor: 'rgba(139, 92, 246, 0.45)',
-    backgroundColor: '#0F1424',
-    shadowColor: colors.purple,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
-    shadowRadius: 12,
-    elevation: 0,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+    backgroundColor: '#111728',
   },
   programCardActive: {
-    borderColor: colors.emeraldBorder,
+    borderColor: 'rgba(16, 185, 129, 0.42)',
   },
   cardHeaderPressable: {
     padding: 16,
   },
-  cardHeaderTopRow: {
+  cardHeaderPressed: {
+    opacity: 0.86,
+  },
+  cardHeaderTop: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     justifyContent: 'space-between',
-    marginBottom: 10,
+    gap: 12,
   },
-  cardBadgesRow: {
+  cardTitleGroup: {
+    flex: 1,
+    minWidth: 0,
+  },
+  cardTitleLine: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
     flexWrap: 'wrap',
+    gap: 8,
   },
-  daysBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 7,
-    backgroundColor: colors.cyanBg,
-    borderWidth: 1,
-    borderColor: colors.cyanBorder,
-  },
-  daysBadgeText: {
-    fontSize: 11,
+  cardTitle: {
+    fontSize: 16,
     fontWeight: '700',
-    color: colors.cyanLight,
+    color: colors.text,
+    letterSpacing: -0.2,
   },
-  levelBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 7,
-    backgroundColor: colors.amberBg,
-    borderWidth: 1,
-    borderColor: colors.amberBorder,
-  },
-  levelBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: colors.amberLight,
-  },
-  splitBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 7,
-    backgroundColor: colors.purpleBg,
-    borderWidth: 1,
-    borderColor: colors.purpleBorder,
-  },
-  splitBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: colors.purpleLight,
-  },
-  activePill: {
+  activeInlineStatus: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
-    backgroundColor: colors.emeraldBg,
-    borderWidth: 1,
-    borderColor: colors.emeraldBorder,
   },
   activeDot: {
     width: 6,
@@ -965,230 +929,241 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     backgroundColor: colors.emeraldLight,
   },
-  activePillText: {
-    fontSize: 10.5,
-    fontWeight: '800',
+  activeInlineText: {
+    fontSize: 11.5,
+    fontWeight: '600',
     color: colors.emeraldLight,
-    letterSpacing: 0.5,
   },
-  cardTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: 10,
+  cardMetaLine: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: colors.textMuted,
+    marginTop: 4,
+    lineHeight: 17,
   },
-  cardTitle: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: colors.text,
-    letterSpacing: -0.3,
+  cardMetaStrong: {
+    color: '#E2E8F0',
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  chevronWrap: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chevronWrapOpen: {
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
   },
   cardTagline: {
     fontSize: 12.5,
     color: colors.textMuted,
-    lineHeight: 17,
-    marginTop: 4,
+    lineHeight: 18,
+    marginTop: 8,
   },
-  chevronWrap: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+  rhythmStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 12,
+  },
+  rhythmCell: {
+    flex: 1,
+    height: 24,
+    borderRadius: 6,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 2,
+  },
+  rhythmCellWorkout: {
+    backgroundColor: 'rgba(255, 255, 255, 0.07)',
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+  },
+  rhythmCellWorkoutActive: {
+    backgroundColor: 'rgba(16, 185, 129, 0.14)',
+    borderColor: 'rgba(16, 185, 129, 0.35)',
+  },
+  rhythmCellRest: {
+    backgroundColor: 'rgba(255, 255, 255, 0.02)',
+    borderColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  rhythmCellText: {
+    fontSize: 10.5,
+    fontWeight: '600',
+  },
+  rhythmCellTextWorkout: {
+    color: '#E2E8F0',
+  },
+  rhythmCellTextActive: {
+    color: colors.emeraldLight,
+  },
+  rhythmCellTextRest: {
+    color: '#475569',
   },
 
   // ─── Genişletilmiş İçerik ───
   expandedContent: {
     paddingHorizontal: 16,
+    paddingTop: 16,
     paddingBottom: 16,
     borderTopWidth: 1,
     borderTopColor: 'rgba(255, 255, 255, 0.06)',
-    paddingTop: 14,
   },
-  goalSectionBox: {
-    backgroundColor: colors.cardBgInner,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: 'rgba(139, 92, 246, 0.25)',
-    padding: 14,
-    marginBottom: 16,
+  strategySection: {
+    paddingBottom: 4,
   },
-  goalSectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 8,
+  detailSectionLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textMuted,
   },
-  goalSectionHeading: {
-    fontSize: 10.5,
-    fontWeight: '800',
-    color: colors.purpleLight,
-    letterSpacing: 0.8,
-  },
-  goalTitleBadge: {
-    alignSelf: 'flex-start',
-    backgroundColor: 'rgba(139, 92, 246, 0.18)',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 8,
-    marginBottom: 8,
-  },
-  goalTitleBadgeText: {
-    fontSize: 12.5,
-    fontWeight: '700',
-    color: '#FFFFFF',
+  goalHeadline: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.text,
+    marginTop: 4,
+    lineHeight: 20,
   },
   goalDescText: {
-    fontSize: 12,
+    fontSize: 12.5,
     color: colors.textMuted,
-    lineHeight: 18,
-    marginBottom: 10,
+    lineHeight: 18.5,
+    marginTop: 6,
   },
-  keyBenefitsBox: {
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.06)',
-    paddingTop: 8,
-    gap: 5,
-  },
-  keyBenefitsHeading: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: colors.textDim,
-    marginBottom: 2,
+  keyBenefitsList: {
+    marginTop: 12,
+    gap: 6,
   },
   benefitRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  benefitBullet: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.emeraldLight,
+    marginTop: 7,
   },
   benefitText: {
-    fontSize: 11.5,
-    color: colors.text,
     flex: 1,
-    lineHeight: 16,
+    fontSize: 12,
+    color: '#CBD5E1',
+    lineHeight: 17.5,
   },
 
-  // ─── Haftalık Rutin Günleri ───
+  // ─── Haftalık Dağılım (7 Gün) ───
   scheduleSection: {
-    marginBottom: 16,
+    marginTop: 16,
   },
   scheduleHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'space-between',
     marginBottom: 8,
   },
-  scheduleSectionHeading: {
-    fontSize: 10.5,
-    fontWeight: '800',
-    color: colors.cyanLight,
-    letterSpacing: 0.8,
+  scheduleCountMeta: {
+    fontSize: 11.5,
+    fontWeight: '500',
+    color: colors.textDim,
+    fontVariant: ['tabular-nums'],
   },
   daysTable: {
-    backgroundColor: colors.cardBgInner,
-    borderRadius: 14,
+    backgroundColor: '#0A0E19',
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.06)',
     overflow: 'hidden',
   },
   dayTableRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 14,
+    alignItems: 'flex-start',
+    paddingHorizontal: 12,
     paddingVertical: 10,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.04)',
-    gap: 14,
-  },
-  dayTableRowWorkout: {
-    backgroundColor: 'transparent',
+    borderBottomColor: 'rgba(255, 255, 255, 0.05)',
+    gap: 12,
   },
   dayTableRowRest: {
     backgroundColor: 'rgba(255, 255, 255, 0.015)',
   },
+  dayTableRowLast: {
+    borderBottomWidth: 0,
+  },
   dayColLeft: {
-    width: 100,
-    flexDirection: 'column',
-    alignItems: 'flex-start',
-    gap: 3.5,
+    width: 78,
+    paddingTop: 1,
   },
   dayNameText: {
-    fontSize: 12.5,
-    fontWeight: '800',
-    color: colors.text,
-    letterSpacing: -0.2,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#CBD5E1',
   },
   dayNameTextRest: {
     color: colors.textDim,
   },
-  dayTypeChip: {
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
-  dayTypeChipWorkout: {
-    backgroundColor: colors.emeraldBg,
-    borderWidth: 0.8,
-    borderColor: colors.emeraldBorder,
-  },
-  dayTypeChipRest: {
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    borderWidth: 0.8,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-  },
-  dayTypeChipText: {
-    fontSize: 10.5,
-    fontWeight: '700',
-  },
-  dayTypeChipTextWorkout: {
-    color: colors.emeraldLight,
-  },
-  dayTypeChipTextRest: {
-    color: colors.textDim,
-  },
   dayColRight: {
     flex: 1,
-    justifyContent: 'center',
+    minWidth: 0,
   },
-  dayFocusText: {
-    fontSize: 12,
-    color: colors.textMuted,
-    lineHeight: 16.5,
-    textAlign: 'left',
-    fontWeight: '500',
-  },
-  dayFocusTextRest: {
-    color: colors.textDim,
-    fontStyle: 'italic',
-  },
-
-  // ─── Yeşil Neon Çerçeveli "Programı Seç" Butonu ───
-  selectProgramNeonBtn: {
+  daySessionRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 6,
+  },
+  dayStatusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  dayStatusDotWorkout: {
+    backgroundColor: colors.emerald,
+  },
+  dayStatusDotRest: {
+    backgroundColor: '#334155',
+  },
+  dayTypeText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  dayTypeTextRest: {
+    color: colors.textDim,
+  },
+  dayFocusText: {
+    fontSize: 11.5,
+    color: colors.textMuted,
+    lineHeight: 16.5,
+    marginTop: 2,
+  },
+  dayFocusTextRest: {
+    color: '#475569',
+  },
+
+  // ─── Programı Seç Butonu ───
+  selectProgramBtn: {
+    marginTop: 16,
+    height: 44,
+    borderRadius: 12,
+    borderWidth: 1.2,
+    borderColor: 'rgba(16, 185, 129, 0.55)',
+    backgroundColor: 'rgba(16, 185, 129, 0.12)',
+    alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    height: 46,
-    borderRadius: 14,
-    borderWidth: 1.5,
-    borderColor: colors.emerald,
-    backgroundColor: colors.emeraldBg,
-    shadowColor: colors.emerald,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 10,
-    elevation: 0,
   },
   selectProgramActiveBtn: {
-    backgroundColor: 'rgba(16, 185, 129, 0.22)',
-    borderColor: colors.emeraldLight,
+    backgroundColor: 'rgba(16, 185, 129, 0.08)',
+    borderColor: 'rgba(16, 185, 129, 0.30)',
   },
-  selectProgramNeonBtnText: {
+  selectProgramDisabled: {
+    opacity: 0.6,
+  },
+  selectProgramBtnText: {
     fontSize: 13.5,
-    fontWeight: '800',
+    fontWeight: '700',
     color: colors.emeraldLight,
-    letterSpacing: 0.3,
   },
 });

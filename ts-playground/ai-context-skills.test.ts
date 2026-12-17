@@ -420,6 +420,7 @@ test('includeHealth=false strips injuries and DOMS and injects privacy directive
 test('buildCoachSystemPrompt covers all 3 tones, hx-block schemas, hypertrophy-only rules, and compact Markdown formatting', () => {
   const defaultSkills = getDefaultEnabledSkillIds();
   assert.ok(defaultSkills.includes('nutrition-recovery-hypertrophy'));
+  assert.ok(defaultSkills.includes('program-design-splits'));
   assert.ok(defaultSkills.includes('coach-response-format'));
 
   const ctx = buildUserTrainingContext(makeExpertData(), [
@@ -478,6 +479,22 @@ test('buildCoachSystemPrompt covers all 3 tones, hx-block schemas, hypertrophy-o
   assert.match(simpleSupportivePrompt, /```hx-block```/);
   assert.match(simpleSupportivePrompt, /1\.6–2\.2 g\/kg/);
   assert.match(simpleSupportivePrompt, /definisyon \(cut\)/);
+  assert.match(simpleSupportivePrompt, /PROGRAM TASARIMI VE KANITLANMIŞ SPLİT SEÇİMİ/);
+  for (const splitToken of [
+    'Full Body',
+    'Upper / Lower',
+    'ULPPL',
+    'Push / Pull / Legs',
+    'Arnold Split',
+    'Torso / Limbs',
+    'Özel Program Dinlenme Günleri',
+    'Kullanılabilir Egzersiz Kataloğu',
+  ]) {
+    assert.ok(
+      simpleSupportivePrompt.includes(splitToken),
+      `Expected program-design-splits directive to include ${splitToken}`
+    );
+  }
 });
 
 test('includeNutrition=false strips nutrition logs/targets and injects nutrition privacy directive', () => {

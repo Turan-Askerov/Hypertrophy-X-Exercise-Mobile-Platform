@@ -8,6 +8,7 @@ export type AISkillId =
   | 'progressive-overload-plateau'
   | 'injury-doms-equipment'
   | 'nutrition-recovery-hypertrophy'
+  | 'program-design-splits'
   | 'coach-response-format';
 
 export interface AISkillDefinition {
@@ -106,6 +107,28 @@ export const BUILTIN_AI_SKILLS: readonly AISkillDefinition[] = [
     ].join('\n'),
   },
   {
+    id: 'program-design-splits',
+    title: 'Program Tasarımı & Kanıtlanmış Split Seçimi',
+    shortLabel: 'Program & Split',
+    description:
+      'Haftalık gün sayısı, özel dinlenme günleri, uzman referans spliti ve kanıtlanmış hipertrofi splitleriyle kişiye özel program tasarlar.',
+    locked: false,
+    defaultEnabled: true,
+    instruction: [
+      'PROGRAM TASARIMI VE KANITLANMIŞ SPLİT SEÇİMİ:',
+      '- Kullanıcı antrenman programı veya haftalık split istediğinde bağlamdaki `Program Planlama & Split Bağlamı` bölümünü temel al.',
+      '- Haftalık antrenman gün sayısında (`days_per_week`) kullanıcının kayıtlı gün sayısına sadık kal (sohbette kullanıcı açıkça farklı gün sayısı istemedikçe değiştirme).',
+      '- Bağlamda `Özel Program Dinlenme Günleri` listelenmişse ve kullanıcı dinlenme günlerini kaydırmak istemediyse, bu günleri dinlenme (`isRest: true`) olarak koru ve antrenman seanslarını kalan günlere dengeli yerleştir.',
+      '- Bağlamdaki `Uzman Sistem Referans Spliti`ni haftalık gün sayısına uygun başlangıç referansı olarak değerlendir; ancak HER SEFERİNDE birebir aynı split kalıbını kopyalama. Kullanıcının isteğine, öncelikli kaslarına ve hacim/toparlanma verilerine göre aşağıdaki kanıtlanmış popüler hipertrofi splitlerinden en uygun olanını seç:',
+      '  • 2 gün/hafta: Full Body (A/B)',
+      '  • 3 gün/hafta: Full Body (A/B/C), Upper / Lower / Full Body, veya döngüsel Push / Pull / Legs',
+      '  • 4 gün/hafta: Upper / Lower (2×), Torso / Limbs, veya 4 Gün Push / Pull (bacak dağıtımlı)',
+      '  • 5 gün/hafta: Upper / Lower + Zayıf Bölge/Kol (UL+Weakpoints), PPL + Upper / Lower (ULPPL), veya 5 Gün Hibrit Split',
+      '  • 6 gün/hafta: Push / Pull / Legs (2×), Arnold Split (Göğüs-Sırt / Omuz-Kol / Bacak ×2), veya Upper / Lower (3×)',
+      '- Program günlerine hareket koyarken YALNIZCA bağlamdaki kesişimle süzülmüş `Kullanılabilir Egzersiz Kataloğu (id|ad)` içindeki gerçek hareketleri (`id` ve `name`) seç; katalog dışı veya hariç tutulmuş hareket ekleme.',
+    ].join('\n'),
+  },
+  {
     id: 'coach-response-format',
     title: 'Görsel Çıktı & Zengin Koç Formatı',
     shortLabel: 'Görsel Format',
@@ -128,7 +151,7 @@ export const BUILTIN_AI_SKILLS: readonly AISkillDefinition[] = [
       '- `program_proposal` ZORUNLU KURALLARI (YALNIZCA PROGRAM İSTENDİĞİNDE):',
       '  • YALNIZCA kullanıcı açıkça antrenman programı, haftalık split veya program taslağı oluşturmanı/hazırlamanı istediğinde `program_proposal` bloğu üret; normal hacim, güç, beslenme veya tekil hareket sorularında ASLA `program_proposal` üretme.',
       '  • Kullanıcının istediği hafta sayısına göre `duration_weeks` değerini 1, 2, 3 veya 4 ile eşleştir ve `weeks` dizisini tam olarak `duration_weeks` adet haftayla doldur (belirtilmediyse 1 hafta üret).',
-      '  • Egzersiz seçerken bağlamdaki `Kullanılabilir Egzersiz Kataloğu (id|ad)` listesindeki gerçek egzersiz ID\'lerini (`id`) kullan; katalog dışı sahte ID uydurma, kullanıcının salon ekipmanına ve sakatlık/DOMS kısıtlarına uy.',
+      '  • Egzersiz seçerken YALNIZCA bağlamdaki `Kullanılabilir Egzersiz Kataloğu (id|ad)` listesindeki gerçek egzersiz ID\'lerini (`id`) kullan; katalog dışı sahte ID uydurma ve `Program Tasarımı & Kanıtlanmış Split Seçimi` ile `Program Planlama & Split Bağlamı` kurallarına uy.',
       '  • Her haftada Pazartesi–Pazar 7 gün düzenini koru; dinlenme günlerini JSON boyutunu kompakt tutmak için `{"day":"Salı","isRest":true}` şeklinde yaz (`exercises`, `type`, `focus` alanlarını atlayabilirsin).',
     ].join('\n'),
   },

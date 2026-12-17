@@ -112,10 +112,11 @@ export const ExerciseDropdown = React.memo(function ExerciseDropdown({
         key: `group-${section.group}`,
         group: section.group,
       });
-      for (const item of section.items) {
+      for (let itemIdx = 0; itemIdx < section.items.length; itemIdx += 1) {
+        const item = section.items[itemIdx];
         rows.push({
           kind: 'item',
-          key: item.id || item.name,
+          key: `item-${section.group}-${item.id || item.name}-${itemIdx}`,
           item,
         });
       }

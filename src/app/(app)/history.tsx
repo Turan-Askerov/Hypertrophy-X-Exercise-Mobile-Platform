@@ -767,7 +767,7 @@ function DeleteWorkoutConfirmModal({
             </Text>
           </View>
 
-          {/* Butonlar: Sol - Platform Moru "Vazgeç", Sağ - Normal Kırmızı "Evet, Kaydı Sil" (İkonsuz) */}
+          {/* Butonlar: Sol - Renksiz Soluk Gri "Vazgeç", Sağ - Neon Kırmızı Çerçeveli "Sil" */}
           <View style={styles.delModalButtonsRow}>
             <PressableScale
               style={styles.delCancelBtn}
@@ -785,9 +785,9 @@ function DeleteWorkoutConfirmModal({
               activeScale={0.96}
             >
               {isDeleting ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
+                <ActivityIndicator size="small" color="#FCA5A5" />
               ) : (
-                <Text style={styles.delConfirmBtnText}>Evet, Kaydı Sil</Text>
+                <Text style={styles.delConfirmBtnText}>Sil</Text>
               )}
             </PressableScale>
           </View>
@@ -2691,35 +2691,36 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   delCancelBtn: {
-    backgroundColor: '#6D28D9', // Platform mor rengi
-    borderWidth: 1,
-    borderColor: 'rgba(168, 85, 247, 0.4)',
-    borderRadius: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    borderWidth: 1.2,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    borderRadius: 12,
     paddingHorizontal: 20,
-    paddingVertical: 10,
+    paddingVertical: 11,
     alignItems: 'center',
     justifyContent: 'center',
-    minWidth: 85,
+    minWidth: 92,
   },
   delCancelBtnText: {
-    fontSize: 13,
+    fontSize: 13.5,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: '#94A3B8',
   },
   delConfirmBtn: {
-    backgroundColor: '#DC2626', // Normal kırmızı renk (parlak/neon değil)
-    borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.35)',
-    borderRadius: 10,
+    backgroundColor: 'rgba(239, 68, 68, 0.14)',
+    borderWidth: 1.5,
+    borderColor: '#EF4444',
+    borderRadius: 12,
     paddingHorizontal: 20,
-    paddingVertical: 10,
+    paddingVertical: 11,
     alignItems: 'center',
     justifyContent: 'center',
-    minWidth: 125,
+    minWidth: 92,
   },
   delConfirmBtnText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#FFFFFF',
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#FCA5A5',
+    letterSpacing: 0.2,
   },
 });

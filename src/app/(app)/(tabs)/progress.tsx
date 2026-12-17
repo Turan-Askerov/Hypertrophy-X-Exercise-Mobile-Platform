@@ -459,6 +459,7 @@ export default function ProgressScreen() {
   const selectableExercises = useMemo<ProgressExerciseOption[]>(() => {
     const list: ProgressExerciseOption[] = [];
     const seenNames = new Set<string>();
+    const seenIds = new Set<string>();
 
     const addExercise = (
       rawId: string | undefined,
@@ -472,10 +473,12 @@ export default function ProgressScreen() {
       if (!name) return;
       const cleanName = name.replace(MODIFIER_SUFFIX_RE, '').trim();
       const nameLower = fastLowerTR(cleanName);
-      if (seenNames.has(nameLower)) return;
-      seenNames.add(nameLower);
-
       const id = String(rawId || '').trim() || nameLower.replace(/\s+/g, '-');
+      const idKey = fastLowerTR(id);
+      if (seenNames.has(nameLower) || seenIds.has(idKey)) return;
+      seenNames.add(nameLower);
+      seenIds.add(idKey);
+
       const muscle = rawMuscle || rawGroup || 'Diğer';
       const group = getProgressMuscleGroup(rawMuscle, rawGroup);
       list.push({
