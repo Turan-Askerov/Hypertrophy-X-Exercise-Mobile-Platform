@@ -74,8 +74,14 @@ import { exerciseVolume } from '@/lib/volume';
 import {
   editWorkoutDraft,
   getWorkoutDraftStore,
+  hasUnsavedWorkoutDraft,
   type WorkoutDraftSlot,
 } from '@/lib/workout-draft';
+import {
+  clearWorkoutDraft,
+  loadWorkoutDraft,
+  saveWorkoutDraft,
+} from '@/lib/workout-draft-storage';
 import {
   ORDERED_SESSION_TYPES,
   SESSION_DETAILS,
@@ -142,6 +148,9 @@ export function WorkoutEditorScreen({
   const { workouts, loading: workoutsLoading, saveWorkout, isSaving, updateWorkout, isUpdating } =
     useWorkouts();
   const { user, customSessionTypes, updateCustomSessionTypes } = useUser();
+  const currentUserId = user?.id ?? null;
+  const [hydratedDraftUserId, setHydratedDraftUserId] = useState<number | null>(null);
+  const draftSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { data: expertData } = useExpertData();
   const gyms = useMemo(() => expertData?.gyms || [], [expertData?.gyms]);
 
@@ -431,6 +440,69 @@ export function WorkoutEditorScreen({
   const isLanding = !isRouteEditMode && !hasStarted && draft.exercises.length === 0;
   const hasExercises = draft.exercises.length > 0;
 
+  // Yeni antrenman taslağını cihaz depolamasından geri yükle (yalnızca create modunda)
+  useEffect(() => {
+    if (isRouteEditMode || currentUserId === null) return;
+    let cancelled = false;
+    void loadWorkoutDraft(currentUserId)
+      .then((saved) => {
+        if (cancelled) return;
+        if (
+          saved &&
+          hasUnsavedWorkoutDraft(saved) &&
+          !hasUnsavedWorkoutDraft(draftStore.getSnapshot())
+        ) {
+          draftStore.hydrate(saved);
+          showToast({
+            tone: 'info',
+            message: 'Yarım kalan antrenman taslağın geri yüklendi',
+          });
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setHydratedDraftUserId(currentUserId);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isRouteEditMode, currentUserId, draftStore, showToast]);
+
+  // Taslak değişikliklerini 350ms debounce ile yerel depolamaya kaydet (yalnızca create modunda)
+  useEffect(() => {
+    if (isRouteEditMode || currentUserId === null || hydratedDraftUserId !== currentUserId) {
+      return;
+    }
+    if (draftSaveTimerRef.current) {
+      clearTimeout(draftSaveTimerRef.current);
+    }
+    draftSaveTimerRef.current = setTimeout(() => {
+      draftSaveTimerRef.current = null;
+      if (hasUnsavedWorkoutDraft(draft)) {
+        void saveWorkoutDraft(currentUserId, draft);
+      } else {
+        void clearWorkoutDraft(currentUserId);
+      }
+    }, 350);
+    return () => {
+      if (draftSaveTimerRef.current) {
+        clearTimeout(draftSaveTimerRef.current);
+        draftSaveTimerRef.current = null;
+      }
+    };
+  }, [isRouteEditMode, currentUserId, hydratedDraftUserId, draft]);
+
+  const clearPersistedCreateDraft = useCallback(() => {
+    if (draftSaveTimerRef.current) {
+      clearTimeout(draftSaveTimerRef.current);
+      draftSaveTimerRef.current = null;
+    }
+    if (!isRouteEditMode && currentUserId !== null) {
+      void clearWorkoutDraft(currentUserId);
+    }
+  }, [isRouteEditMode, currentUserId]);
+
   useEffect(() => {
     if (!isRouteEditMode || !targetEditWorkout) return;
     if (hydratedEditIdRef.current === targetEditWorkout.id) return;
@@ -594,6 +666,7 @@ export function WorkoutEditorScreen({
   };
 
   const handleCancelWorkout = () => {
+    clearPersistedCreateDraft();
     draftStore.reset();
     setHasStarted(false);
     setEditingWorkoutId(null);
@@ -864,6 +937,7 @@ export function WorkoutEditorScreen({
       }
 
       setFinishDialogOpen(false);
+      clearPersistedCreateDraft();
       draftStore.reset();
       setEditingWorkoutId(null);
       setManualDurationMinutes(45);

@@ -67,7 +67,7 @@ import {
 } from '@/lib/ai-chat-state';
 import {
   AI_PROVIDER_META,
-  getEnvGeminiApiKey,
+  fetchAICoachProxyStatus,
   isAbortError,
   loadAIConfig,
   loadAIPreferences,
@@ -76,6 +76,7 @@ import {
   saveAIPreferences,
   sendCoachMessageStream,
   verifyCustomApiKey,
+  type AICoachProxyStatus,
   type AIConfigState,
   type AIKeySourceMode,
   type AIProviderId,
@@ -633,6 +634,8 @@ export default function ExpertAnalysisScreen() {
     provider: 'gemini',
     customApiKey: '',
   });
+  const [proxyStatus, setProxyStatus] = useState<AICoachProxyStatus | null>(null);
+  const [proxyStatusLoading, setProxyStatusLoading] = useState(false);
   const [draftKeyMode, setDraftKeyMode] = useState<AIKeySourceMode>('app_default');
   const [draftProvider, setDraftProvider] = useState<AIProviderId>('gemini');
   const [draftApiKey, setDraftApiKey] = useState('');
@@ -714,6 +717,18 @@ export default function ExpertAnalysisScreen() {
     includeNutritionContext,
   ]);
 
+  const refreshProxyStatus = useCallback(async () => {
+    setProxyStatusLoading(true);
+    try {
+      const status = await fetchAICoachProxyStatus();
+      setProxyStatus(status);
+    } catch {
+      // Geçici ağ/sunucu hatasında mevcut proxy durumu korunur
+    } finally {
+      setProxyStatusLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     let mounted = true;
     void loadAIConfig().then((loaded) => {
@@ -723,6 +738,14 @@ export default function ExpertAnalysisScreen() {
       setDraftProvider(loaded.provider);
       setDraftApiKey(loaded.customApiKey);
     });
+    void fetchAICoachProxyStatus()
+      .then((status) => {
+        if (!mounted) return;
+        setProxyStatus(status);
+      })
+      .catch(() => {
+        // Geçici hata durumunda sessizce yoksay
+      });
     void loadAIPreferences().then((prefs) => {
       if (!mounted || hasUserEditedPrefsRef.current) return;
       setExplanationLevel(prefs.explanationLevel);
@@ -952,9 +975,20 @@ export default function ExpertAnalysisScreen() {
     router.push('/(app)/expert/recommendation' as never);
   }, [router]);
 
-  const effectiveCreds = useMemo(() => resolveEffectiveCredentials(aiConfig), [aiConfig]);
-  const hasApiKeyReady = effectiveCreds.apiKey.length > 0;
-  const hasEnvKey = getEnvGeminiApiKey().length > 0;
+  const effectiveCreds = useMemo(
+    () => resolveEffectiveCredentials(aiConfig, proxyStatus),
+    [aiConfig, proxyStatus]
+  );
+  const isProxyEnabled = Boolean(proxyStatus?.proxy_enabled);
+  const isProxyQuotaExhausted =
+    Boolean(proxyStatus?.proxy_enabled) && (proxyStatus?.remaining_today ?? 0) <= 0;
+  const hasApiKeyReady = effectiveCreds.useProxy
+    ? proxyStatus === null || (isProxyEnabled && !isProxyQuotaExhausted)
+    : effectiveCreds.apiKey.length > 0;
+  const headerSourceText =
+    effectiveCreds.useProxy && proxyStatus?.proxy_enabled
+      ? `Sunucu AI · ${proxyStatus.remaining_today}/${proxyStatus.daily_limit} kalan`
+      : effectiveCreds.sourceLabel;
 
   const filteredSessions = useMemo(() => {
     const q = drawerSearchQuery.trim().toLowerCase();
@@ -1223,7 +1257,8 @@ export default function ExpertAnalysisScreen() {
     setDraftProvider(aiConfig.provider);
     setDraftApiKey(aiConfig.customApiKey);
     setSettingsOpen(true);
-  }, [aiConfig]);
+    void refreshProxyStatus();
+  }, [aiConfig, refreshProxyStatus]);
 
   const handleSaveSettings = useCallback(async () => {
     if (isValidatingApiKey) return;
@@ -1758,6 +1793,7 @@ export default function ExpertAnalysisScreen() {
         const finalReply = await sendCoachMessageStream({
           provider: effectiveCreds.provider,
           apiKey: effectiveCreds.apiKey,
+          keyMode: aiConfig.keyMode,
           systemPrompt,
           messages: [...previousHistory, { role: 'user', content: outgoingUserText }],
           signal: controller.signal,
@@ -1771,6 +1807,10 @@ export default function ExpertAnalysisScreen() {
             kickStreamLoop();
           },
         });
+
+        if (aiConfig.keyMode === 'app_default') {
+          void refreshProxyStatus();
+        }
 
         if (streamRunIdRef.current !== runId) return;
 
@@ -1976,6 +2016,7 @@ export default function ExpertAnalysisScreen() {
       activeMessages,
       activeSession?.title,
       activeSessionId,
+      aiConfig.keyMode,
       appendMessagesMutation,
       coachTone,
       buildCurrentContextPromptText,
@@ -1989,6 +2030,7 @@ export default function ExpertAnalysisScreen() {
       isSending,
       memorySettings.coach_instructions,
       memorySettings.memory_enabled,
+      refreshProxyStatus,
       scrollToBottom,
       showErrorNotice,
       syncMemoryMutation,
@@ -2028,7 +2070,7 @@ export default function ExpertAnalysisScreen() {
                 ]}
                 numberOfLines={1}
               >
-                {effectiveCreds.sourceLabel}
+                {headerSourceText}
               </Text>
             </View>
           </View>
@@ -2051,14 +2093,23 @@ export default function ExpertAnalysisScreen() {
           style={styles.flexOne}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-          {/* ─── API Anahtarı Yoksa Hızlı Yönlendirme Kartı ─── */}
+          {/* ─── Sunucu AI / BYOK Uyarısı ─── */}
           {!hasApiKeyReady ? (
             <View style={styles.apiWarningBanner}>
               <View style={styles.apiWarningTextCol}>
-                <Text style={styles.apiWarningTitle}>API Anahtarı Gerekli</Text>
+                <Text style={styles.apiWarningTitle}>
+                  {effectiveCreds.useProxy
+                    ? isProxyQuotaExhausted
+                      ? 'Günlük Ücretsiz Kota Doldu'
+                      : 'Sunucu AI Ayarlanmadı'
+                    : 'API Anahtarı Gerekli'}
+                </Text>
                 <Text style={styles.apiWarningDesc}>
-                  Sohbeti başlatmak için yapay zeka ayarlarından kendi API anahtarını ekle veya
-                  varsayılan anahtarı etkinleştir.
+                  {effectiveCreds.useProxy
+                    ? isProxyQuotaExhausted
+                      ? 'Bugünkü ücretsiz Sunucu AI limitine ulaştın. Yarın tekrar deneyebilir veya kendi API anahtarını (BYOK) ekleyebilirsin.'
+                      : 'Sunucu tarafındaki Gemini anahtarı henüz tanımlı değil. Kendi API anahtarını (BYOK) ekleyerek devam edebilirsin.'
+                    : 'Sohbeti başlatmak için yapay zeka ayarlarından kendi API anahtarını ekle veya Sunucu AI moduna geç.'}
                 </Text>
               </View>
               <TouchableOpacity
@@ -2067,6 +2118,7 @@ export default function ExpertAnalysisScreen() {
                 onPress={() => {
                   setDraftKeyMode('custom_byok');
                   setSettingsOpen(true);
+                  void refreshProxyStatus();
                 }}
               >
                 <Text style={styles.apiWarningBtnText}>Anahtar Gir</Text>
@@ -2924,7 +2976,7 @@ export default function ExpertAnalysisScreen() {
               contentContainerStyle={styles.sheetScrollContent}
               keyboardShouldPersistTaps="handled"
             >
-              {/* Üst Kart: Hazır Anahtar */}
+              {/* Üst Kart: Sunucu AI (Ücretsiz Kotalı) */}
               <TouchableOpacity
                 activeOpacity={0.85}
                 onPress={() => setDraftKeyMode('app_default')}
@@ -2937,25 +2989,41 @@ export default function ExpertAnalysisScreen() {
                   <Text
                     style={[
                       styles.apiCardTitle,
-                      { color: hasEnvKey ? C.emeraldLight : C.amberLight },
+                      {
+                        color:
+                          proxyStatus === null
+                            ? C.text
+                            : isProxyEnabled && !isProxyQuotaExhausted
+                              ? C.emeraldLight
+                              : C.amberLight,
+                      },
                     ]}
                     numberOfLines={1}
                   >
-                    {hasEnvKey
-                      ? '✓ Hazır Anahtar Aktif'
-                      : '⚠ Hazır Anahtar Aktif Değil'}
+                    {proxyStatusLoading && !proxyStatus
+                      ? 'Sunucu AI (Ücretsiz Kotalı)'
+                      : isProxyEnabled
+                        ? isProxyQuotaExhausted
+                          ? '⚠ Günlük Kota Doldu'
+                          : '✓ Sunucu AI (Ücretsiz Kotalı)'
+                        : '⚠ Sunucu AI Ayarlanmadı'}
                   </Text>
                   <View style={styles.apiBadgeGreen}>
-                    <Text style={styles.apiBadgeGreenText}>Hazır Anahtar</Text>
+                    <Text style={styles.apiBadgeGreenText}>
+                      {isProxyEnabled && proxyStatus
+                        ? `${proxyStatus.remaining_today}/${proxyStatus.daily_limit} kalan`
+                        : 'Sunucu AI'}
+                    </Text>
                   </View>
                 </View>
                 <Text style={styles.apiCardDesc}>
-                  Uygulamanın varsayılan Gemini 3.5 Flash Lite servisini kullanır. Dilersen
-                  alttaki karttan kendi API anahtarını da tanımlayabilirsin.
+                  {isProxyEnabled && proxyStatus
+                    ? `Güvenli sunucu proxy üzerinden ${proxyStatus.model} kullanır (Bugün ${proxyStatus.remaining_today}/${proxyStatus.daily_limit} mesaj kaldı). API anahtarı cihazında saklanmaz.`
+                    : 'Sunucu üzerinden ücretsiz kotalı Gemini servisini kullanır. Sunucu anahtarı aktif değilse alttan kendi API anahtarını (BYOK) ekleyebilirsin.'}
                 </Text>
               </TouchableOpacity>
 
-              {/* Alt Kart: Kendi API Anahtarım */}
+              {/* Alt Kart: Kendi API Anahtarım (BYOK) */}
               <Pressable
                 onPress={() => setDraftKeyMode('custom_byok')}
                 style={[
@@ -2966,10 +3034,10 @@ export default function ExpertAnalysisScreen() {
               >
                 <View style={styles.apiCardHeaderRow}>
                   <Text style={styles.apiCardTitleLight} numberOfLines={1}>
-                    Kendi API Anahtarım
+                    Kendi API Anahtarım (BYOK)
                   </Text>
                   <View style={styles.apiBadgePurple}>
-                    <Text style={styles.apiBadgePurpleText}>API Anahtarı</Text>
+                    <Text style={styles.apiBadgePurpleText}>BYOK</Text>
                   </View>
                 </View>
 

@@ -2,6 +2,10 @@ import * as SecureStore from 'expo-secure-store';
 import { fetch as expoFetch } from 'expo/fetch';
 import { Platform } from 'react-native';
 
+import { api, refreshAccessToken } from '@/api/client';
+import { tokenStorage } from '@/auth/token-storage';
+import { API_BASE_URL } from '@/config/env';
+
 import {
   detectAIProviderFromApiKey,
   validateCustomApiKeyFormat,
@@ -48,12 +52,20 @@ export const AI_PROVIDER_META: Record<
   },
 };
 
-const STORAGE_KEY_CONFIG = 'hypertrophy_ai_coach_config_v1';
-
-/** Geliştirme aşaması için .env dosyasından okunan varsayılan Google AI Studio anahtarı */
-export function getEnvGeminiApiKey(): string {
-  return (process.env.EXPO_PUBLIC_GEMINI_API_KEY ?? '').trim();
+export interface AICoachProxyStatus {
+  proxy_enabled: boolean;
+  provider: 'gemini';
+  model: string;
+  daily_limit: number;
+  used_today: number;
+  remaining_today: number;
 }
+
+export async function fetchAICoachProxyStatus(): Promise<AICoachProxyStatus> {
+  return api.call<AICoachProxyStatus>('/api/ai/coach/status');
+}
+
+const STORAGE_KEY_CONFIG = 'hypertrophy_ai_coach_config_v1';
 
 export async function loadAIConfig(): Promise<AIConfigState> {
   const fallback: AIConfigState = {
@@ -178,13 +190,17 @@ export async function saveAIPreferences(prefs: StoredAICoachPreferences): Promis
   }
 }
 
-export function resolveEffectiveCredentials(config: AIConfigState): {
+export function resolveEffectiveCredentials(
+  config: AIConfigState,
+  proxyStatus?: AICoachProxyStatus | null
+): {
   provider: AIProviderId;
   model: string;
   apiKey: string;
   sourceLabel: string;
   settingsValueLabel: string;
   drawerPlanLabel: string;
+  useProxy: boolean;
 } {
   if (config.keyMode === 'custom_byok') {
     const resolvedProvider =
@@ -197,17 +213,20 @@ export function resolveEffectiveCredentials(config: AIConfigState): {
       sourceLabel: `${meta.label} · Kendi Anahtarın`,
       settingsValueLabel: meta.label,
       drawerPlanLabel: `${meta.label} · Kendi Anahtarın`,
+      useProxy: false,
     };
   }
 
-  const envKey = getEnvGeminiApiKey();
   return {
     provider: 'gemini',
-    model: AI_PROVIDER_META.gemini.model,
-    apiKey: envKey,
-    sourceLabel: envKey ? 'Gemini · Hazır Anahtar' : 'Hazır Anahtar Tanımsız',
-    settingsValueLabel: 'Gemini 3.5',
-    drawerPlanLabel: 'Gemini 3.5 · Varsayılan',
+    model: proxyStatus?.model || 'gemini-2.5-flash-lite',
+    apiKey: '',
+    sourceLabel: proxyStatus?.proxy_enabled ? 'Sunucu AI' : 'Sunucu AI (Ayarlanmadı)',
+    settingsValueLabel: 'Sunucu AI',
+    drawerPlanLabel: proxyStatus?.proxy_enabled
+      ? 'Sunucu AI · ' + proxyStatus.remaining_today + '/' + proxyStatus.daily_limit + ' kalan'
+      : 'Sunucu AI · Anahtar Gerekli',
+    useProxy: true,
   };
 }
 
@@ -310,9 +329,23 @@ async function safeAiFetch<T>(url: string, init: RequestInit): Promise<{ ok: boo
   return { ok: res.ok, status: res.status, data };
 }
 
+function friendlyProxyHttpError(status: number): string {
+  if (status === 429) {
+    return 'Günlük ücretsiz Sunucu AI limitine ulaştın. Yarın tekrar deneyebilir veya Ayarlar (⚙) panelinden kendi API anahtarını (BYOK) ekleyebilirsin.';
+  }
+  if (status === 503) {
+    return 'Sunucu AI servisi şu an aktif değil. Devam etmek için Ayarlar (⚙) panelinden kendi API anahtarını (BYOK) ekleyebilirsin.';
+  }
+  if (status === 401 || status === 403) {
+    return 'Oturum süresi doldu. Lütfen tekrar giriş yapın.';
+  }
+  return friendlyAiHttpError(status);
+}
+
 export interface SendCoachMessageParams {
   provider: AIProviderId;
   apiKey: string;
+  keyMode?: AIKeySourceMode;
   systemPrompt: string;
   messages: AIChatMessagePayload[];
 }
@@ -535,6 +568,7 @@ function buildStreamRequest(
 export async function sendCoachMessageStream({
   provider,
   apiKey,
+  keyMode,
   systemPrompt,
   messages,
   signal,
@@ -542,7 +576,11 @@ export async function sendCoachMessageStream({
   onThought,
 }: SendCoachMessageStreamParams): Promise<string> {
   const cleanKey = apiKey.trim();
-  if (!cleanKey) {
+  const effectiveKeyMode: AIKeySourceMode =
+    keyMode ?? (cleanKey.length > 0 ? 'custom_byok' : 'app_default');
+  const isProxyMode = effectiveKeyMode === 'app_default';
+
+  if (!isProxyMode && !cleanKey) {
     throw new Error(
       'Yapay zeka API anahtarı tanımlı değil. Ayarlar (⚙) panelinden kendi API anahtarını ekleyebilirsin.'
     );
@@ -552,26 +590,71 @@ export async function sendCoachMessageStream({
     throw createAbortError();
   }
 
-  const req = buildStreamRequest(provider, cleanKey, systemPrompt, messages);
   let res: Awaited<ReturnType<typeof expoFetch>>;
-  try {
-    res = await expoFetch(req.url, {
-      method: 'POST',
-      headers: req.headers,
-      body: req.body,
-      signal,
+  if (isProxyMode) {
+    const proxyUrl = `${API_BASE_URL}/api/ai/coach/stream`;
+    const proxyBody = JSON.stringify({
+      system_prompt: systemPrompt,
+      messages: messages.map((m) => ({ role: m.role, content: m.content })),
     });
-  } catch (err: unknown) {
-    if (signal?.aborted || isAbortError(err)) {
-      throw createAbortError();
+
+    const executeProxyFetch = async (token: string) =>
+      expoFetch(proxyUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'text/event-stream',
+          Authorization: `Bearer ${token}`,
+        },
+        body: proxyBody,
+        signal,
+      });
+
+    const initialToken = await tokenStorage.getToken();
+    if (!initialToken) {
+      throw new Error('Oturum bulunamadı. Lütfen tekrar giriş yapın.');
     }
-    throw new Error('İnternet bağlantısı kurulamadı. Bağlantını kontrol edip tekrar dene.');
+
+    try {
+      res = await executeProxyFetch(initialToken);
+      if (res.status === 401) {
+        const refreshedToken = await refreshAccessToken();
+        if (refreshedToken) {
+          res = await executeProxyFetch(refreshedToken);
+        }
+      }
+    } catch (err: unknown) {
+      if (signal?.aborted || isAbortError(err)) {
+        throw createAbortError();
+      }
+      throw new Error('İnternet bağlantısı kurulamadı. Bağlantını kontrol edip tekrar dene.');
+    }
+
+    if (!res.ok) {
+      throw new Error(friendlyProxyHttpError(res.status));
+    }
+  } else {
+    const req = buildStreamRequest(provider, cleanKey, systemPrompt, messages);
+    try {
+      res = await expoFetch(req.url, {
+        method: 'POST',
+        headers: req.headers,
+        body: req.body,
+        signal,
+      });
+    } catch (err: unknown) {
+      if (signal?.aborted || isAbortError(err)) {
+        throw createAbortError();
+      }
+      throw new Error('İnternet bağlantısı kurulamadı. Bağlantını kontrol edip tekrar dene.');
+    }
+
+    if (!res.ok) {
+      throw new Error(friendlyAiHttpError(res.status));
+    }
   }
 
-  if (!res.ok) {
-    throw new Error(friendlyAiHttpError(res.status));
-  }
-
+  const parseProvider: AIProviderId = isProxyMode ? 'gemini' : provider;
   const sseDecoder = createSseEventDecoder();
   let fullText = '';
   let fullThought = '';
@@ -579,7 +662,7 @@ export async function sendCoachMessageStream({
 
   const consumePayloads = (payloads: string[]) => {
     for (const payload of payloads) {
-      const parsed = extractProviderStreamDelta(provider, payload);
+      const parsed = extractProviderStreamDelta(parseProvider, payload);
       if (parsed.error) {
         streamError = parsed.error;
         continue;
@@ -658,7 +741,7 @@ export async function sendCoachMessageStream({
       consumePayloads(sseDecoder.push(rawBody));
       consumePayloads(sseDecoder.flush());
     }
-    if (!fullText.trim() && !streamError) {
+    if (!fullText.trim() && !streamError && !isProxyMode) {
       const fallbackText = await sendCoachMessage({
         provider,
         apiKey: cleanKey,

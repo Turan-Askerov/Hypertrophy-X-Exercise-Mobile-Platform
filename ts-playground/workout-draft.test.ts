@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   editWorkoutDraft,
   getWorkoutDraftStore,
+  hasUnsavedWorkoutDraft,
   workoutDraft,
 } from '../src/lib/workout-draft.ts';
 import type { Exercise } from '../src/types/exercise.ts';
@@ -14,6 +15,9 @@ editWorkoutDraft.reset();
 assert.equal(getWorkoutDraftStore(), workoutDraft);
 assert.equal(getWorkoutDraftStore('create'), workoutDraft);
 assert.equal(getWorkoutDraftStore('edit'), editWorkoutDraft);
+
+// Boş taslak hasUnsavedWorkoutDraft = false dönmeli
+assert.equal(hasUnsavedWorkoutDraft(workoutDraft.getSnapshot()), false);
 
 // 2. Aktif yeni kayıt taslağı ile geçmiş düzenleme taslağı birbirini ezmemeli
 const benchPress: Exercise = {
@@ -33,7 +37,11 @@ const squat: Exercise = {
 };
 
 workoutDraft.setDate('2026-12-07');
+assert.equal(hasUnsavedWorkoutDraft(workoutDraft.getSnapshot()), false);
+
 workoutDraft.setSessionType('Push');
+assert.equal(hasUnsavedWorkoutDraft(workoutDraft.getSnapshot()), true);
+
 workoutDraft.setNotes('Canlı salon notu');
 workoutDraft.addExercise(benchPress);
 
@@ -87,4 +95,56 @@ workoutDraft.addExercise(squat);
 assert.equal(workoutDraft.getSnapshot().exercises.length, 2);
 workoutDraft.reset();
 
+// 4. Sadece not varsa da hasUnsavedWorkoutDraft = true dönmeli
+workoutDraft.setNotes('   Isınma notu   ');
+assert.equal(hasUnsavedWorkoutDraft(workoutDraft.getSnapshot()), true);
+workoutDraft.setNotes('   ');
+assert.equal(hasUnsavedWorkoutDraft(workoutDraft.getSnapshot()), false);
+
+// 5. hydrate() set _id üretmeli, ağırlık/tekrar clamp etmeli ve dinleyicileri tetiklemeli
+let notified = 0;
+const unsubscribe = workoutDraft.subscribe(() => {
+  notified += 1;
+});
+
+workoutDraft.hydrate({
+  date: '2026-12-18',
+  session_type: 'Pull',
+  notes: 'Geri yüklenen not',
+  gym_id: 'gym-2',
+  gym_name: 'Salon 2',
+  exercises: [
+    {
+      exercise_id: 'pull-up',
+      exercise_name: 'Pull Up',
+      muscle_group: 'Sırt',
+      is_bodyweight: true,
+      sets_data: [
+        { weight_kg: -10, reps: 99999, rir: 1 },
+        { weight_kg: 99999, reps: -5, rir: 2, _id: 'existing-id' },
+      ],
+    },
+  ],
+});
+
+unsubscribe();
+assert.equal(notified, 1);
+
+const hydrated = workoutDraft.getSnapshot();
+assert.equal(hydrated.date, '2026-12-18');
+assert.equal(hydrated.session_type, 'Pull');
+assert.equal(hydrated.notes, 'Geri yüklenen not');
+assert.equal(hydrated.gym_id, 'gym-2');
+assert.equal(hydrated.gym_name, 'Salon 2');
+assert.equal(hydrated.exercises.length, 1);
+assert.equal(hydrated.exercises[0].sets_data.length, 2);
+assert.ok(hydrated.exercises[0].sets_data[0]._id);
+assert.equal(hydrated.exercises[0].sets_data[1]._id, 'existing-id');
+assert.equal(hydrated.exercises[0].sets_data[0].weight_kg, 0);
+assert.ok(hydrated.exercises[0].sets_data[0].reps <= 1000);
+assert.ok(hydrated.exercises[0].sets_data[1].weight_kg <= 1000);
+assert.equal(hydrated.exercises[0].sets_data[1].reps, 0);
+assert.equal(editWorkoutDraft.getSnapshot().exercises.length, 0);
+
+workoutDraft.reset();
 console.log('workout-draft testleri geçti ✅');

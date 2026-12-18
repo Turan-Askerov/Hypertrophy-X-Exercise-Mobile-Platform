@@ -45,12 +45,13 @@ export type User = {
   admin_permissions: string | null; 
 };
 
-export type UserLoginResponse = User & { token: string };
+export type UserLoginResponse = User & { token: string; refresh_token?: string };
 
 export type AdminLoginResponse = {
   username: string;
   is_admin: true;
   token: string;
+  refresh_token?: string;
 };
 
 export type LoginResponse = UserLoginResponse | AdminLoginResponse;
@@ -68,6 +69,7 @@ export type UserProfile = {
   goal?: string | null;
   days_per_week?: number | null;
   session_time_mins?: number | null;
+  dashboard_preferences?: string | null;
   new_password?: string | null;
 };
 

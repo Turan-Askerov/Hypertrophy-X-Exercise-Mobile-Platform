@@ -1,25 +1,25 @@
 {
   "expo": {
-    "name": "hypertrophy-mobile",
-    "slug": "hypertrophy-mobile",
+    "name": "Hypertrophy-X",
+    "slug": "hypertrophy-x",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "hypertrophymobile",
-    "userInterfaceStyle": "automatic",
+    "scheme": "hypertrophyx",
+    "userInterfaceStyle": "dark",
     "ios": {
-      "icon": "./assets/expo.icon",
+      "bundleIdentifier": "com.turanaskerov.hypertrophyx",
       "infoPlist": {
         "CADisableMinimumFrameDurationOnPhone": true
       }
     },
     "android": {
+      "package": "com.turanaskerov.hypertrophyx",
+      "versionCode": 1,
       "softwareKeyboardLayoutMode": "pan",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+        "backgroundColor": "#080B14",
+        "foregroundImage": "./assets/images/icon.png"
       },
       "predictiveBackGestureEnabled": false
     },
@@ -32,13 +32,16 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
-          "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "backgroundColor": "#080B14",
+          "image": "./assets/images/icon.png",
+          "imageWidth": 120
         }
       ],
       "expo-secure-store",
-      "./plugins/with-transparent-autofill"
+      "./plugins/with-transparent-autofill",
+      "expo-image",
+      "expo-status-bar",
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true,

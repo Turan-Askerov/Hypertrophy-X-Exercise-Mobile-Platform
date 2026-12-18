@@ -42,3 +42,7 @@ example
 /ios
 /android
 .env
+
+# local database
+hypertrophy.db
+hypertrophy.db-*

@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   ScrollView,
   StyleSheet,
   Text,
@@ -10,7 +11,52 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import Svg, { Path } from 'react-native-svg';
 
+import { useAuth } from '@/auth/auth-provider';
 import { ModernSwitch } from '@/components/ui/modern-switch';
+import { useUser } from '@/hooks/use-user';
+import { useFeedback } from '@/providers/feedback-provider';
+
+type NotificationPrefs = {
+  monthlyReport: boolean;
+  emailNotifications: boolean;
+};
+
+const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = {
+  monthlyReport: true,
+  emailNotifications: false,
+};
+
+function parseDashboardPreferencesObject(raw: string | null | undefined): Record<string, unknown> {
+  if (!raw || typeof raw !== 'string') return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+    return {};
+  } catch {
+    return {};
+  }
+}
+
+function parseNotificationPrefs(raw: string | null | undefined): NotificationPrefs {
+  const prefs = parseDashboardPreferencesObject(raw);
+  const rawNotif = prefs.notification_prefs;
+  if (!rawNotif || typeof rawNotif !== 'object' || Array.isArray(rawNotif)) {
+    return DEFAULT_NOTIFICATION_PREFS;
+  }
+  const notifObj = rawNotif as Record<string, unknown>;
+  return {
+    monthlyReport:
+      typeof notifObj.monthlyReport === 'boolean'
+        ? notifObj.monthlyReport
+        : DEFAULT_NOTIFICATION_PREFS.monthlyReport,
+    emailNotifications:
+      typeof notifObj.emailNotifications === 'boolean'
+        ? notifObj.emailNotifications
+        : DEFAULT_NOTIFICATION_PREFS.emailNotifications,
+  };
+}
 
 // ─── Renk Token'ları (Cyber Dark Standartları) ───
 const colors = {
@@ -79,10 +125,56 @@ function MailIcon({ color = colors.emeraldLight, size = 20 }: { color?: string; 
 
 export default function NotificationsScreen() {
   const router = useRouter();
+  const { updateSessionUser } = useAuth();
+  const { user, loading, updateProfile } = useUser();
+  const { showErrorToast } = useFeedback();
 
-  // Şimdilik boş görsel state'ler (henüz bir API'ye bağlı değil)
-  const [monthlyReport, setMonthlyReport] = useState<boolean>(true);
-  const [emailNotifications, setEmailNotifications] = useState<boolean>(false);
+  const persistedPrefs = useMemo(
+    () => parseNotificationPrefs(user?.dashboard_preferences),
+    [user?.dashboard_preferences]
+  );
+
+  const [optimisticPrefs, setOptimisticPrefs] = useState<NotificationPrefs | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+
+  const currentPrefs = optimisticPrefs ?? persistedPrefs;
+  const controlsDisabled = loading || isSaving || !user;
+
+  const updatePref = useCallback(
+    async (key: keyof NotificationPrefs, nextValue: boolean) => {
+      if (loading || isSaving || !user) return;
+      const basePrefs = parseNotificationPrefs(user.dashboard_preferences);
+      const nextPrefs: NotificationPrefs = {
+        ...basePrefs,
+        [key]: nextValue,
+      };
+      const mergedDashboardPrefs: Record<string, unknown> = {
+        ...parseDashboardPreferencesObject(user.dashboard_preferences),
+        notification_prefs: nextPrefs,
+      };
+
+      setOptimisticPrefs(nextPrefs);
+      setIsSaving(true);
+      try {
+        const updatedUser = await updateProfile({
+          dashboard_preferences: JSON.stringify(mergedDashboardPrefs),
+        });
+        if (updatedUser) {
+          updateSessionUser(updatedUser);
+        }
+      } catch (err) {
+        showErrorToast(
+          err,
+          'Bildirim tercihleri kaydedilemedi. Lütfen tekrar dene.',
+          'Kayıt Hatası'
+        );
+      } finally {
+        setOptimisticPrefs(null);
+        setIsSaving(false);
+      }
+    },
+    [isSaving, loading, showErrorToast, updateProfile, updateSessionUser, user]
+  );
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
@@ -121,13 +213,17 @@ export default function NotificationsScreen() {
         </View>
 
         {/* ─── Bildirim Seçenekleri Grubu (Profil Sayfası Düzeninde) ─── */}
-        <Text style={styles.sectionHeading}>RAPOR VE E-POSTA TERCİHLERİ</Text>
+        <View style={styles.sectionHeadingRow}>
+          <Text style={styles.sectionHeading}>RAPOR VE E-POSTA TERCİHLERİ</Text>
+          {isSaving ? <ActivityIndicator size="small" color={colors.purpleLight} /> : null}
+        </View>
         <View style={styles.groupCard}>
           {/* 1. Aylık Rapor */}
           <TouchableOpacity
             style={styles.itemContainer}
             activeOpacity={0.8}
-            onPress={() => setMonthlyReport((prev) => !prev)}
+            disabled={controlsDisabled}
+            onPress={() => updatePref('monthlyReport', !currentPrefs.monthlyReport)}
           >
             <View style={styles.itemLeft}>
               <View style={[styles.iconWrapper, { backgroundColor: colors.purpleBg, borderColor: colors.purpleBorder }]}>
@@ -143,8 +239,9 @@ export default function NotificationsScreen() {
 
             <View style={styles.itemRight}>
               <ModernSwitch
-                value={monthlyReport}
-                onValueChange={setMonthlyReport}
+                value={currentPrefs.monthlyReport}
+                disabled={controlsDisabled}
+                onValueChange={(next) => updatePref('monthlyReport', next)}
               />
             </View>
           </TouchableOpacity>
@@ -153,7 +250,8 @@ export default function NotificationsScreen() {
           <TouchableOpacity
             style={styles.itemContainer}
             activeOpacity={0.8}
-            onPress={() => setEmailNotifications((prev) => !prev)}
+            disabled={controlsDisabled}
+            onPress={() => updatePref('emailNotifications', !currentPrefs.emailNotifications)}
           >
             <View style={styles.itemLeft}>
               <View style={[styles.iconWrapper, { backgroundColor: colors.emeraldBg, borderColor: colors.emeraldBorder }]}>
@@ -169,8 +267,9 @@ export default function NotificationsScreen() {
 
             <View style={styles.itemRight}>
               <ModernSwitch
-                value={emailNotifications}
-                onValueChange={setEmailNotifications}
+                value={currentPrefs.emailNotifications}
+                disabled={controlsDisabled}
+                onValueChange={(next) => updatePref('emailNotifications', next)}
               />
             </View>
           </TouchableOpacity>
@@ -254,13 +353,18 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     lineHeight: 17,
   },
+  sectionHeadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+    paddingHorizontal: 4,
+  },
   sectionHeading: {
     fontSize: 11,
     fontWeight: '800',
     color: colors.textDim,
     letterSpacing: 0.8,
-    marginBottom: 10,
-    marginLeft: 4,
   },
   groupCard: {
     backgroundColor: colors.cardBg,

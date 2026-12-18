@@ -33,6 +33,7 @@ export type RegisterConfirmResponse = {
   success: boolean;
   message: string;
   token: string;
+  refresh_token?: string;
   user: User;
   username: string;
 };

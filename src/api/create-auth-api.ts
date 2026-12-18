@@ -54,6 +54,14 @@ export function createAuthApi(client: ApiCaller) {
     });
   }
 
+  function refresh(refreshToken: string) {
+    return client.call<{ token: string; refresh_token: string }>("/api/auth/refresh", {
+      method: "POST",
+      body: { refresh_token: refreshToken },
+      auth: false,
+    });
+  }
+
   function forgotPassword(emailOrUsername: string) {
     // POST /api/auth/forgot-password, gövde { email_or_username: kırpılmış }, auth: false
     return client.call<ForgotPasswordResponse>("/api/auth/forgot-password", { method: "POST", body: { email_or_username: emailOrUsername.trim() }, auth: false });
@@ -74,6 +82,7 @@ export function createAuthApi(client: ApiCaller) {
     register,
     startRegistration,
     confirmRegistration,
+    refresh,
     forgotPassword,
     verifyResetCode,
     resetPassword,

@@ -3,17 +3,14 @@ import { useEffect, useRef, useState } from 'react';
 import {
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
   type TextInputInstance,
 } from 'react-native';
 
 import { useAuth } from '@/auth/auth-provider';
 import {
-  AppleIcon,
   AuthActionButton,
   AuthBrandHeader,
-  GoogleIcon,
   LockFieldIcon,
   UserFieldIcon,
 } from '@/components/auth/auth-brand';
@@ -31,7 +28,6 @@ export default function LoginScreen() {
   const [usernameError, setUsernameError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
-  const [socialInfo, setSocialInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [cooldown, setCooldown] = useState(0);
 
@@ -49,7 +45,6 @@ export default function LoginScreen() {
     setUsernameError(uError);
     setPasswordError(pError);
     setFormError(null);
-    setSocialInfo(null);
     if (uError !== null || pError !== null) return;
 
     setBusy(true);
@@ -61,10 +56,6 @@ export default function LoginScreen() {
       setCooldown(failure.cooldownSeconds);
       setBusy(false);
     }
-  }
-
-  function handleSocialNotice(provider: 'Google' | 'Apple') {
-    setSocialInfo(`${provider} ile hızlı giriş yakında aktif olacak.`);
   }
 
   const isReady = username.trim().length > 0 && password.length > 0 && cooldown === 0;
@@ -85,7 +76,6 @@ export default function LoginScreen() {
         onChangeText={(text) => {
           setUsername(text);
           setUsernameError(null);
-          setSocialInfo(null);
         }}
         error={usernameError}
         leftIcon={(active) => <UserFieldIcon active={active} />}
@@ -103,7 +93,6 @@ export default function LoginScreen() {
         onChangeText={(text) => {
           setPassword(text);
           setPasswordError(null);
-          setSocialInfo(null);
         }}
         error={passwordError}
         leftIcon={(active) => <LockFieldIcon active={active} />}
@@ -129,12 +118,6 @@ export default function LoginScreen() {
         </View>
       )}
 
-      {socialInfo !== null && (
-        <View style={styles.infoBox}>
-          <Text style={styles.infoText}>{socialInfo}</Text>
-        </View>
-      )}
-
       <AuthActionButton
         title={cooldown > 0 ? `Tekrar denemek için ${formatWait(cooldown)}` : 'Giriş Yap'}
         onPress={handleSubmit}
@@ -143,32 +126,6 @@ export default function LoginScreen() {
         ready={isReady}
         style={styles.loginBtn}
       />
-
-      <View style={styles.dividerRow}>
-        <View style={styles.dividerLine} />
-        <Text style={styles.dividerText}>veya</Text>
-        <View style={styles.dividerLine} />
-      </View>
-
-      <View style={styles.socialButtonsRow}>
-        <TouchableOpacity
-          style={styles.socialHalfBtn}
-          activeOpacity={0.8}
-          onPress={() => handleSocialNotice('Google')}
-        >
-          <GoogleIcon />
-          <Text style={styles.socialHalfBtnText}>Google</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.socialHalfBtn}
-          activeOpacity={0.8}
-          onPress={() => handleSocialNotice('Apple')}
-        >
-          <AppleIcon />
-          <Text style={styles.socialHalfBtnText}>Apple</Text>
-        </TouchableOpacity>
-      </View>
 
       <View style={styles.footerRow}>
         <Text style={styles.footerMuted}>Henüz hesabın yok mu? </Text>
@@ -204,59 +161,8 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
   },
-  infoBox: {
-    backgroundColor: 'rgba(139, 92, 246, 0.12)',
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 14,
-    borderWidth: 1,
-    borderColor: 'rgba(139, 92, 246, 0.32)',
-  },
-  infoText: {
-    color: '#E9D5FF',
-    fontSize: 13,
-    fontWeight: '600',
-    textAlign: 'center',
-  },
   loginBtn: {
     marginTop: 2,
-  },
-  dividerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginVertical: 20,
-  },
-  dividerLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-  },
-  dividerText: {
-    fontSize: 12.5,
-    color: '#64748B',
-    marginHorizontal: 14,
-    fontWeight: '500',
-  },
-  socialButtonsRow: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  socialHalfBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#0E1322',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.10)',
-    height: 50,
-    borderRadius: 14,
-    gap: 10,
-  },
-  socialHalfBtnText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#F8FAFC',
   },
   footerRow: {
     flexDirection: 'row',

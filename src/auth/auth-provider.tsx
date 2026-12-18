@@ -2,18 +2,24 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { useQueryClient } from "@tanstack/react-query";
 import type { User } from "@/types/user";
 import { authApi } from "@/api/auth";
-import { setUnauthorizedHandler } from "@/api/client";
+import { setRefreshSessionHandler, setUnauthorizedHandler } from "@/api/client";
 import { usersApi } from "@/api/users";
 import { USER_QUERY_KEY } from "@/hooks/use-user";
 import { resetPersistedAIChatState } from "@/lib/ai-chat-state";
+import { clearWorkoutDraft } from "@/lib/workout-draft-storage";
 
 import { createSessionService, type SessionState } from "./create-session-service";
 import { tokenStorage } from "./token-storage";
 
 const service = createSessionService({ tokenStorage, authApi, usersApi });
 
+export function refreshAccessToken(): Promise<string | null> {
+  return service.refresh();
+}
+
 type CompleteSignInOptions = {
   showVerifiedWelcome?: boolean;
+  refreshToken?: string;
 };
 
 type AuthContextValue = {
@@ -51,17 +57,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [attempt, queryClient]);
 
-  // Oturum kullanım sırasında biterse (token'lı istek 401 alırsa) çıkış yap
+  // Tüm API istekleri için tekil refresh token yenileyici ve 401 çıkış işleyicisi
   useEffect(() => {
+    setRefreshSessionHandler(() => service.refresh());
     setUnauthorizedHandler(() => {
+      const currentUserId = queryClient.getQueryData<User>(USER_QUERY_KEY)?.id ?? null;
       service.signOut().then((next) => {
         queryClient.clear();
         resetPersistedAIChatState(null);
+        void clearWorkoutDraft(currentUserId);
         setShowVerifiedWelcome(false);
         setState(next);
       });
     });
-    return () => setUnauthorizedHandler(() => {});
+    return () => {
+      setRefreshSessionHandler(null);
+      setUnauthorizedHandler(() => {});
+    };
   }, [queryClient]);
 
   const applySignedInState = (next: SessionState) => {
@@ -100,12 +112,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     completeSignIn: async (token, user, options) => {
       setShowVerifiedWelcome(Boolean(options?.showVerifiedWelcome));
-      applySignedInState(await service.completeSignIn(token, user));
+      applySignedInState(await service.completeSignIn(token, user, options?.refreshToken));
     },
     signOut: async () => {
+      const currentUserId = queryClient.getQueryData<User>(USER_QUERY_KEY)?.id ?? null;
       const next = await service.signOut();
       queryClient.clear();
       resetPersistedAIChatState(null);
+      void clearWorkoutDraft(currentUserId);
       setShowVerifiedWelcome(false);
       setState(next);
     },

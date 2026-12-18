@@ -11,6 +11,7 @@ import { AppProviders } from '@/providers/app-providers';
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { LoadingScreen } from '@/components/session/loading-screen';
 import { UnreachableScreen } from '@/components/session/unreachable-screen';
+import { ErrorBoundary } from '@/components/ui/error-boundary';
 import { needsAthleteOnboarding } from '@/lib/onboarding';
 
 if (Platform.OS !== 'web') {
@@ -78,11 +79,13 @@ export default function RootLayout() {
     <GestureHandlerRootView style={styles.root}>
       <SafeAreaProvider>
         <ThemeProvider value={CustomDarkTheme}>
-          <AppProviders>
-            <StatusBar style="light" />
-            <AnimatedSplashOverlay />
-            <RootNavigator />
-          </AppProviders>
+          <ErrorBoundary>
+            <AppProviders>
+              <StatusBar style="light" />
+              <AnimatedSplashOverlay />
+              <RootNavigator />
+            </AppProviders>
+          </ErrorBoundary>
         </ThemeProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

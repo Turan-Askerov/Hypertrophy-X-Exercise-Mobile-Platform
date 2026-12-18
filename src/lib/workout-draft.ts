@@ -20,6 +20,38 @@ export function generateSetId(): string {
   return `set_${Date.now()}_${++setIdCounter}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
+export function hasUnsavedWorkoutDraft(draft: WorkoutCreate): boolean {
+  if (!draft) return false;
+  if (Array.isArray(draft.exercises) && draft.exercises.length > 0) return true;
+  if (typeof draft.session_type === "string" && draft.session_type.trim().length > 0) {
+    return true;
+  }
+  if (typeof draft.notes === "string" && draft.notes.trim().length > 0) {
+    return true;
+  }
+  return false;
+}
+
+function sanitizeWorkoutDraft(workout: WorkoutCreate): WorkoutCreate {
+  const safeExercises = Array.isArray(workout.exercises) ? workout.exercises : [];
+  return {
+    date: typeof workout.date === "string" && workout.date ? workout.date : getTodayIso(),
+    session_type: typeof workout.session_type === "string" ? workout.session_type : "",
+    notes: typeof workout.notes === "string" ? workout.notes : "",
+    gym_id: workout.gym_id ?? null,
+    gym_name: workout.gym_name ?? null,
+    exercises: safeExercises.map((e) => ({
+      ...e,
+      sets_data: (Array.isArray(e.sets_data) ? e.sets_data : []).map((s) => ({
+        ...s,
+        weight_kg: clampSetWeight(s.weight_kg),
+        reps: clampSetReps(s.reps),
+        _id: s._id || generateSetId(),
+      })),
+    })),
+  };
+}
+
 /** İzole antrenman taslağı deposu oluşturur (yeni kayıt ve geçmiş düzenleme için ayrı slotlar). */
 export function createWorkoutDraftStore() {
   let currentDraft: WorkoutCreate = {
@@ -263,22 +295,12 @@ export function createWorkoutDraftStore() {
     },
 
     loadWorkout(workout: WorkoutCreate) {
-      currentDraft = {
-        date: workout.date,
-        session_type: workout.session_type,
-        notes: workout.notes ?? "",
-        gym_id: workout.gym_id ?? null,
-        gym_name: workout.gym_name ?? null,
-        exercises: workout.exercises.map((e) => ({
-          ...e,
-          sets_data: e.sets_data.map((s) => ({
-            ...s,
-            weight_kg: clampSetWeight(s.weight_kg),
-            reps: clampSetReps(s.reps),
-            _id: s._id || generateSetId(),
-          })),
-        })),
-      };
+      currentDraft = sanitizeWorkoutDraft(workout);
+      notify();
+    },
+
+    hydrate(draft: WorkoutCreate) {
+      currentDraft = sanitizeWorkoutDraft(draft);
       notify();
     },
   };

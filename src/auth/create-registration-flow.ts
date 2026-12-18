@@ -17,6 +17,7 @@ export type RegistrationCodeStep = {
 
 export type RegistrationResult = {
   token: string;
+  refresh_token?: string;
   user: User;
 };
 
@@ -60,7 +61,7 @@ export function createRegistrationFlow(deps: RegistrationDeps) {
         message: "Sunucudan beklenmeyen bir cevap geldi.",
       });
     }
-    return { token: res.token, user: res.user };
+    return { token: res.token, refresh_token: res.refresh_token, user: res.user };
   }
 
   return { start, resend, confirm };

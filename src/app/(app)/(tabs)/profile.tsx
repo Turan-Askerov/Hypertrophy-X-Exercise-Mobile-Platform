@@ -17,8 +17,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
 
 import { authApi } from '@/api/auth';
+import { API_BASE_URL } from '@/config/env';
 import { useAuth } from '@/auth/auth-provider';
 import { ProfileAvatarViewerModal } from '@/components/profile/profile-avatar-viewer-modal';
 import {
@@ -931,6 +933,19 @@ export default function ProfileScreen() {
             title="Bize Ulaşın"
             subtitle="Destek ekibi ve iletişim"
             onPress={() => router.push('/(app)/contact' as any)}
+          />
+          <SettingItem
+            icon={<Feather name="shield" size={19} color={colors.cyan} />}
+            title="Gizlilik Politikası"
+            subtitle="Veri güvenliği ve gizlilik bildirimi"
+            onPress={() => {
+              WebBrowser.openBrowserAsync(`${API_BASE_URL}/privacy`).catch((err) => {
+                showErrorNotice(err, {
+                  title: 'Bağlantı Açılamadı',
+                  fallbackMessage: 'Gizlilik politikası sayfası şu anda açılamadı. Lütfen tekrar dene.',
+                });
+              });
+            }}
           />
           <SettingItem
             icon={<Feather name="info" size={19} color={colors.textDim} />}

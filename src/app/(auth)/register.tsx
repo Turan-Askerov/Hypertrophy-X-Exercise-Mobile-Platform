@@ -4,7 +4,6 @@ import {
   Pressable,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
   type TextInputInstance,
 } from 'react-native';
@@ -17,10 +16,8 @@ import {
   type RegistrationCodeStep,
 } from '@/auth/create-registration-flow';
 import {
-  AppleIcon,
   AuthActionButton,
   AuthBrandHeader,
-  GoogleIcon,
   LockFieldIcon,
   MailFieldIcon,
   UserFieldIcon,
@@ -72,7 +69,6 @@ export default function RegisterScreen() {
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [errors, setErrors] = useState<RegisterErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
-  const [socialInfo, setSocialInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [toastVisible, setToastVisible] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
@@ -126,7 +122,6 @@ export default function RegisterScreen() {
     const found = validateRegisterForm({ username, email, password, confirm });
     setErrors(found);
     setFormError(null);
-    setSocialInfo(null);
     if (Object.keys(found).length > 0) return;
 
     setBusy(true);
@@ -149,7 +144,10 @@ export default function RegisterScreen() {
     setFormError(null);
     try {
       const result = await registrationFlow.confirm(codeStep, code);
-      await completeSignIn(result.token, result.user, { showVerifiedWelcome: true });
+      await completeSignIn(result.token, result.user, {
+        showVerifiedWelcome: true,
+        refreshToken: result.refresh_token,
+      });
     } catch (err) {
       setFormError(authFailureFrom(err).message);
       setBusy(false);
@@ -169,10 +167,6 @@ export default function RegisterScreen() {
     } finally {
       setBusy(false);
     }
-  }
-
-  function handleSocialNotice(provider: 'Google' | 'Apple') {
-    setSocialInfo(`${provider} ile hızlı kayıt yakında aktif olacak.`);
   }
 
   // ─── 2. ADIM: E-POSTA DOĞRULAMA (VertificationCodeSent.png) ───
@@ -246,7 +240,6 @@ export default function RegisterScreen() {
         onChangeText={(text) => {
           setUsername(text);
           clearError('username');
-          setSocialInfo(null);
         }}
         error={errors.username}
         leftIcon={(active) => <UserFieldIcon active={active} />}
@@ -264,7 +257,6 @@ export default function RegisterScreen() {
         onChangeText={(text) => {
           setEmail(text);
           clearError('email');
-          setSocialInfo(null);
         }}
         error={errors.email}
         leftIcon={(active) => <MailFieldIcon active={active} />}
@@ -284,7 +276,6 @@ export default function RegisterScreen() {
         onChangeText={(text) => {
           setPassword(text);
           clearError('password');
-          setSocialInfo(null);
         }}
         error={errors.password}
         leftIcon={(active) => <LockFieldIcon active={active} />}
@@ -305,7 +296,6 @@ export default function RegisterScreen() {
         onChangeText={(text) => {
           setConfirm(text);
           clearError('confirm');
-          setSocialInfo(null);
         }}
         error={errors.confirm}
         leftIcon={(active) => <LockFieldIcon active={active} />}
@@ -342,12 +332,6 @@ export default function RegisterScreen() {
         </View>
       )}
 
-      {socialInfo !== null && (
-        <View style={styles.infoBox}>
-          <Text style={styles.infoText}>{socialInfo}</Text>
-        </View>
-      )}
-
       <AuthActionButton
         title={
           cooldown.seconds > 0
@@ -360,32 +344,6 @@ export default function RegisterScreen() {
         ready={isReady}
         style={styles.submitBtn}
       />
-
-      <View style={styles.dividerRow}>
-        <View style={styles.dividerLine} />
-        <Text style={styles.dividerText}>veya</Text>
-        <View style={styles.dividerLine} />
-      </View>
-
-      <View style={styles.socialButtonsRow}>
-        <TouchableOpacity
-          style={styles.socialHalfBtn}
-          activeOpacity={0.8}
-          onPress={() => handleSocialNotice('Google')}
-        >
-          <GoogleIcon />
-          <Text style={styles.socialHalfBtnText}>Google</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.socialHalfBtn}
-          activeOpacity={0.8}
-          onPress={() => handleSocialNotice('Apple')}
-        >
-          <AppleIcon />
-          <Text style={styles.socialHalfBtnText}>Apple</Text>
-        </TouchableOpacity>
-      </View>
 
       <View style={styles.loginLinkRow}>
         <Text style={styles.loginLinkMuted}>Zaten hesabın var mı? </Text>
@@ -458,58 +416,8 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
   },
-  infoBox: {
-    backgroundColor: 'rgba(139, 92, 246, 0.12)',
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 14,
-    borderWidth: 1,
-    borderColor: 'rgba(139, 92, 246, 0.32)',
-  },
-  infoText: {
-    color: '#E9D5FF',
-    fontSize: 13,
-    fontWeight: '600',
-    textAlign: 'center',
-  },
   submitBtn: {
     marginTop: 2,
-  },
-  dividerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginVertical: 18,
-  },
-  dividerLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-  },
-  dividerText: {
-    fontSize: 12.5,
-    color: '#64748B',
-    marginHorizontal: 14,
-  },
-  socialButtonsRow: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  socialHalfBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#0E1322',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.10)',
-    height: 50,
-    borderRadius: 14,
-    gap: 10,
-  },
-  socialHalfBtnText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#F8FAFC',
   },
   loginLinkRow: {
     flexDirection: 'row',
