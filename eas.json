@@ -8,7 +8,7 @@
       "developmentClient": true,
       "distribution": "internal",
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://BURAYA-CLOUD-RUN-URL-YAZIN.run.app"
+        "EXPO_PUBLIC_API_URL": "https://hypertrophy-x-api-1040712152399.europe-west1.run.app"
       }
     },
     "preview": {
@@ -17,7 +17,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://BURAYA-CLOUD-RUN-URL-YAZIN.run.app"
+        "EXPO_PUBLIC_API_URL": "https://hypertrophy-x-api-1040712152399.europe-west1.run.app"
       }
     },
     "production": {
@@ -26,7 +26,7 @@
       },
       "autoIncrement": true,
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://BURAYA-CLOUD-RUN-URL-YAZIN.run.app"
+        "EXPO_PUBLIC_API_URL": "https://hypertrophy-x-api-1040712152399.europe-west1.run.app"
       }
     }
   }
