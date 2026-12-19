@@ -9,7 +9,8 @@
       "distribution": "internal",
       "env": {
         "EXPO_PUBLIC_API_URL": "https://hypertrophy-x-api-1040712152399.europe-west1.run.app"
-      }
+      },
+      "channel": "development"
     },
     "preview": {
       "distribution": "internal",
@@ -18,7 +19,8 @@
       },
       "env": {
         "EXPO_PUBLIC_API_URL": "https://hypertrophy-x-api-1040712152399.europe-west1.run.app"
-      }
+      },
+      "channel": "preview"
     },
     "production": {
       "android": {
@@ -27,7 +29,8 @@
       "autoIncrement": true,
       "env": {
         "EXPO_PUBLIC_API_URL": "https://hypertrophy-x-api-1040712152399.europe-west1.run.app"
-      }
+      },
+      "channel": "production"
     }
   }
 }

@@ -46,6 +46,23 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "cb58bcc6-8751-4516-8e9e-0e64fff68a67"
+      }
+    },
+    "owner": "turan-askerov",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/cb58bcc6-8751-4516-8e9e-0e64fff68a67"
     }
   }
 }
