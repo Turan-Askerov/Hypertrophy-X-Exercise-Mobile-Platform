@@ -81,7 +81,7 @@ const { resolveEffectiveCredentials } = (await import(aiClientUrl)) as {
   });
   assert.equal(creds.useProxy, true);
   assert.equal(creds.provider, "gemini");
-  assert.equal(creds.model, "gemini-2.5-flash-lite");
+  assert.equal(creds.model, "gemini-3.5-flash-lite");
   assert.equal(creds.apiKey, "");
   assert.equal(creds.sourceLabel, "Sunucu AI (Ayarlanmadı)");
   assert.equal(creds.settingsValueLabel, "Sunucu AI");

@@ -219,7 +219,7 @@ export function resolveEffectiveCredentials(
 
   return {
     provider: 'gemini',
-    model: proxyStatus?.model || 'gemini-2.5-flash-lite',
+    model: proxyStatus?.model || 'gemini-3.5-flash-lite',
     apiKey: '',
     sourceLabel: proxyStatus?.proxy_enabled ? 'Sunucu AI' : 'Sunucu AI (Ayarlanmadı)',
     settingsValueLabel: 'Sunucu AI',
@@ -631,7 +631,16 @@ export async function sendCoachMessageStream({
     }
 
     if (!res.ok) {
-      throw new Error(friendlyProxyHttpError(res.status));
+      let serverDetail = '';
+      try {
+        const errJson = (await res.json()) as { detail?: unknown } | null;
+        if (errJson && typeof errJson.detail === 'string' && errJson.detail.trim()) {
+          serverDetail = errJson.detail.trim();
+        }
+      } catch {
+        // JSON değilse varsayılan durum mesajına düş
+      }
+      throw new Error(serverDetail || friendlyProxyHttpError(res.status));
     }
   } else {
     const req = buildStreamRequest(provider, cleanKey, systemPrompt, messages);
