@@ -1,5 +1,7 @@
 import {
   WEEKDAYS,
+  clampDaysPerWeek,
+  getRecommendedRestIndices,
   isRestDayLabel,
   type DashboardProgramDay,
 } from './custom-program.ts';
@@ -663,4 +665,67 @@ export function getDefaultIsoForMonth(
     return minDateIso;
   }
   return resultIso;
+}
+
+/**
+ * Geçmiş bir haftada (offset < 0 veya tamamlanmış ISO haftası) antrenman kaydı
+ * olmayan günlerden hangilerinin "Dinlenme ☾" sayılacağını belirler.
+ *
+ * Haftalık dinlenme bütçesi = max(programdaki dinlenme sayısı, 7 - daysPerWeek).
+ * Örn. profilde 5 gün/hafta hedefi varsa bütçe 2 gündür: kullanıcı 5 gün antrenman
+ * yaptığında kayan günlerdeki 2 boş gün kırmızı "Kaçırıldı !" değil "Dinlenme ☾" olur.
+ */
+export function resolvePastWeekRestIndices(
+  weekDays: readonly DashboardProgramDay[],
+  loggedIndices: ReadonlySet<number>,
+  daysPerWeek?: number | null
+): Set<number> {
+  const restIndices = new Set<number>();
+  let plannedRestCount = 0;
+  for (let i = 0; i < 7; i += 1) {
+    const day = weekDays[i];
+    if (day?.isRest || isRestDayLabel(day?.type)) {
+      plannedRestCount += 1;
+    }
+  }
+
+  const clamped = clampDaysPerWeek(daysPerWeek);
+  const profileRestCount = clamped !== null ? 7 - clamped : 0;
+  const weeklyRestBudget = Math.min(7, Math.max(plannedRestCount, profileRestCount));
+
+  if (weeklyRestBudget <= 0) {
+    return restIndices;
+  }
+
+  for (let i = 0; i < 7; i += 1) {
+    if (loggedIndices.has(i)) continue;
+    const day = weekDays[i];
+    if (day?.isRest || isRestDayLabel(day?.type)) {
+      restIndices.add(i);
+    }
+  }
+
+  if (restIndices.size >= weeklyRestBudget) {
+    return restIndices;
+  }
+
+  const recommended = getRecommendedRestIndices(clamped ?? Math.max(1, 7 - weeklyRestBudget));
+  const candidates: number[] = [];
+  for (let i = 6; i >= 0; i -= 1) {
+    if (!loggedIndices.has(i) && !restIndices.has(i) && recommended.has(i)) {
+      candidates.push(i);
+    }
+  }
+  for (let i = 6; i >= 0; i -= 1) {
+    if (!loggedIndices.has(i) && !restIndices.has(i) && !recommended.has(i)) {
+      candidates.push(i);
+    }
+  }
+
+  for (const idx of candidates) {
+    if (restIndices.size >= weeklyRestBudget) break;
+    restIndices.add(idx);
+  }
+
+  return restIndices;
 }

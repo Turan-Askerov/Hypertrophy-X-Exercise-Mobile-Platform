@@ -256,7 +256,6 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.25,
     shadowRadius: 18,
-    elevation: 6,
   },
   heroMainRow: {
     flexDirection: 'row',
@@ -364,7 +363,6 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.4,
     shadowRadius: 10,
-    elevation: 4,
   },
   heroStartBtnDone: {
     backgroundColor: '#35D69F',

@@ -18,6 +18,10 @@ import Animated, {
   FadeIn,
   FadeOut,
   LinearTransition,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
 } from 'react-native-reanimated';
 
 import {
@@ -30,6 +34,9 @@ import { useFeedback } from '@/providers/feedback-provider';
 import {
   DEFAULT_WEEKLY_SCHEDULE,
   WEEKDAYS,
+  alignCustomWeekToProfileDays,
+  buildDefaultWeeklySchedule,
+  clampDaysPerWeek,
   isRestDayLabel,
   parseCustomProgramWeeks,
 } from '@/lib/custom-program';
@@ -112,11 +119,25 @@ export default function CustomProgramBuilderScreen() {
   const { saveCustomProgram, isSaving } = useProgram();
   const { showToast, showErrorNotice } = useFeedback();
 
+  const profileDaysPerWeek = clampDaysPerWeek(user?.days_per_week) ?? 4;
+
   // Kullanıcının mevcut programını haftalık düzen ve textbox değerleriyle yükle
-  const { weeks: loadedWeeks } = useMemo(
-    () => parseCustomProgramWeeks(user?.custom_split),
-    [user?.custom_split]
-  );
+  const { weeks: loadedWeeks } = useMemo(() => {
+    const parsed = parseCustomProgramWeeks(user?.custom_split);
+    if (!parsed.hasCustomProgram) {
+      return {
+        weeks: [
+          buildDefaultWeeklySchedule(profileDaysPerWeek).map((day) => ({
+            day: day.day,
+            type: day.type,
+            focus: day.focus,
+            isRest: day.isRest,
+          })),
+        ],
+      };
+    }
+    return { weeks: parsed.weeks };
+  }, [user?.custom_split, profileDaysPerWeek]);
   const loadedSplitSignature = useMemo(() => JSON.stringify(loadedWeeks), [loadedWeeks]);
 
   const hasEditedRef = useRef(false);
@@ -124,6 +145,27 @@ export default function CustomProgramBuilderScreen() {
 
   const [weeks, setWeeks] = useState<CustomDay[][]>(() => loadedWeeks);
   const [activeWeekIndex, setActiveWeekIndex] = useState(0);
+
+  const reducedMotion = useReducedMotion();
+  const prevWeekRef = useRef<number>(activeWeekIndex);
+  const weekShiftX = useSharedValue(0);
+  const weekOpacity = useSharedValue(1);
+
+  useEffect(() => {
+    if (prevWeekRef.current === activeWeekIndex) return;
+    const dir = activeWeekIndex > prevWeekRef.current ? 1 : -1;
+    prevWeekRef.current = activeWeekIndex;
+    weekShiftX.set(reducedMotion ? 0 : dir * 14);
+    weekOpacity.set(0);
+    const shiftEasing = Easing.bezier(0.23, 1, 0.32, 1);
+    weekShiftX.set(withTiming(0, { duration: 450, easing: shiftEasing }));
+    weekOpacity.set(withTiming(1, { duration: reducedMotion ? 200 : 450, easing: shiftEasing }));
+  }, [activeWeekIndex, reducedMotion, weekOpacity, weekShiftX]);
+
+  const weekShiftAnimStyle = useAnimatedStyle(() => ({
+    opacity: weekOpacity.get(),
+    transform: [{ translateX: weekShiftX.get() }],
+  }));
 
   // Kullanıcı henüz değişiklik yapmadıysa sunucudan gelen güncel programı textbox'lara yansıt
   useEffect(() => {
@@ -171,6 +213,25 @@ export default function CustomProgramBuilderScreen() {
   };
 
   const currentWeek = weeks[activeWeekIndex] ?? DEFAULT_DAYS;
+  const activeRestCount = currentWeek.filter((d) => Boolean(d?.isRest) || isRestDayLabel(d?.type)).length;
+  const activeTrainingCount = Math.max(0, WEEKDAYS.length - activeRestCount);
+  const profileRestCount = Math.max(0, WEEKDAYS.length - profileDaysPerWeek);
+  const isAlignedWithProfile = activeTrainingCount === profileDaysPerWeek;
+
+  const handleAlignWeekToProfile = () => {
+    hasEditedRef.current = true;
+    const aligned = alignCustomWeekToProfileDays(currentWeek, profileDaysPerWeek);
+    setWeeks((prevWeeks) => {
+      const nextWeeks = [...prevWeeks];
+      nextWeeks[activeWeekIndex] = aligned;
+      return nextWeeks;
+    });
+    showToast({
+      tone: 'success',
+      title: 'Profile Göre Ayarlandı',
+      message: `Bu hafta ${profileDaysPerWeek} antrenman ve ${profileRestCount} dinlenme günü olarak düzenlendi. Kaydetmeyi unutma.`,
+    });
+  };
 
   const handleUpdateDay = (dayIndex: number, updated: Partial<CustomDay>) => {
     hasEditedRef.current = true;
@@ -326,6 +387,37 @@ export default function CustomProgramBuilderScreen() {
             </Text>
           </View>
 
+          {/* Profil Hedefi Uyum Satırı */}
+          <View style={styles.profileSyncCard}>
+            <View style={styles.profileSyncMeta}>
+              <Text style={styles.profileSyncTitle}>
+                Profil hedefi: {profileDaysPerWeek} antrenman · {profileRestCount} dinlenme
+              </Text>
+              <Text
+                style={[
+                  styles.profileSyncSubtitle,
+                  !isAlignedWithProfile && styles.profileSyncSubtitleWarn,
+                ]}
+              >
+                Bu hafta: {activeTrainingCount} antrenman · {activeRestCount} dinlenme
+              </Text>
+            </View>
+
+            {!isAlignedWithProfile ? (
+              <TouchableOpacity
+                style={styles.profileSyncBtn}
+                onPress={handleAlignWeekToProfile}
+                activeOpacity={0.75}
+              >
+                <Text style={styles.profileSyncBtnText}>Profile Uydur</Text>
+              </TouchableOpacity>
+            ) : (
+              <View style={styles.profileSyncBadge}>
+                <Text style={styles.profileSyncBadgeText}>Uyumlu ✓</Text>
+              </View>
+            )}
+          </View>
+
           {/* Hafta Sekmeleri */}
           <View style={styles.weeksBarWrapper}>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.weeksScrollView}>
@@ -365,8 +457,8 @@ export default function CustomProgramBuilderScreen() {
           </View>
 
           {/* Gün Kartları Listesi */}
-          <View
-            style={styles.daysList}
+          <Animated.View
+            style={[styles.daysList, weekShiftAnimStyle]}
             onLayout={(e) => {
               daysListY.current = e.nativeEvent.layout.y;
             }}
@@ -499,7 +591,7 @@ export default function CustomProgramBuilderScreen() {
                 </Animated.View>
               );
             })}
-          </View>
+          </Animated.View>
 
           {/* En Altta Büyük Kaydet Butonu (Yeşil Neon Çerçeveli) */}
           <TouchableOpacity
@@ -601,6 +693,62 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.textMuted,
     lineHeight: 17,
+  },
+  profileSyncCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+    backgroundColor: colors.cardBg,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.cardBorder,
+    marginBottom: 16,
+  },
+  profileSyncMeta: {
+    flex: 1,
+    gap: 2,
+  },
+  profileSyncTitle: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  profileSyncSubtitle: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: colors.emeraldLight,
+  },
+  profileSyncSubtitleWarn: {
+    color: '#FBBF24',
+  },
+  profileSyncBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 10,
+    backgroundColor: colors.purpleBg,
+    borderWidth: 1,
+    borderColor: colors.purpleBorder,
+  },
+  profileSyncBtnText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: colors.purpleLight,
+  },
+  profileSyncBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    backgroundColor: colors.emeraldBg,
+    borderWidth: 1,
+    borderColor: colors.emeraldBorder,
+  },
+  profileSyncBadgeText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: colors.emeraldLight,
   },
   weeksBarWrapper: {
     flexDirection: 'row',

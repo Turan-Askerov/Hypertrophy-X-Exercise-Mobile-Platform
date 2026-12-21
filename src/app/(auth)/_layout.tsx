@@ -1,7 +1,19 @@
 import { Stack } from 'expo-router';
+import { useReducedMotion } from 'react-native-reanimated';
 
 export const unstable_settings = { anchor: 'login' };
 
 export default function AuthLayout() {
-  return <Stack screenOptions={{ headerShown: false }} />;
+  const reducedMotion = useReducedMotion();
+
+  return (
+    <Stack
+      screenOptions={{
+        headerShown: false,
+        contentStyle: { backgroundColor: '#080B14' },
+        animation: reducedMotion ? 'fade' : 'fade_from_bottom',
+        animationDuration: reducedMotion ? 200 : 380,
+      }}
+    />
+  );
 }

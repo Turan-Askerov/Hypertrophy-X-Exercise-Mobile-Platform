@@ -958,7 +958,7 @@ export default function ProgressScreen() {
                 {
                   marginTop: 22,
                   zIndex: menuMounted || isExerciseDropdownOpen ? 200 : 1,
-                  elevation: menuMounted || isExerciseDropdownOpen ? 10 : 1,
+                  elevation: menuMounted || isExerciseDropdownOpen ? 10 : 0,
                 },
               ]}
             >
@@ -2403,7 +2403,6 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.55,
     shadowRadius: 12,
-    elevation: 8,
   },
   weightRepsBtn: {
     width: '100%',

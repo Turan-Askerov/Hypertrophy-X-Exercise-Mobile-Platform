@@ -14,6 +14,13 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import Svg, { Circle, Path } from 'react-native-svg';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 
 import { TopNeonToast, type TopNeonToastTone } from '@/components/ui/top-neon-toast';
 import { useAIMemory } from '@/hooks/use-ai-memory';
@@ -186,6 +193,27 @@ export default function PersonalizationAndMemoryScreen() {
     setLastRouteTab(params.tab);
     setActiveTab(params.tab === 'memory' ? 'memory' : 'profile');
   }
+
+  const reducedMotion = useReducedMotion();
+  const prevTabRef = useRef<'profile' | 'memory'>(activeTab);
+  const tabShiftX = useSharedValue(0);
+  const tabOpacity = useSharedValue(1);
+
+  useEffect(() => {
+    if (prevTabRef.current === activeTab) return;
+    const dir = activeTab === 'memory' ? 1 : -1;
+    prevTabRef.current = activeTab;
+    tabShiftX.set(reducedMotion ? 0 : dir * 14);
+    tabOpacity.set(0);
+    const shiftEasing = Easing.bezier(0.23, 1, 0.32, 1);
+    tabShiftX.set(withTiming(0, { duration: 450, easing: shiftEasing }));
+    tabOpacity.set(withTiming(1, { duration: reducedMotion ? 200 : 450, easing: shiftEasing }));
+  }, [activeTab, reducedMotion, tabOpacity, tabShiftX]);
+
+  const tabBodyAnimStyle = useAnimatedStyle(() => ({
+    opacity: tabOpacity.get(),
+    transform: [{ translateX: tabShiftX.get() }],
+  }));
 
   // Sunucudan ilk veri geldiğinde veya ayarlar güncellendiğinde taslakları hizala (React Compiler uyumlu)
   const serverSignature = `${settings.updated_at ?? ''}::${String(settings.memory_enabled)}::${settings.personal_profile_notes}::${settings.coach_instructions}::${serializeProfile(settings.athlete_profile)}`;
@@ -471,6 +499,7 @@ export default function PersonalizationAndMemoryScreen() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
+          <Animated.View style={tabBodyAnimStyle}>
           {activeTab === 'profile' ? (
             <>
               {/* ─── Kişisel Sporcu Kartı (Taşmasız Sarılan Çip Grupları) ─── */}
@@ -938,6 +967,7 @@ export default function PersonalizationAndMemoryScreen() {
               </View>
             </>
           )}
+          </Animated.View>
         </ScrollView>
       </KeyboardAvoidingView>
 

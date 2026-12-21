@@ -460,7 +460,6 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.12,
     shadowRadius: 16,
-    elevation: 3,
   },
   inputCardHeader: {
     flexDirection: 'row',

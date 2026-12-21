@@ -531,7 +531,7 @@ export const NutritionStatsSection = React.memo(function NutritionStatsSection({
         {
           marginTop: 22,
           zIndex: menuMounted ? 200 : 1,
-          elevation: menuMounted ? 10 : 1,
+          elevation: menuMounted ? 10 : 0,
         },
       ]}
     >
@@ -984,7 +984,6 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.55,
     shadowRadius: 8,
-    elevation: 8,
   },
   tooltipValueText: {
     color: '#FFFFFF',

@@ -42,6 +42,9 @@ import {
 import {
   DashboardProgramDay,
   DEFAULT_WEEKLY_SCHEDULE,
+  applyProfileRestDaysToCustomWeek,
+  buildDefaultWeeklySchedule,
+  clampDaysPerWeek,
   parseCustomProgramWeeks,
 } from '@/lib/custom-program';
 import { parseDashboardPreferencesObject } from '@/lib/custom-session-types';
@@ -61,6 +64,7 @@ import {
   getSessionKind,
   parseExpertStartDate,
   recommendationDaysToScheduleDays,
+  resolvePastWeekRestIndices,
   resolveSafeSessionFocus,
   resolveTrackingStartIso,
   toLocalIsoDate,
@@ -388,6 +392,7 @@ export default function DashboardScreen() {
 
   const userCustomSplit = user?.custom_split;
   const userDashboardPreferencesRaw = user?.dashboard_preferences;
+  const profileDaysPerWeek = clampDaysPerWeek(user?.days_per_week);
 
   const { baseProgram, hasCustomProgram } = useMemo(() => {
     const parsed = parseCustomProgramWeeks(userCustomSplit);
@@ -396,6 +401,14 @@ export default function DashboardScreen() {
       hasCustomProgram: parsed.hasCustomProgram,
     };
   }, [userCustomSplit]);
+
+  const effectiveBaseProgram = useMemo(
+    () =>
+      hasCustomProgram
+        ? applyProfileRestDaysToCustomWeek(baseProgram, profileDaysPerWeek)
+        : buildDefaultWeeklySchedule(profileDaysPerWeek),
+    [hasCustomProgram, baseProgram, profileDaysPerWeek]
+  );
 
   const parsedDashboardPrefs = useMemo(
     () => parseDashboardPreferencesObject(userDashboardPreferencesRaw),
@@ -544,7 +557,7 @@ export default function DashboardScreen() {
         Boolean(expertRecommendation?.weeks?.length);
 
       const weeksList = expertRecommendation?.weeks ?? [];
-      let activeDaysPool: DashboardProgramDay[] = baseProgram;
+      let activeDaysPool: DashboardProgramDay[] = effectiveBaseProgram;
       if (isExpertActive && weeksList.length > 0) {
         const rawWeekIdx = elapsedExpertWeeks + offset;
         const safeWeekIdx = ((rawWeekIdx % weeksList.length) + weeksList.length) % weeksList.length;
@@ -745,6 +758,12 @@ export default function DashboardScreen() {
           }
         }
       } else if (offset < 0) {
+        const loggedIndices = new Set(actualSlots.keys());
+        const pastWeekRestIndices = resolvePastWeekRestIndices(
+          activeDaysPool,
+          loggedIndices,
+          isExpertActive ? null : profileDaysPerWeek
+        );
         for (let i = 0; i < 7; i++) {
           const actual = actualSlots.get(i);
           if (actual) {
@@ -766,7 +785,12 @@ export default function DashboardScreen() {
           } else if (isPreExpertStart(i)) {
             result[i].status = 'neutral';
             result[i].badgeText = '';
-          } else if (result[i].isRest) {
+          } else if (pastWeekRestIndices.has(i)) {
+            result[i].isRest = true;
+            result[i].title = 'Dinlenme Günü';
+            result[i].subtitle = 'Toparlanma ve Dinlenme';
+            result[i].plannedFocus = 'Toparlanma ve Dinlenme';
+            result[i].exercises = [];
             result[i].status = 'rest';
             result[i].badgeText = 'Dinlenme ☾';
           } else {
@@ -791,7 +815,8 @@ export default function DashboardScreen() {
     [
       programSource,
       expertRecommendation,
-      baseProgram,
+      effectiveBaseProgram,
+      profileDaysPerWeek,
       elapsedExpertWeeks,
       today,
       workoutDatesMap,
@@ -924,6 +949,37 @@ export default function DashboardScreen() {
     [todayCard.exercises, todayCard.isRest, todayCard.status, todayCard.title]
   );
 
+  const pastWeekRestLookup = useMemo(() => {
+    const cache = new Map<string, Set<number>>();
+    return (cellIso: string): boolean => {
+      const [y, m, d] = cellIso.split('-').map(Number);
+      if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) return false;
+      const cellDate = new Date(y, m - 1, d);
+      const dayIdx = (cellDate.getDay() + 6) % 7;
+      const monday = new Date(y, m - 1, d - dayIdx);
+      const sunday = new Date(y, m - 1, d - dayIdx + 6);
+      const mondayIso = toLocalIsoDate(monday);
+      const sundayIso = toLocalIsoDate(sunday);
+      if (sundayIso >= todayIso) {
+        const planned = effectiveBaseProgram[dayIdx] || DEFAULT_WEEKLY_SCHEDULE[dayIdx];
+        return Boolean(planned?.isRest);
+      }
+      let restSet = cache.get(mondayIso);
+      if (!restSet) {
+        const loggedIndices = new Set<number>();
+        for (let i = 0; i < 7; i += 1) {
+          const wDate = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
+          if (workoutDatesMap.has(toLocalIsoDate(wDate))) {
+            loggedIndices.add(i);
+          }
+        }
+        restSet = resolvePastWeekRestIndices(effectiveBaseProgram, loggedIndices, profileDaysPerWeek);
+        cache.set(mondayIso, restSet);
+      }
+      return restSet.has(dayIdx);
+    };
+  }, [effectiveBaseProgram, profileDaysPerWeek, todayIso, workoutDatesMap]);
+
   // Aylık Takip: yalnızca arka plan ön-ısıtması / tıklama sonrası hesaplanır
   const allMonthsData = useMemo(() => {
     if (!monthlyReady) return [];
@@ -965,10 +1021,10 @@ export default function DashboardScreen() {
           completed++;
         } else if (!isFuture && !isPreTracking) {
           const dayIdx = (startDayIdx + d - 1) % 7;
-          const plannedDay = baseProgram[dayIdx] || DEFAULT_WEEKLY_SCHEDULE[dayIdx];
+          const plannedDay = effectiveBaseProgram[dayIdx] || DEFAULT_WEEKLY_SCHEDULE[dayIdx];
 
           if (cellIso < todayIso) {
-            if (plannedDay.isRest) {
+            if (pastWeekRestLookup(cellIso)) {
               isRest = true;
               rest++;
             } else {
@@ -1006,7 +1062,7 @@ export default function DashboardScreen() {
         stats: { completed, missed, rest },
       };
     });
-  }, [monthlyReady, monthOffsets, today, todayIso, trackingStartIso, workoutDatesMap, baseProgram]);
+  }, [monthlyReady, monthOffsets, today, todayIso, trackingStartIso, workoutDatesMap, effectiveBaseProgram, pastWeekRestLookup]);
 
   const currentMonthItem = allMonthsData[activeMonthIndex] || allMonthsData[allMonthsData.length - 1];
   const monthStats = currentMonthItem?.stats ?? { completed: 0, missed: 0, rest: 0 };
@@ -1091,7 +1147,7 @@ export default function DashboardScreen() {
       const [y, m, d] = targetIso.split('-').map(Number);
       const cellDate = new Date(y, m - 1, d);
       const dayIdx = (cellDate.getDay() + 6) % 7;
-      const planned = baseProgram[dayIdx] || DEFAULT_WEEKLY_SCHEDULE[dayIdx];
+      const planned = effectiveBaseProgram[dayIdx] || DEFAULT_WEEKLY_SCHEDULE[dayIdx];
       const title = formatSessionTitle(planned.type);
       const focusMuscles = resolveSafeSessionFocus(title, planned.focus);
 
@@ -1117,7 +1173,7 @@ export default function DashboardScreen() {
       }
 
       if (!isFuture) {
-        if (planned.isRest) {
+        if (pastWeekRestLookup(targetIso)) {
           return {
             sessionType: 'Dinlenme Günü',
             totalSets: '0 Set',
@@ -1169,7 +1225,7 @@ export default function DashboardScreen() {
         statusType: 'planned' as const,
       };
     },
-    [workoutDatesMap, todayIso, trackingStartIso, baseProgram, todayCard, todayTotalSets]
+    [workoutDatesMap, todayIso, trackingStartIso, effectiveBaseProgram, pastWeekRestLookup, todayCard, todayTotalSets]
   );
 
   const selectedDayInfo = useMemo(
@@ -1844,7 +1900,6 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.4,
     shadowRadius: 8,
-    elevation: 4,
   },
   avatarImageFill: {
     width: '100%',

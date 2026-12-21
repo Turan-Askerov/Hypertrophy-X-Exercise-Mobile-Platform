@@ -25,7 +25,14 @@ export type ExerciseMediaId =
   | 'upright-row'
   | 'dumbbell-front-raises'
   | 'cable-lateral-raises'
-  | 'lateral-raises';
+  | 'lateral-raises'
+  | 'cable-rear-delt-fly'
+  | 'rear-delt-fly'
+  | 'dumbbell-rear-delt-fly'
+  | 'bicep-curl'
+  | 'cable-bicep-curl'
+  | 'concentration-curl'
+  | 'incline-dumbbell-curl';
 
 const MUSCLE_TR_MAP: Record<string, string> = {
   chest: 'Göğüs (Pectoralis Major)',
@@ -123,6 +130,8 @@ const MOVEMENT_PATTERN_TR_MAP: Record<string, string> = {
   squat: 'Squat / Çömelme',
   hinge: 'Kalça Menteşesi',
   elbow_flexion: 'Dirsek Bükme',
+  elbow_flexion_neutral: 'Nötr Dirsek Bükme (Hammer)',
+  elbow_flexion_pronated: 'Ters Tutuş Dirsek Bükme',
   elbow_extension: 'Dirsek Açma',
   knee_extension: 'Diz Açma',
   knee_flexion: 'Diz Bükme',
@@ -156,6 +165,9 @@ const EQUIPMENT_TR_MAP: Record<string, string> = {
   bar: 'Halter / Bar',
   machine: 'Makine',
   ez_bar: 'Z-Bar',
+  barbell_or_ez_bar: 'Halter / Z-Bar',
+  preacher_bench: 'Preacher Sehpası (Scott)',
+  preacher_curl_machine: 'Preacher Curl Makinesi',
   pull_up_bar: 'Barfiks Demiri',
   dip_bars: 'Paralel Bar',
   dip_station: 'Dips İstasyonu',
@@ -303,6 +315,66 @@ const FORM_TIPS_TR_MAP: Partial<Record<string, string[]>> = {
     'Dambılları göğüs altında başlatıp kolları yana doğru geniş bir yayda kaldır.',
     'Gövdeden savurma yapmadan arka omuzlarda 1 saniye sıkıştırmayla kontrollü indir.',
   ],
+  'bicep-curl': [
+    'Dirsekleri gövde yanlarına sabitle; barı omuz genişliğinde alttan (supine) kavra.',
+    'Belden ivme almadan barı omuz hizasına kadar akıcı bir yayla kaldır.',
+    'Üst noktada biceps kaslarını sıkıp kontrollü ve yavaş inişle başlangıca dön.',
+  ],
+  'cable-bicep-curl': [
+    'Makarayı en alt seviyeye ayarla; bir adım geri çıkıp kabloda sürekli gerilim oluştur.',
+    'Dirsekleri kaburga hizasında sabit tutarak kısa barı üst göğse doğru kaldır.',
+    'Plakaları yere oturtmadan inişte yavaşça gerilim altında kolları aç.',
+  ],
+  'concentration-curl': [
+    'Sehpada bacaklarını geniş açıp öne eğil; çalışan dirseğini uyluğun iç kısmına yasla.',
+    'Dambılı bacak arasından savurmadan omuz hizasına kadar tek kolla kontrollü kaldır.',
+    'Tepe noktada kısa süre sıkıp dirseği tamamen kilitli bırakmadan geri indir.',
+  ],
+  'incline-dumbbell-curl': [
+    'Sehpayı yaklaşık 45° eğime ayarla; sırtını yaslayıp kolları dikey sarkıtarak esnet.',
+    'Dirsekleri gövdenin gerisinde sabit tutarak dambılları omuzlara doğru kaldır.',
+    'İnişte kontrollü şekilde tam esnemeye dönüp omuzları öne yuvarlama.',
+  ],
+  'seated-dumbbell-biceps-curl': [
+    'Dik sehpaya yaslanıp gövde sallanmasını kes; dambılları yanlarda başlat.',
+    'Avuç içlerini öne çevirerek dirsekleri sabit tutup ağırlıkları omuz hizasına kaldır.',
+    'Her tekrarı kontrollü negatif faz ile tamamlayıp başlangıca dön.',
+  ],
+  'wide-grip-barbell-biceps-curl': [
+    'Barı omuz genişliğinden belirgin şekilde geniş, alttan tutuşla kavra.',
+    'Dirsekleri gövdeye yakın tutup barı üst göğse doğru dengeli şekilde kaldır.',
+    'Bilekleri düz koruyarak özellikle iç biceps başındaki kasılmaya odaklan.',
+  ],
+  'hammer-curl': [
+    'Dambılları nötr tutuşta (başparmaklar yukarı bakacak şekilde) gövde yanında tut.',
+    'Dirsekleri sabit tutarak bilekleri döndürmeden ağırlıkları omuz önüne kaldır.',
+    'Brachialis ve ön kol aktivasyonunu korumak için kontrollü şekilde indir.',
+  ],
+  'preacher-curl': [
+    'Üst kollarını açılı Preacher mindere tamamen yasla; koltukaltların üst kenara otursun.',
+    'Barı omuzlara doğru kaldırırken dirseklerini minderden ayırma.',
+    'Alt noktada dirsekleri sert kilitlemeden kontrollü esnemeyle tekrar et.',
+  ],
+  'preacher-curl-dumbbell': [
+    'Çalışan kolunun arka kısmını Preacher minderine tamamen sabitle.',
+    'Tek kolla dambılı omuz hizasına kadar kontrollü kaldır ve tepede sık.',
+    'İnişte gerilimi koruyarak yavaşça açıp iki kolu dengeli çalıştır.',
+  ],
+  'preacher-curl-z-bar': [
+    'Z-Bar’ı açılı iç kıvrımlardan kavrayıp bileklerini rahat konumda tut.',
+    'Üst kolları minderde sabit tutarak barı kontrollü yayla yukarı kaldır.',
+    'Dirsekleri aşırı esnetip kilitlemeden akıcı tempoyla başlangıca dön.',
+  ],
+  'preacher-curl-machine': [
+    'Koltuk yüksekliğini dirseklerin minder ekseniyle hizalanacak şekilde ayarla.',
+    'Tutamaçları kavrayıp kolları üst noktaya kadar sabit gerilimle kaldır.',
+    'Plakaları çarpmadan yavaş inişle hareketi tamamla.',
+  ],
+  'reverse-curl': [
+    'Barı omuz genişliğinde üstten (pronasyon) tutuşla kavra; bileklerini düz tut.',
+    'Dirsekleri yanlarda sabit tutup barı göğüs üstüne doğru kontrollü kaldır.',
+    'Ön kol ve brachioradialis odaklı kasılmayı koruyarak yavaşça indir.',
+  ],
 };
 
 const EXACT_NAME_TO_MEDIA_ID: Record<string, ExerciseMediaId> = {
@@ -328,6 +400,16 @@ const EXACT_NAME_TO_MEDIA_ID: Record<string, ExerciseMediaId> = {
   'dumbbell front raises': 'dumbbell-front-raises',
   'cable lateral raises': 'cable-lateral-raises',
   'lateral raises': 'lateral-raises',
+  'cable rear delt fly': 'cable-rear-delt-fly',
+  'reverse pec deck fly': 'rear-delt-fly',
+  'rear delt fly': 'rear-delt-fly',
+  'dumbbell reverse fly': 'dumbbell-rear-delt-fly',
+  'dumbbell rear delt fly': 'dumbbell-rear-delt-fly',
+  'barbell biceps curl': 'bicep-curl',
+  'bicep curl': 'bicep-curl',
+  'cable bicep curl': 'cable-bicep-curl',
+  'concentration curl': 'concentration-curl',
+  'incline dumbbell curl': 'incline-dumbbell-curl',
 };
 
 const EXACT_ID_TO_MEDIA_ID: Record<string, ExerciseMediaId> = {
@@ -375,6 +457,20 @@ const EXACT_ID_TO_MEDIA_ID: Record<string, ExerciseMediaId> = {
   cable_lateral_raises: 'cable-lateral-raises',
   'lateral-raises': 'lateral-raises',
   lateral_raises: 'lateral-raises',
+  'cable-rear-delt-fly': 'cable-rear-delt-fly',
+  cable_rear_delt_fly: 'cable-rear-delt-fly',
+  'rear-delt-fly': 'rear-delt-fly',
+  rear_delt_fly: 'rear-delt-fly',
+  'dumbbell-rear-delt-fly': 'dumbbell-rear-delt-fly',
+  dumbbell_rear_delt_fly: 'dumbbell-rear-delt-fly',
+  'bicep-curl': 'bicep-curl',
+  bicep_curl: 'bicep-curl',
+  'cable-bicep-curl': 'cable-bicep-curl',
+  cable_bicep_curl: 'cable-bicep-curl',
+  'concentration-curl': 'concentration-curl',
+  concentration_curl: 'concentration-curl',
+  'incline-dumbbell-curl': 'incline-dumbbell-curl',
+  incline_dumbbell_curl: 'incline-dumbbell-curl',
 };
 
 export function normalizeExerciseKey(value?: string | null): string {

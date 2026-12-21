@@ -2019,8 +2019,6 @@ const styles = StyleSheet.create({
   landingSessionSection: {
     position: 'relative',
     zIndex: 100,
-    shadowColor: 'transparent',
-    elevation: Platform.OS === 'android' ? 2 : undefined,
   },
   dropdownBackdropOverlay: {
     position: 'absolute',
@@ -2380,7 +2378,6 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.25,
     shadowRadius: 8,
-    elevation: 3,
   },
   landingStartLiveBtnText: {
     fontSize: 15,
@@ -2409,7 +2406,6 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.25,
     shadowRadius: 8,
-    elevation: 3,
   },
   landingStartManualBtnText: {
     fontSize: 15,

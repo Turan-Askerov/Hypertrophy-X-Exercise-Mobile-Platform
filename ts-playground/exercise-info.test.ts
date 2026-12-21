@@ -33,7 +33,7 @@ assert.equal(hasExerciseMediaId("cable-cross-over", "Cable Cross-Over"), "cable-
 assert.equal(hasExerciseMediaId("dumbbell-flyes", "Dumbbell Flyes"), "dumbbell-flyes");
 assert.equal(hasExerciseMediaId("pec-deck-fly", "Pec Deck Fly"), "pec-deck-fly");
 
-// Shoulders (11/14 verified — remaining 3 hit HTTP 429)
+// Shoulders (14/14 complete!)
 assert.equal(hasExerciseMediaId("arnold-press", "Arnold Press"), "arnold-press");
 assert.equal(hasExerciseMediaId("dumbbell-shoulder-press", "Dumbbell Shoulder Press"), "dumbbell-shoulder-press");
 assert.equal(hasExerciseMediaId("overhead-press", "Overhead Press"), "overhead-press");
@@ -46,9 +46,21 @@ assert.equal(hasExerciseMediaId("upright-row", "Upright Row"), "upright-row");
 assert.equal(hasExerciseMediaId("dumbbell-front-raises", "Dumbbell Front Raises"), "dumbbell-front-raises");
 assert.equal(hasExerciseMediaId("cable-lateral-raises", "Cable Lateral Raises"), "cable-lateral-raises");
 assert.equal(hasExerciseMediaId("lateral-raises", "Lateral Raises"), "lateral-raises");
-assert.equal(hasExerciseMediaId("cable-rear-delt-fly", "Cable Rear Delt Fly"), null);
-assert.equal(hasExerciseMediaId("rear-delt-fly", "Reverse Pec Deck Fly"), null);
-assert.equal(hasExerciseMediaId("dumbbell-rear-delt-fly", "Dumbbell Reverse Fly"), null);
+assert.equal(hasExerciseMediaId("cable-rear-delt-fly", "Cable Rear Delt Fly"), "cable-rear-delt-fly");
+assert.equal(hasExerciseMediaId("rear-delt-fly", "Reverse Pec Deck Fly"), "rear-delt-fly");
+assert.equal(hasExerciseMediaId(undefined, "Reverse Pec Deck Fly"), "rear-delt-fly");
+assert.equal(hasExerciseMediaId("dumbbell-rear-delt-fly", "Dumbbell Reverse Fly"), "dumbbell-rear-delt-fly");
+assert.equal(hasExerciseMediaId(undefined, "Dumbbell Reverse Fly"), "dumbbell-rear-delt-fly");
+
+// Biceps (4/12 verified — remaining 8 stopped at HTTP 429)
+assert.equal(hasExerciseMediaId("bicep-curl", "Barbell Biceps Curl"), "bicep-curl");
+assert.equal(hasExerciseMediaId(undefined, "Barbell Biceps Curl"), "bicep-curl");
+assert.equal(hasExerciseMediaId("cable-bicep-curl", "Cable Bicep Curl"), "cable-bicep-curl");
+assert.equal(hasExerciseMediaId("concentration-curl", "Concentration Curl"), "concentration-curl");
+assert.equal(hasExerciseMediaId("incline-dumbbell-curl", "Incline Dumbbell Curl"), "incline-dumbbell-curl");
+assert.equal(hasExerciseMediaId("hammer-curl", "Hammer Curl"), null);
+assert.equal(hasExerciseMediaId("preacher-curl", "Preacher Curl"), null);
+assert.equal(hasExerciseMediaId("reverse-curl", "Reverse Curl (Barbell / EZ Bar)"), null);
 
 assert.equal(hasExerciseMediaId("squat", "Squat"), null);
 assert.equal(hasExerciseMediaId(null, null), null);
@@ -79,7 +91,14 @@ assert.equal(formatMovementPatternTr("chest_adduction"), "Göğüs Kapama");
 assert.equal(formatMovementPatternTr("external_rotation_pull"), "Dış Rotasyon Çekişi");
 assert.equal(formatMovementPatternTr("vertical_pull_upright"), "Dikey Çekiş (Upright)");
 assert.equal(formatMovementPatternTr("horizontal_abduction"), "Yatay Açış (Arka Omuz)");
+assert.equal(formatMovementPatternTr("elbow_flexion_neutral"), "Nötr Dirsek Bükme (Hammer)");
+assert.equal(formatMovementPatternTr("elbow_flexion_pronated"), "Ters Tutuş Dirsek Bükme");
 assert.deepEqual(formatEquipmentTr(["barbell", "flat_bench"]), ["Halter (Bar)", "Düz Sehpa"]);
+assert.deepEqual(formatEquipmentTr(["preacher_bench", "preacher_curl_machine", "barbell_or_ez_bar"]), [
+  "Preacher Sehpası (Scott)",
+  "Preacher Curl Makinesi",
+  "Halter / Z-Bar",
+]);
 assert.deepEqual(formatEquipmentTr(["dumbbell", "adjustable_bench"]), ["Dambıl", "Ayarlanabilir Sehpa"]);
 assert.deepEqual(formatEquipmentTr(["shoulder_press_machine", "rope", "bar"]), [
   "Omuz Press Makinesi",
@@ -99,6 +118,9 @@ assert.equal(getExerciseFormTips("arnold-press").length, 3);
 assert.equal(getExerciseFormTips("face-pulls").length, 3);
 assert.equal(getExerciseFormTips("rear-delt-fly").length, 3);
 assert.equal(getExerciseFormTips("dumbbell-rear-delt-fly").length, 3);
+assert.equal(getExerciseFormTips("bicep-curl").length, 3);
+assert.equal(getExerciseFormTips("hammer-curl").length, 3);
+assert.equal(getExerciseFormTips("reverse-curl").length, 3);
 assert.equal(getExerciseFormTips("unknown-exercise").length, 0);
 
 console.log("exercise-info testleri geçti ✅");

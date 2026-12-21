@@ -1,5 +1,7 @@
 import { useEffect } from 'react';
+import { Platform } from 'react-native';
 import { Stack } from 'expo-router';
+import { useReducedMotion } from 'react-native-reanimated';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { exercisesApi } from '@/api/exercises';
@@ -16,6 +18,7 @@ import { WORKOUTS_QUERY_KEY } from '@/hooks/use-workouts';
 
 export default function AppLayout() {
   const queryClient = useQueryClient();
+  const reducedMotion = useReducedMotion();
 
   // İki kademeli ön-yükleme: önce ana sayfa/profil antrenman verisi, ardından arka plan katalogları
   useEffect(() => {
@@ -51,13 +54,25 @@ export default function AppLayout() {
 
   return (
     <ExerciseDemoProvider>
-      <Stack screenOptions={{ headerShown: false }}>
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: '#080B14' },
+          animation: reducedMotion
+            ? 'fade'
+            : Platform.OS === 'android'
+              ? 'fade_from_bottom'
+              : 'ios_from_right',
+          animationDuration: reducedMotion ? 220 : 420,
+          gestureEnabled: true,
+        }}
+      >
         <Stack.Screen name="(tabs)" />
         <Stack.Screen
           name="workout/add-exercise"
           options={{
-            animation: 'slide_from_right',
-            animationDuration: 260,
+            animation: reducedMotion ? 'fade' : 'slide_from_right',
+            animationDuration: reducedMotion ? 220 : 380,
             gestureEnabled: true,
           }}
         />

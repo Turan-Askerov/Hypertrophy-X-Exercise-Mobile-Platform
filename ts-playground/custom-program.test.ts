@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import {
   DEFAULT_WEEKLY_SCHEDULE,
   WEEKDAYS,
+  alignCustomWeekToProfileDays,
+  applyProfileRestDaysToCustomWeek,
+  buildDefaultWeeklySchedule,
+  getRecommendedRestIndices,
   isRestDayLabel,
   parseCustomProgramWeeks,
 } from "../src/lib/custom-program.ts";
@@ -73,5 +77,51 @@ assert.equal(parsedFlat.weeks[0][2].focus, "Toparlanma");
 // 4. Dinlenme etiketi kontrolü
 assert.equal(isRestDayLabel("Dinlenme Günü"), true);
 assert.equal(isRestDayLabel("Push A"), false);
+
+// 5. Önerilen dinlenme günleri (backend _training_positions ile uyumlu)
+assert.deepEqual(Array.from(getRecommendedRestIndices(3)).sort(), [1, 3, 5, 6]);
+assert.deepEqual(Array.from(getRecommendedRestIndices(4)).sort(), [2, 4, 6]);
+assert.deepEqual(Array.from(getRecommendedRestIndices(5)).sort(), [3, 6]);
+assert.deepEqual(Array.from(getRecommendedRestIndices(6)).sort(), [6]);
+assert.deepEqual(Array.from(getRecommendedRestIndices(7)).sort(), []);
+
+// 6. Profil gün sayısına göre varsayılan program üretimi
+const default5 = buildDefaultWeeklySchedule(5);
+assert.equal(default5.filter((d) => !d.isRest).length, 5);
+assert.equal(default5.filter((d) => d.isRest).length, 2);
+assert.equal(default5[3].isRest, true);
+assert.equal(default5[6].isRest, true);
+
+// 7. Tüm günleri dolu (0/7 dinlenme) özel programda eksik dinlenme günlerini profille tamamlama
+const sevenDayNoRest = [
+  { day: "Pazartesi", type: "Pull Day", focus: "Sırt", isRest: false, exercises: [{ name: "Row" }] },
+  { day: "Salı", type: "Omuz Day", focus: "Omuz", isRest: false, exercises: [{ name: "OHP" }] },
+  { day: "Çarşamba", type: "Push Day", focus: "Göğüs", isRest: false, exercises: [{ name: "Bench" }] },
+  { day: "Perşembe", type: "Arms Day", focus: "Kol", isRest: false, exercises: [{ name: "Curl" }] },
+  { day: "Cuma", type: "Pull", focus: "", isRest: false, exercises: [] },
+  { day: "Cumartesi", type: "Push Day", focus: "Göğüs", isRest: false, exercises: [{ name: "Dips" }] },
+  { day: "Pazar", type: "Legs Day", focus: "Bacak", isRest: false, exercises: [{ name: "Squat" }] },
+];
+const healed5 = applyProfileRestDaysToCustomWeek(sevenDayNoRest, 5);
+assert.equal(healed5.filter((d) => d.isRest).length, 2);
+// Önce egzersizsiz Cuma (4), ardından önerilen Pazar (6) dinlenmeye ayrılır
+assert.equal(healed5[4].isRest, true);
+assert.equal(healed5[6].isRest, true);
+assert.equal(sevenDayNoRest[4].isRest, false); // Orijinal dizi mutasyona uğramamalı
+
+// Kullanıcının zaten >= targetRestCount dinlenme günü varsa dokunulmamalı
+const explicitRestWeek = buildDefaultWeeklySchedule(4);
+const keptRestWeek = applyProfileRestDaysToCustomWeek(explicitRestWeek, 5);
+assert.equal(keptRestWeek.filter((d) => d.isRest).length, 3);
+
+// 8. alignCustomWeekToProfileDays hem azaltma (7->5) hem artırma (3->5) durumlarını yönetmeli
+const alignedDown = alignCustomWeekToProfileDays(sevenDayNoRest, 5);
+assert.equal(alignedDown.filter((d) => !d.isRest).length, 5);
+assert.equal(alignedDown.filter((d) => d.isRest).length, 2);
+
+const threeDayWeek = buildDefaultWeeklySchedule(3);
+const alignedUp = alignCustomWeekToProfileDays(threeDayWeek, 5);
+assert.equal(alignedUp.filter((d) => !d.isRest).length, 5);
+assert.equal(alignedUp.filter((d) => d.isRest).length, 2);
 
 console.log("custom-program testleri geçti ✅");

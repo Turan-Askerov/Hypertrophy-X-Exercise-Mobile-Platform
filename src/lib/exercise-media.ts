@@ -119,6 +119,41 @@ const LOCAL_EXERCISE_MEDIA: Record<ExerciseMediaId, ExerciseMediaAsset> = {
     thumb: require('../../assets/exercises/lateral-raises-thumb.webp'),
     preview: require('../../assets/exercises/lateral-raises-preview.webp'),
   },
+  'cable-rear-delt-fly': {
+    id: 'cable-rear-delt-fly',
+    thumb: require('../../assets/exercises/cable-rear-delt-fly-thumb.webp'),
+    preview: require('../../assets/exercises/cable-rear-delt-fly-preview.webp'),
+  },
+  'rear-delt-fly': {
+    id: 'rear-delt-fly',
+    thumb: require('../../assets/exercises/rear-delt-fly-thumb.webp'),
+    preview: require('../../assets/exercises/rear-delt-fly-preview.webp'),
+  },
+  'dumbbell-rear-delt-fly': {
+    id: 'dumbbell-rear-delt-fly',
+    thumb: require('../../assets/exercises/dumbbell-rear-delt-fly-thumb.webp'),
+    preview: require('../../assets/exercises/dumbbell-rear-delt-fly-preview.webp'),
+  },
+  'bicep-curl': {
+    id: 'bicep-curl',
+    thumb: require('../../assets/exercises/bicep-curl-thumb.webp'),
+    preview: require('../../assets/exercises/bicep-curl-preview.webp'),
+  },
+  'cable-bicep-curl': {
+    id: 'cable-bicep-curl',
+    thumb: require('../../assets/exercises/cable-bicep-curl-thumb.webp'),
+    preview: require('../../assets/exercises/cable-bicep-curl-preview.webp'),
+  },
+  'concentration-curl': {
+    id: 'concentration-curl',
+    thumb: require('../../assets/exercises/concentration-curl-thumb.webp'),
+    preview: require('../../assets/exercises/concentration-curl-preview.webp'),
+  },
+  'incline-dumbbell-curl': {
+    id: 'incline-dumbbell-curl',
+    thumb: require('../../assets/exercises/incline-dumbbell-curl-thumb.webp'),
+    preview: require('../../assets/exercises/incline-dumbbell-curl-preview.webp'),
+  },
 };
 
 export function getExerciseMedia(

@@ -10,6 +10,7 @@ import {
   getSessionInfoSentence,
   getSessionKind,
   isFocusCompatibleWithSession,
+  resolvePastWeekRestIndices,
   resolveSafeSessionFocus,
   resolveTrackingStartIso,
 } from '../src/lib/dashboard-schedule.ts';
@@ -156,4 +157,24 @@ test('estimateSessionTotalReps set ve hedef tekrar ortalamasından beklenen tekr
     ),
     { totalReps: 0, isApproximate: false, label: '0 Tekrar' },
   );
+});
+
+test('resolvePastWeekRestIndices kayan günlerde 5/5 tamamlanan haftayı kaçırıldı saymaz', () => {
+  const noRestDays = [
+    { day: 'Pazartesi', type: 'Omuz Day', focus: 'Omuz', isRest: false },
+    { day: 'Salı', type: 'Pull Day', focus: 'Sırt', isRest: false },
+    { day: 'Çarşamba', type: 'Push Day', focus: 'Göğüs', isRest: false },
+    { day: 'Perşembe', type: 'Legs Day', focus: 'Bacak', isRest: false },
+    { day: 'Cuma', type: 'Pull Day', focus: 'Sırt', isRest: false },
+    { day: 'Cumartesi', type: 'Push Day', focus: 'Göğüs', isRest: false },
+    { day: 'Pazar', type: 'Pull Day', focus: 'Sırt', isRest: false },
+  ];
+
+  // Ekran görüntüsü 1: 7, 8, 10, 12, 13 (index 0,1,3,5,6) yapıldı -> kalan 2 gün (ÇAR=2, CUM=4) dinlenme!
+  const full5 = resolvePastWeekRestIndices(noRestDays, new Set([0, 1, 3, 5, 6]), 5);
+  assert.deepEqual(Array.from(full5).sort(), [2, 4]);
+
+  // Eksik hafta: sadece 3 antrenman yapıldı -> 4 boş günden 2'si dinlenme, 2'si kaçırıldı
+  const partial3 = resolvePastWeekRestIndices(noRestDays, new Set([0, 1, 3]), 5);
+  assert.equal(partial3.size, 2);
 });
