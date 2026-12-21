@@ -23,22 +23,9 @@ export type SessionKind =
   | 'rest'
   | 'other';
 
-export type SilhouetteTarget =
-  | 'legs'
-  | 'push'
-  | 'pull'
-  | 'upper'
-  | 'lower'
-  | 'full_body'
-  | 'shoulders'
-  | 'arms'
-  | 'core'
-  | 'cardio'
-  | 'other'
-  | 'rest';
-
 export type HeroExerciseItem = {
   index: number;
+  exerciseId?: string;
   name: string;
   target: string;
   setsCount: number;
@@ -306,15 +293,6 @@ export function getSessionInfoSentence(
   }
   const cleanTitle = formatSessionTitle(rawType);
   return `${cleanTitle} için planlanan hareket ve set düzeniyle kontrollü hipertrofi seansı.`;
-}
-
-export function mapSessionKindToSilhouette(
-  kind: SessionKind | null,
-  isRest: boolean
-): SilhouetteTarget {
-  if (isRest || kind === 'rest') return 'rest';
-  if (!kind || kind === 'chest' || kind === 'back' || kind === 'rotator') return 'other';
-  return kind;
 }
 
 export function formatCompactTargetFocus(rawFocus: string): string {

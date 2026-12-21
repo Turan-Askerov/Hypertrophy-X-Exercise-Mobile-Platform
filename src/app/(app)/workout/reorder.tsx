@@ -21,6 +21,7 @@ import Svg, { Path } from 'react-native-svg';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import { EmptyState } from '@/components/ui/empty-state';
+import { ExerciseThumbnail } from '@/components/workout/exercise-thumbnail';
 import { getSupersetTheme } from '@/constants/superset';
 import { Radius, Spacing } from '@/constants/theme';
 import { getWorkoutDraftStore } from '@/lib/workout-draft';
@@ -131,8 +132,11 @@ const ReorderCardItem = React.memo(function ReorderCardItem({
         <Text style={styles.minusIcon}>—</Text>
       </TouchableOpacity>
 
-      {/* SOL: Animasyonlu GIF / Görsel Çerçevesi (En Sol - Boş) */}
-      <View style={styles.thumbnailFrame} />
+      {/* SOL: Animasyonlu GIF / Görsel Çerçevesi */}
+      <ExerciseThumbnail
+        exerciseId={entry.exercise_id}
+        exerciseName={entry.exercise_name}
+      />
 
       {/* ORTA: Egzersiz Bilgileri */}
       <View style={styles.itemInfo}>

@@ -1,0 +1,130 @@
+import type { ImageSource } from 'expo-image';
+
+import { type ExerciseMediaId, hasExerciseMediaId } from './exercise-info';
+
+export interface ExerciseMediaAsset {
+  id: ExerciseMediaId;
+  thumb: ImageSource;
+  preview: ImageSource;
+}
+
+const LOCAL_EXERCISE_MEDIA: Record<ExerciseMediaId, ExerciseMediaAsset> = {
+  'bench-press': {
+    id: 'bench-press',
+    thumb: require('../../assets/exercises/bench-press-thumb.webp'),
+    preview: require('../../assets/exercises/bench-press-preview.webp'),
+  },
+  'dumbbell-bench-press': {
+    id: 'dumbbell-bench-press',
+    thumb: require('../../assets/exercises/dumbbell-bench-press-thumb.webp'),
+    preview: require('../../assets/exercises/dumbbell-bench-press-preview.webp'),
+  },
+  'incline-bench-press': {
+    id: 'incline-bench-press',
+    thumb: require('../../assets/exercises/incline-bench-press-thumb.webp'),
+    preview: require('../../assets/exercises/incline-bench-press-preview.webp'),
+  },
+  'incline-dumbbell-press': {
+    id: 'incline-dumbbell-press',
+    thumb: require('../../assets/exercises/incline-dumbbell-press-thumb.webp'),
+    preview: require('../../assets/exercises/incline-dumbbell-press-preview.webp'),
+  },
+  'decline-bench-press': {
+    id: 'decline-bench-press',
+    thumb: require('../../assets/exercises/decline-bench-press-thumb.webp'),
+    preview: require('../../assets/exercises/decline-bench-press-preview.webp'),
+  },
+  'chest-press-machine': {
+    id: 'chest-press-machine',
+    thumb: require('../../assets/exercises/chest-press-machine-thumb.webp'),
+    preview: require('../../assets/exercises/chest-press-machine-preview.webp'),
+  },
+  'push-ups-bw': {
+    id: 'push-ups-bw',
+    thumb: require('../../assets/exercises/push-ups-bw-thumb.webp'),
+    preview: require('../../assets/exercises/push-ups-bw-preview.webp'),
+  },
+  'push-ups-weighted': {
+    id: 'push-ups-weighted',
+    thumb: require('../../assets/exercises/push-ups-weighted-thumb.webp'),
+    preview: require('../../assets/exercises/push-ups-weighted-preview.webp'),
+  },
+  'cable-cross-over': {
+    id: 'cable-cross-over',
+    thumb: require('../../assets/exercises/cable-cross-over-thumb.webp'),
+    preview: require('../../assets/exercises/cable-cross-over-preview.webp'),
+  },
+  'dumbbell-flyes': {
+    id: 'dumbbell-flyes',
+    thumb: require('../../assets/exercises/dumbbell-flyes-thumb.webp'),
+    preview: require('../../assets/exercises/dumbbell-flyes-preview.webp'),
+  },
+  'pec-deck-fly': {
+    id: 'pec-deck-fly',
+    thumb: require('../../assets/exercises/pec-deck-fly-thumb.webp'),
+    preview: require('../../assets/exercises/pec-deck-fly-preview.webp'),
+  },
+  'arnold-press': {
+    id: 'arnold-press',
+    thumb: require('../../assets/exercises/arnold-press-thumb.webp'),
+    preview: require('../../assets/exercises/arnold-press-preview.webp'),
+  },
+  'dumbbell-shoulder-press': {
+    id: 'dumbbell-shoulder-press',
+    thumb: require('../../assets/exercises/dumbbell-shoulder-press-thumb.webp'),
+    preview: require('../../assets/exercises/dumbbell-shoulder-press-preview.webp'),
+  },
+  'overhead-press': {
+    id: 'overhead-press',
+    thumb: require('../../assets/exercises/overhead-press-thumb.webp'),
+    preview: require('../../assets/exercises/overhead-press-preview.webp'),
+  },
+  'shoulder-press': {
+    id: 'shoulder-press',
+    thumb: require('../../assets/exercises/shoulder-press-thumb.webp'),
+    preview: require('../../assets/exercises/shoulder-press-preview.webp'),
+  },
+  'shoulder-press-machine': {
+    id: 'shoulder-press-machine',
+    thumb: require('../../assets/exercises/shoulder-press-machine-thumb.webp'),
+    preview: require('../../assets/exercises/shoulder-press-machine-preview.webp'),
+  },
+  'behind-the-neck-press': {
+    id: 'behind-the-neck-press',
+    thumb: require('../../assets/exercises/behind-the-neck-press-thumb.webp'),
+    preview: require('../../assets/exercises/behind-the-neck-press-preview.webp'),
+  },
+  'face-pulls': {
+    id: 'face-pulls',
+    thumb: require('../../assets/exercises/face-pulls-thumb.webp'),
+    preview: require('../../assets/exercises/face-pulls-preview.webp'),
+  },
+  'upright-row': {
+    id: 'upright-row',
+    thumb: require('../../assets/exercises/upright-row-thumb.webp'),
+    preview: require('../../assets/exercises/upright-row-preview.webp'),
+  },
+  'dumbbell-front-raises': {
+    id: 'dumbbell-front-raises',
+    thumb: require('../../assets/exercises/dumbbell-front-raises-thumb.webp'),
+    preview: require('../../assets/exercises/dumbbell-front-raises-preview.webp'),
+  },
+  'cable-lateral-raises': {
+    id: 'cable-lateral-raises',
+    thumb: require('../../assets/exercises/cable-lateral-raises-thumb.webp'),
+    preview: require('../../assets/exercises/cable-lateral-raises-preview.webp'),
+  },
+  'lateral-raises': {
+    id: 'lateral-raises',
+    thumb: require('../../assets/exercises/lateral-raises-thumb.webp'),
+    preview: require('../../assets/exercises/lateral-raises-preview.webp'),
+  },
+};
+
+export function getExerciseMedia(
+  exerciseId?: string | null,
+  exerciseName?: string | null
+): ExerciseMediaAsset | null {
+  const mediaId = hasExerciseMediaId(exerciseId, exerciseName);
+  return mediaId ? LOCAL_EXERCISE_MEDIA[mediaId] : null;
+}

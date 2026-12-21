@@ -1,11 +1,10 @@
 import React from 'react';
 import { Animated, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
-import {
-  AnatomyMiniSilhouette,
-  ArrowRightIcon,
-} from '@/components/dashboard/dashboard-icons';
-import type { HeroExerciseItem, SilhouetteTarget } from '@/lib/dashboard-schedule';
+import { ArrowRightIcon } from '@/components/dashboard/dashboard-icons';
+import { HomeAnatomyCard } from '@/components/dashboard/home-anatomy-card';
+import type { SessionAnatomyData } from '@/lib/anatomy-map';
+import type { HeroExerciseItem } from '@/lib/dashboard-schedule';
 
 export const EmptyTodayPlanCard = React.memo(function EmptyTodayPlanCard({
   onOpenPool,
@@ -60,7 +59,8 @@ export type TodayPlanHeroCardProps = {
   infoSentence: string;
   isRest: boolean;
   isDone: boolean;
-  silhouetteTarget: SilhouetteTarget;
+  anatomy: SessionAnatomyData;
+  gender: 'male' | 'female';
   exerciseCount: number;
   totalSets: number;
   totalRepsLabel: string;
@@ -80,7 +80,8 @@ export const TodayPlanHeroCard = React.memo(function TodayPlanHeroCard({
   infoSentence,
   isRest,
   isDone,
-  silhouetteTarget,
+  anatomy,
+  gender,
   exerciseCount,
   totalSets,
   totalRepsLabel,
@@ -117,7 +118,13 @@ export const TodayPlanHeroCard = React.memo(function TodayPlanHeroCard({
           </Text>
         </View>
 
-        <AnatomyMiniSilhouette target={silhouetteTarget} />
+        <HomeAnatomyCard
+          anatomy={anatomy}
+          gender={gender}
+          sessionTitle={title}
+          exerciseCount={exerciseCount}
+          totalSets={totalSets}
+        />
       </View>
 
       {/* Mini 3 İstatistik */}

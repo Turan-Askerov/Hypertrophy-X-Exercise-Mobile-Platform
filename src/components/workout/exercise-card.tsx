@@ -9,6 +9,7 @@ import Animated, {
 import { useRouter } from 'expo-router';
 
 import { ExerciseOptionsSheet } from '@/components/workout/exercise-options-sheet';
+import { ExerciseThumbnail } from '@/components/workout/exercise-thumbnail';
 import { SetRow } from '@/components/workout/set-row';
 import { SupersetPickerSheet } from '@/components/workout/superset-picker-sheet';
 import { getSupersetTheme } from '@/constants/superset';
@@ -156,8 +157,11 @@ export const ExerciseCard = React.memo(function ExerciseCard({
       {/* ─── KART BAŞLIĞI ─── */}
       <View style={styles.header}>
         <View style={styles.headerLeft}>
-          {/* Animasyonlu GIF / Egzersiz Görsel Çerçevesi (Gelecek İçin Boş Çerçeve - En Solda) */}
-          <View style={styles.thumbnailFrame} />
+          {/* Animasyonlu GIF / Egzersiz Görsel Çerçevesi (Tıklanınca Animasyon Paneli Açılır) */}
+          <ExerciseThumbnail
+            exerciseId={entry.exercise_id}
+            exerciseName={entry.exercise_name}
+          />
 
           {/* Egzersiz Adı & Kas Grubu & Süperset Etiketi */}
           <View style={styles.titleInfo}>

@@ -18,6 +18,7 @@ import Svg, { Path } from 'react-native-svg';
 
 import { ModernSwitch } from '@/components/ui/modern-switch';
 import { SmoothAccordion, SmoothAccordionChevron } from '@/components/ui/smooth-accordion';
+import { ExerciseThumbnail } from '@/components/workout/exercise-thumbnail';
 import { useExpertData } from '@/hooks/use-expert';
 import { useFeedback } from '@/providers/feedback-provider';
 import type { ExercisePreferenceCatalogItem } from '@/types/expert';
@@ -486,8 +487,11 @@ const MuscleGroupAccordionCard = React.memo(function MuscleGroupAccordionCard({
 
             return (
               <View key={exercise.id} style={styles.exerciseRow}>
-                {/* Sol: Hareket Görseli Yer Tutucu Çerçevesi */}
-                <View style={styles.thumbnailFrame} />
+                {/* Sol: Hareket Görseli / Tıklanınca Animasyon Paneli */}
+                <ExerciseThumbnail
+                  exerciseId={exercise.id}
+                  exerciseName={exercise.name}
+                />
 
                 {/* Orta: Hareket Adı ve Tercih / Önerme Durumu */}
                 <View style={styles.exerciseTextCol}>

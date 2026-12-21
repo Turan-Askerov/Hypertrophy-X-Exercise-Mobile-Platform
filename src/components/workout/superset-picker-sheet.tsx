@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 
+import { ExerciseThumbnail } from '@/components/workout/exercise-thumbnail';
 import {
   getNextAvailableSupersetLetter,
   getSupersetTheme,
@@ -279,12 +280,11 @@ export function SupersetPickerSheet({
                   >
                     {/* Sol Kısım: GIF Çerçevesi + Hareket Adı + Rozetler */}
                     <View style={styles.itemLeft}>
-                      {/* Boş Görsel/GIF Çerçevesi */}
-                      <View
-                        style={[
-                          styles.thumbnailFrame,
-                          entryTheme && { borderColor: entryTheme.border },
-                        ]}
+                      {/* Görsel / Animasyon Çerçevesi */}
+                      <ExerciseThumbnail
+                        exerciseId={entry.exercise_id}
+                        exerciseName={entry.exercise_name}
+                        borderColor={entryTheme?.border}
                       />
 
                       <View style={styles.infoCol}>

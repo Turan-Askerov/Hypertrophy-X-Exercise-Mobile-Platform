@@ -1,0 +1,505 @@
+/**
+ * Pure TypeScript exercise metadata & Turkish label helpers.
+ * Intentionally contains zero React Native / Expo imports so `node` tests can run directly.
+ */
+
+export type ExerciseMediaId =
+  | 'bench-press'
+  | 'dumbbell-bench-press'
+  | 'incline-bench-press'
+  | 'incline-dumbbell-press'
+  | 'decline-bench-press'
+  | 'chest-press-machine'
+  | 'push-ups-bw'
+  | 'push-ups-weighted'
+  | 'cable-cross-over'
+  | 'dumbbell-flyes'
+  | 'pec-deck-fly'
+  | 'arnold-press'
+  | 'dumbbell-shoulder-press'
+  | 'overhead-press'
+  | 'shoulder-press'
+  | 'shoulder-press-machine'
+  | 'behind-the-neck-press'
+  | 'face-pulls'
+  | 'upright-row'
+  | 'dumbbell-front-raises'
+  | 'cable-lateral-raises'
+  | 'lateral-raises';
+
+const MUSCLE_TR_MAP: Record<string, string> = {
+  chest: 'Göğüs (Pectoralis Major)',
+  upper_chest: 'Üst Göğüs',
+  front_delts: 'Ön Omuz',
+  side_delts: 'Yan Omuz',
+  rear_delts: 'Arka Omuz',
+  triceps: 'Arka Kol (Triceps)',
+  biceps: 'Ön Kol (Biceps)',
+  forearms: 'Ön Kol Bilek (Forearms)',
+  lats: 'Kanat (Latissimus Dorsi)',
+  upper_back: 'Üst Sırt',
+  upper_traps: 'Üst Trapez',
+  mid_traps: 'Orta Trapez',
+  middle_traps: 'Orta Trapez',
+  med_trap: 'Orta Trapez',
+  lower_traps: 'Alt Trapez',
+  traps: 'Trapez',
+  rhomboids: 'Romboid',
+  romboids: 'Romboid',
+  spinal_erectors: 'Alt Sırt (Erektörler)',
+  lower_back: 'Alt Sırt',
+  serratus_anterior: 'Serratus Anterior',
+  infraspinatus: 'İnfraspinatus',
+  subscapularis: 'Subskapularis',
+  teres_minor: 'Teres Minor',
+  rotator_cuff: 'Rotator Manşet',
+  levator_scapulae: 'Levator Skapula',
+  quads: 'Ön Bacak (Quadriceps)',
+  hamstrings: 'Arka Bacak (Hamstring)',
+  glutes: 'Kalça (Gluteus)',
+  gluteus_maximus: 'Gluteus Maximus',
+  gluteus_medius: 'Gluteus Medius',
+  calves: 'Baldır (Calf)',
+  adductors: 'İç Bacak (Adductors)',
+  hip_external_rotators: 'Kalça Dış Rotatörleri',
+  hip_internal_rotators: 'Kalça İç Rotatörleri',
+  abs: 'Karın (Abs)',
+  obliques: 'Yan Karın (Oblikler)',
+};
+
+const MUSCLE_SHORT_TR_MAP: Record<string, string> = {
+  chest: 'Göğüs',
+  upper_chest: 'Üst Göğüs',
+  front_delts: 'Ön Omuz',
+  side_delts: 'Yan Omuz',
+  rear_delts: 'Arka Omuz',
+  triceps: 'Triceps',
+  biceps: 'Biceps',
+  forearms: 'Ön Kol',
+  lats: 'Sırt / Kanat',
+  upper_back: 'Üst Sırt',
+  upper_traps: 'Üst Trapez',
+  mid_traps: 'Orta Trapez',
+  middle_traps: 'Orta Trapez',
+  med_trap: 'Orta Trapez',
+  lower_traps: 'Alt Trapez',
+  traps: 'Trapez',
+  rhomboids: 'Romboid',
+  romboids: 'Romboid',
+  spinal_erectors: 'Alt Sırt',
+  lower_back: 'Alt Sırt',
+  serratus_anterior: 'Serratus',
+  infraspinatus: 'Rotator Manşet',
+  subscapularis: 'Rotator Manşet',
+  teres_minor: 'Rotator Manşet',
+  rotator_cuff: 'Rotator Manşet',
+  levator_scapulae: 'Levator Skapula',
+  quads: 'Ön Bacak',
+  hamstrings: 'Arka Bacak',
+  glutes: 'Kalça',
+  gluteus_maximus: 'Kalça',
+  gluteus_medius: 'Kalça',
+  calves: 'Baldır',
+  adductors: 'İç Bacak',
+  hip_external_rotators: 'Kalça Rotatörleri',
+  hip_internal_rotators: 'Kalça Rotatörleri',
+  abs: 'Karın',
+  obliques: 'Yan Karın',
+};
+
+const MOVEMENT_PATTERN_TR_MAP: Record<string, string> = {
+  horizontal_press: 'Yatay İtiş',
+  incline_press: 'Eğimli İtiş',
+  decline_press: 'Ters Eğimli İtiş',
+  chest_adduction: 'Göğüs Kapama',
+  horizontal_adduction: 'Yatay Kapama',
+  fly: 'Açış (Fly)',
+  vertical_press: 'Dikey İtiş',
+  horizontal_pull: 'Yatay Çekiş',
+  vertical_pull: 'Dikey Çekiş',
+  vertical_pull_upright: 'Dikey Çekiş (Upright)',
+  external_rotation_pull: 'Dış Rotasyon Çekişi',
+  horizontal_abduction: 'Yatay Açış (Arka Omuz)',
+  squat: 'Squat / Çömelme',
+  hinge: 'Kalça Menteşesi',
+  elbow_flexion: 'Dirsek Bükme',
+  elbow_extension: 'Dirsek Açma',
+  knee_extension: 'Diz Açma',
+  knee_flexion: 'Diz Bükme',
+  hip_abduction: 'Kalça Açma',
+  hip_adduction: 'Kalça Kapama',
+  hip_extension: 'Kalça Uzatma',
+  shoulder_abduction: 'Omuz Açma',
+  shoulder_flexion: 'Omuz Kaldırma',
+  shoulder_extension: 'Omuz Geri Çekme',
+  external_rotation: 'Dış Rotasyon',
+  internal_rotation: 'İç Rotasyon',
+  core_flexion: 'Gövde Bükme',
+  core_stability: 'Gövde Stabilizasyonu',
+  plantar_flexion: 'Ayak Bileği İtişi',
+};
+
+const EQUIPMENT_TR_MAP: Record<string, string> = {
+  barbell: 'Halter (Bar)',
+  flat_bench: 'Düz Sehpa',
+  adjustable_bench: 'Ayarlanabilir Sehpa',
+  incline_bench: 'Eğimli Sehpa',
+  decline_bench: 'Ters Eğimli Sehpa',
+  bench: 'Sehpa',
+  bench_optional: 'Sehpa (İsteğe Bağlı)',
+  free_weight_or_machine: 'Serbest Ağırlık / Makine',
+  dumbbell: 'Dambıl',
+  dumbbells: 'Dambıl',
+  cable: 'Kablo',
+  cable_machine: 'Kablo İstasyonu',
+  rope: 'Halat (Rope)',
+  bar: 'Halter / Bar',
+  machine: 'Makine',
+  ez_bar: 'Z-Bar',
+  pull_up_bar: 'Barfiks Demiri',
+  dip_bars: 'Paralel Bar',
+  dip_station: 'Dips İstasyonu',
+  kettlebell: 'Kettlebell',
+  smith_machine: 'Smith Machine',
+  row_machine: 'Row Machine',
+  chest_press_machine: 'Chest Press Makinesi',
+  shoulder_press_machine: 'Omuz Press Makinesi',
+  pec_deck_machine: 'Pec Deck Makinesi',
+  leg_press_machine: 'Leg Press Makinesi',
+  hack_squat_machine: 'Hack Squat Makinesi',
+  rack: 'Rack',
+  squat_rack: 'Squat Rack',
+  band: 'Direnç Bandı',
+  bodyweight: 'Vücut Ağırlığı',
+  floor: 'Zemin',
+  plate: 'Ağırlık Plakası',
+  weight_belt: 'Ağırlık Kemeri',
+  weight_plate_or_vest: 'Plaka / Ağırlık Yeleği',
+};
+
+const FORM_TIPS_TR_MAP: Partial<Record<string, string[]>> = {
+  'bench-press': [
+    'Kürek kemiklerini geriye ve aşağıya sabitle, ayaklarını yere sağlam bas.',
+    'Barı kontrollü şekilde orta göğüs hizasına indir; dirsekleri gövdeyle ~45° açıda tut.',
+    'Bileklerini dik koruyarak barı göğüsten yukarı doğru dengeli ve kontrollü it.',
+  ],
+  'dumbbell-bench-press': [
+    'Kürek kemiklerini sehpaya sabitle ve dambılları göğüs üzerinde nötr hizada tut.',
+    'Dirsekleri ~45° açıda tutarak dambılları göğüs yanlarına kadar kontrollü indir.',
+    'En altta göğüste gerilimi hissedip dambılları hafifçe içe doğru yaklaşan yayla yukarı it.',
+  ],
+  'incline-bench-press': [
+    'Sehpayı 30° civarı eğime ayarla, kürek kemiklerini geriye kilitle.',
+    'Barı köprücük kemiğinin hemen altına (üst göğüs hizasına) kontrollü indir.',
+    'Omuzları öne yuvarlamadan üst göğsü sıkarak barı dikey hatta yukarı it.',
+  ],
+  'incline-dumbbell-press': [
+    '30° eğimli sehpada göğsü yukarı çıkar, ayakları yere sağlam bas.',
+    'Dambılları üst göğsün dış yanlarına kadar tam esnemeyle kontrollü indir.',
+    'Bilekleri dik tutarak ağırlıkları üst göğüs üzerinde dengeli şekilde birleştirmeden it.',
+  ],
+  'decline-bench-press': [
+    'Bacaklarını ayak silindirlerine sabitle, kürek kemiklerini sehpaya kilitle.',
+    'Barı alt göğüs hizasına kontrollü indir; dirsekleri gövdeye yakın (~45°) tut.',
+    'Kalçayı kaldırmadan barı dengeli biçimde başlangıç pozisyonuna it.',
+  ],
+  'chest-press-machine': [
+    'Koltuk yüksekliğini tutamaçlar orta göğüs hizasına gelecek şekilde ayarla.',
+    'Sırtını ve kürek kemiklerini mindere yaslı tutarak kolları öne doğru it.',
+    'Dirsekleri sert kilitlemeden geri dönüşte göğüste kontrollü gerilim koru.',
+  ],
+  'push-ups-bw': [
+    'Eller omuz genişliğinden biraz açık; baştan topuklara düz bir plank hattı koru.',
+    'Karın ve kalçayı sıkarak göğsü yere yakınlaşana kadar dirsekleri ~45° açıda indir.',
+    'Belini çökertmeden zemini iterek göğsü tam sıkıştırma noktasına çık.',
+  ],
+  'push-ups-weighted': [
+    'Ağırlık plakasını veya yeleği üst sırt/kürek kemiği hizasında dengeli sabitle.',
+    'Gövde hattını bozmadan göğsü yere yakın seviyeye kadar kontrollü indir.',
+    'Core gerginliğini koruyarak güçlü ve dengeli itişle başlangıç plankına dön.',
+  ],
+  'cable-cross-over': [
+    'Kablo makaralarını omuz üstü hizaya ayarla, bir adım öne çıkıp hafifçe öne eğil.',
+    'Dirseklerde hafif ve sabit bir bükülme koruyarak kolları geniş yayda aç.',
+    'Eller alt göğüs önünde yaklaşırken göğsü 1 saniye güçlüce sıkıp kontrollü geri aç.',
+  ],
+  'dumbbell-flyes': [
+    'Kürek kemiklerini sehpaya kilitle, dambılları avuç içleri birbirine bakacak şekilde tut.',
+    'Dirsek açısını sabit (hafif bükülü) tutarak kolları göğüs seviyesinde yana doğru genişçe aç.',
+    'Aşırı derine inmeden göğüs kaslarıyla ağırlıkları kavisli bir hareketle yukarı topla.',
+  ],
+  'pec-deck-fly': [
+    'Koltuk ayarını kolların göğüs hizasında yatay olacağı yüksekliğe getir.',
+    'Sırtını mindere sabitle, omuzları aşağıda tutarak kolları öne doğru kavisle getir.',
+    'Ortada göğsü kısa süre sıkıp açılışta ağırlık plakalarını çarpmadan kontrollü dön.',
+  ],
+  'arnold-press': [
+    'Başlangıçta dambılları çene/üst göğüs önünde avuç içlerin yüzüne bakacak şekilde tut.',
+    'Yukarı iterken bilekleri akıcı biçimde dışa çevirip avuç içlerini öne baktır.',
+    'Belini aşırı germe; inişte ağırlıkları kontrollü döndürerek başlangıç pozisyonuna dön.',
+  ],
+  'dumbbell-shoulder-press': [
+    'Sırtını dik sehpaya yasla, karın kaslarını sıkıp dambılları kulak hizasında başlat.',
+    'Dirsekleri gövdeyle hafif öne açılı tutarak ağırlıkları baş üstüne dik hatta it.',
+    'Yukarıda dambılları birbirine çarpmadan kontrollü şekilde omuz hizasına geri indir.',
+  ],
+  'overhead-press': [
+    'Kalça ve karın kaslarını sık; barı köprücük kemiği üzerinde dirsekler hafif önde başlat.',
+    'Başını hafif geri alıp barı yüzünün önünden dikey hatta baş üstüne it.',
+    'Bar baş üstüne çıktığında gövdeni dengede kilitle, inişte kontrollü biçimde göğse dön.',
+  ],
+  'shoulder-press': [
+    'Sehpada ayaklarını yere sağlam bas ve gövdeni dik konumda sabitle.',
+    'Barı çene/üst köprücük hizasından dirsekler bileklerin altında olacak şekilde yukarı it.',
+    'Bel boşluğunu büyütmeden ağırlığı kontrollü indirip omuzlarda sürekli gerilim koru.',
+  ],
+  'shoulder-press-machine': [
+    'Koltuk yüksekliğini tutamaçlar kulak/omuz hizasına gelecek biçimde ayarla.',
+    'Sırtını mindere yaslı tutup kolları baş üstüne doğru dengeli biçimde it.',
+    'Dirsekleri sert kilitlemeden inişte plakaları çarpmadan kontrollü geri dön.',
+  ],
+  'behind-the-neck-press': [
+    'Omuz mobilite sınırın elverdiği ölçüde geniş tutuşla yalnızca konforlu derinliğe in.',
+    'Gövdeyi dik ve başı nötr tutarak barı kontrollü şekilde ense hizasından yukarı it.',
+    'Ağrı veya zorlanma hissedersen ön omuz press varyasyonlarını tercih et.',
+  ],
+  'face-pulls': [
+    'Makarayı yüz hizasına ayarla; bir adım geri çıkıp halat uçlarını dengeli kavra.',
+    'Halatı alnına/kulak yanlarına doğru çekerken dirsekleri yukarıda ve geniş açıda tut.',
+    'Son noktada bilekleri dışa döndürüp arka omuzları 1 saniye sıkıp kontrollü bırak.',
+  ],
+  'upright-row': [
+    'Barı omuz genişliğinde üstten tut; gövdeyi dik ve core bölgesini sıkı tut.',
+    'Hareketi bileklerle değil dirseklerle yöneterek dirsekleri yana ve yukarı kaldır.',
+    'Barı göğüs üstü hizasına çıkarıp omuzları sıkıştırmadan kontrollü geri indir.',
+  ],
+  'dumbbell-front-raises': [
+    'Dambılları uyluk önünde başlat; gövdeyi sallamadan sabit duruş koru.',
+    'Dirseklerde hafif ve sabit bükülme ile ağırlıkları omuz hizasına kadar öne kaldır.',
+    'Üst noktada kısa süre durup ön omuzlarda gerilimle kontrollü biçimde indir.',
+  ],
+  'cable-lateral-raises': [
+    'Kablo makarasını en alt seviyeye ayarla; tek kolla gövdenin önünden D-tutamaçı kavra.',
+    'Omuzu yukarı silkmek yerine kolu yana doğru omuz hizasına kadar geniş yayla aç.',
+    'İnişte plakaları yere oturtmadan yan omuzda sürekli gerilimi koru.',
+  ],
+  'lateral-raises': [
+    'Ayaklar omuz genişliğinde dik dur; dambılları gövdenin hafif yanında başlat.',
+    'Dirsekleri hafif bükülü tutarak kolları omuz hizasına kadar yana doğru kaldır.',
+    'İvmeyi kesip ağırlıkları yavaş ve kontrollü şekilde başlangıç seviyesine indir.',
+  ],
+  'cable-rear-delt-fly': [
+    'Makaraları omuz hizasına getirip karşı kabloları göğüs önünde hafif çapraz kavra.',
+    'Gövdeyi sabit tutarak kolları yatay yayda geriye doğru genişçe aç.',
+    'Bitişte arka omuzları kısa süre sıkıp dönüşte gerilimi kaybetme.',
+  ],
+  'rear-delt-fly': [
+    'Göğsünü mindere sabitle; koltuk yüksekliğini kolların yatay olacağı şekilde ayarla.',
+    'Dirsekleri hafif bükülü koruyarak kolları geriye doğru kontrollü yayla aç.',
+    'Kürek kemiklerini aşırı sıkmadan arka omuzlara odaklanıp yavaşça başlangıca dön.',
+  ],
+  'dumbbell-rear-delt-fly': [
+    'Dizleri hafif büküp sırtı düz tutarak gövdeyi yaklaşık 45–50° öne eğ.',
+    'Dambılları göğüs altında başlatıp kolları yana doğru geniş bir yayda kaldır.',
+    'Gövdeden savurma yapmadan arka omuzlarda 1 saniye sıkıştırmayla kontrollü indir.',
+  ],
+};
+
+const EXACT_NAME_TO_MEDIA_ID: Record<string, ExerciseMediaId> = {
+  'bench press': 'bench-press',
+  'dumbbell bench press': 'dumbbell-bench-press',
+  'incline bench press': 'incline-bench-press',
+  'incline dumbbell press': 'incline-dumbbell-press',
+  'decline bench press': 'decline-bench-press',
+  'chest press machine': 'chest-press-machine',
+  'push ups': 'push-ups-bw',
+  'cable cross over': 'cable-cross-over',
+  'cable crossover': 'cable-cross-over',
+  'dumbbell flyes': 'dumbbell-flyes',
+  'pec deck fly': 'pec-deck-fly',
+  'arnold press': 'arnold-press',
+  'dumbbell shoulder press': 'dumbbell-shoulder-press',
+  'overhead press': 'overhead-press',
+  'shoulder press': 'shoulder-press',
+  'shoulder press machine': 'shoulder-press-machine',
+  'behind the neck press': 'behind-the-neck-press',
+  'face pulls': 'face-pulls',
+  'upright row': 'upright-row',
+  'dumbbell front raises': 'dumbbell-front-raises',
+  'cable lateral raises': 'cable-lateral-raises',
+  'lateral raises': 'lateral-raises',
+};
+
+const EXACT_ID_TO_MEDIA_ID: Record<string, ExerciseMediaId> = {
+  'bench-press': 'bench-press',
+  bench_press: 'bench-press',
+  'dumbbell-bench-press': 'dumbbell-bench-press',
+  dumbbell_bench_press: 'dumbbell-bench-press',
+  'incline-bench-press': 'incline-bench-press',
+  incline_bench_press: 'incline-bench-press',
+  'incline-dumbbell-press': 'incline-dumbbell-press',
+  incline_dumbbell_press: 'incline-dumbbell-press',
+  'decline-bench-press': 'decline-bench-press',
+  decline_bench_press: 'decline-bench-press',
+  'chest-press-machine': 'chest-press-machine',
+  chest_press_machine: 'chest-press-machine',
+  'push-ups-bw': 'push-ups-bw',
+  push_ups_bw: 'push-ups-bw',
+  'push-ups-weighted': 'push-ups-weighted',
+  push_ups_weighted: 'push-ups-weighted',
+  'cable-cross-over': 'cable-cross-over',
+  cable_cross_over: 'cable-cross-over',
+  'dumbbell-flyes': 'dumbbell-flyes',
+  dumbbell_flyes: 'dumbbell-flyes',
+  'pec-deck-fly': 'pec-deck-fly',
+  pec_deck_fly: 'pec-deck-fly',
+  'arnold-press': 'arnold-press',
+  arnold_press: 'arnold-press',
+  'dumbbell-shoulder-press': 'dumbbell-shoulder-press',
+  dumbbell_shoulder_press: 'dumbbell-shoulder-press',
+  'overhead-press': 'overhead-press',
+  overhead_press: 'overhead-press',
+  'shoulder-press': 'shoulder-press',
+  shoulder_press: 'shoulder-press',
+  'shoulder-press-machine': 'shoulder-press-machine',
+  shoulder_press_machine: 'shoulder-press-machine',
+  'behind-the-neck-press': 'behind-the-neck-press',
+  behind_the_neck_press: 'behind-the-neck-press',
+  'face-pulls': 'face-pulls',
+  face_pulls: 'face-pulls',
+  'upright-row': 'upright-row',
+  upright_row: 'upright-row',
+  'dumbbell-front-raises': 'dumbbell-front-raises',
+  dumbbell_front_raises: 'dumbbell-front-raises',
+  'cable-lateral-raises': 'cable-lateral-raises',
+  cable_lateral_raises: 'cable-lateral-raises',
+  'lateral-raises': 'lateral-raises',
+  lateral_raises: 'lateral-raises',
+};
+
+export function normalizeExerciseKey(value?: string | null): string {
+  if (!value) return '';
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ');
+}
+
+export function hasExerciseMediaId(
+  exerciseId?: string | null,
+  exerciseName?: string | null
+): ExerciseMediaId | null {
+  const normId = (exerciseId ?? '').trim().toLowerCase();
+  if (normId && EXACT_ID_TO_MEDIA_ID[normId]) {
+    return EXACT_ID_TO_MEDIA_ID[normId];
+  }
+
+  const normName = normalizeExerciseKey(exerciseName);
+  if (normName && EXACT_NAME_TO_MEDIA_ID[normName]) {
+    return EXACT_NAME_TO_MEDIA_ID[normName];
+  }
+  return null;
+}
+
+export function formatCategoryTr(
+  category?: string
+): { short: string; full: string; isCompound: boolean } | null {
+  const norm = (category ?? '').trim().toLowerCase();
+  if (norm === 'compound') {
+    return { short: 'Bileşik', full: 'Bileşik (Compound)', isCompound: true };
+  }
+  if (norm === 'isolation') {
+    return { short: 'İzole', full: 'İzole (Isolation)', isCompound: false };
+  }
+  return null;
+}
+
+export function formatMuscleTr(slug: string): string {
+  const key = slug.trim().toLowerCase();
+  if (MUSCLE_TR_MAP[key]) return MUSCLE_TR_MAP[key];
+  return slug
+    .replace(/[_-]+/g, ' ')
+    .trim()
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+export function formatHeaderMuscleTr(
+  primaryMuscles?: string[],
+  fallbackGroup?: string | null
+): string | null {
+  const first = primaryMuscles?.[0]?.trim().toLowerCase();
+  if (first && MUSCLE_SHORT_TR_MAP[first]) {
+    return MUSCLE_SHORT_TR_MAP[first];
+  }
+  const fb = (fallbackGroup ?? '').trim();
+  return fb || null;
+}
+
+export function formatMovementPatternTr(pattern?: string): string | null {
+  if (!pattern) return null;
+  const key = pattern.trim().toLowerCase();
+  if (MOVEMENT_PATTERN_TR_MAP[key]) return MOVEMENT_PATTERN_TR_MAP[key];
+  return pattern
+    .replace(/[_-]+/g, ' ')
+    .trim()
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+export function formatEquipmentTr(equipment?: string[]): string[] {
+  if (!Array.isArray(equipment) || equipment.length === 0) return [];
+  const seen = new Set<string>();
+  const labels: string[] = [];
+  for (const item of equipment) {
+    const key = item.trim().toLowerCase();
+    const label =
+      EQUIPMENT_TR_MAP[key] ??
+      item
+        .replace(/[_-]+/g, ' ')
+        .trim()
+        .replace(/\b\w/g, (ch) => ch.toUpperCase());
+    if (label && !seen.has(label)) {
+      seen.add(label);
+      labels.push(label);
+    }
+  }
+  return labels;
+}
+
+export function formatLevelTr(level?: string): string | null {
+  switch ((level ?? '').trim().toLowerCase()) {
+    case 'beginner':
+      return 'Başlangıç';
+    case 'intermediate':
+      return 'Orta';
+    case 'advanced':
+      return 'İleri';
+    default:
+      return null;
+  }
+}
+
+export function formatFatigueTr(fatigue?: string): string | null {
+  switch ((fatigue ?? '').trim().toLowerCase()) {
+    case 'low':
+      return 'Düşük';
+    case 'medium':
+      return 'Orta';
+    case 'high':
+      return 'Yüksek';
+    default:
+      return null;
+  }
+}
+
+export function formatLoadModeTr(loadMode?: string, isBodyweight?: boolean): string {
+  const norm = (loadMode ?? '').trim().toLowerCase();
+  if (norm === 'bodyweight' || isBodyweight) return 'Vücut Ağırlığı';
+  if (norm === 'bodyweight_plus_external') return 'Ağırlıklı Vücut';
+  return 'Harici Ağırlık';
+}
+
+export function getExerciseFormTips(canonicalId?: string | null): string[] {
+  const key = (canonicalId ?? '').trim().toLowerCase().replace(/_/g, '-');
+  return key ? (FORM_TIPS_TR_MAP[key] ?? []) : [];
+}

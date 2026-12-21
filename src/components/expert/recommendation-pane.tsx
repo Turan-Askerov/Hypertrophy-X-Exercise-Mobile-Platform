@@ -19,6 +19,7 @@ import Reanimated, {
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { useRouter } from 'expo-router';
 
+import { ExerciseThumbnail } from '@/components/workout/exercise-thumbnail';
 import { setExpertExercisePickerContext } from '@/lib/exercise-picker-bridge';
 import { getUserErrorMessage } from '@/lib/user-error';
 import {
@@ -738,7 +739,10 @@ export function RecommendationTabPane({
                           {computed.exercises.map((ex, exIdx) => (
                             <View key={`${ex.id}-${exIdx}`} style={styles.exerciseRow}>
                               {/* SOL: Animasyonlu GIF / Egzersiz Görsel Çerçevesi */}
-                              <View style={styles.thumbnailFrame} />
+                              <ExerciseThumbnail
+                                exerciseId={ex.id}
+                                exerciseName={ex.name}
+                              />
 
                               {/* ORTA: Egzersiz Adı */}
                               <Text style={styles.exerciseNameText} numberOfLines={2}>

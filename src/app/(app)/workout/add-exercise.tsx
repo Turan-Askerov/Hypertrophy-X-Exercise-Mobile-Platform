@@ -26,6 +26,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
+import { ExerciseThumbnail } from '@/components/workout/exercise-thumbnail';
 import { Colors, Radius, Spacing, Typography } from '@/constants/theme';
 import { useExercises } from '@/hooks/use-exercises';
 import { useFeedback } from '@/providers/feedback-provider';
@@ -96,8 +97,13 @@ const ExerciseCatalogRow = React.memo(function ExerciseCatalogRow({
       activeOpacity={0.75}
     >
       <View style={styles.itemLeftGroup}>
-        {/* Sol: Animasyonlu GIF / Egzersiz Görsel Çerçevesi (En Solda, Boş) */}
-        <View style={styles.thumbnailFrame} />
+        {/* Sol: Egzersiz Görsel Çerçevesi (Büyütülmüş 60x60 — Tıklanınca Animasyon Paneli Açılır) */}
+        <ExerciseThumbnail
+          exercise={item}
+          exerciseId={item.id}
+          exerciseName={item.name}
+          size={60}
+        />
 
         {/* Egzersiz Bilgileri */}
         <View style={styles.itemInfo}>
@@ -914,7 +920,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: Spacing.three,
+    paddingVertical: 10,
     paddingHorizontal: Spacing.three,
     backgroundColor: '#101524',
     borderRadius: Radius.md,

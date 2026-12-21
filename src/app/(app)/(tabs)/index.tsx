@@ -31,9 +31,14 @@ import {
   EmptyTodayPlanCard,
   TodayPlanHeroCard,
 } from '@/components/dashboard/today-plan-hero';
+import { useExercises } from '@/hooks/use-exercises';
 import { useExpertData } from '@/hooks/use-expert';
 import { useUser } from '@/hooks/use-user';
 import { useWorkouts } from '@/hooks/use-workouts';
+import {
+  computeSessionAnatomyMap,
+  resolveBodyGender,
+} from '@/lib/anatomy-map';
 import {
   DashboardProgramDay,
   DEFAULT_WEEKLY_SCHEDULE,
@@ -54,7 +59,6 @@ import {
   getMondayOfDate,
   getSessionInfoSentence,
   getSessionKind,
-  mapSessionKindToSilhouette,
   parseExpertStartDate,
   recommendationDaysToScheduleDays,
   resolveSafeSessionFocus,
@@ -69,6 +73,7 @@ export default function DashboardScreen() {
   const { user } = useUser();
   const { workouts } = useWorkouts();
   const { expertData } = useExpertData();
+  const { exercises: catalogExercises } = useExercises();
 
   const [viewTab, setViewTab] = useState<'weekly' | 'monthly'>('weekly');
   const isWeeklyView = viewTab === 'weekly';
@@ -862,11 +867,6 @@ export default function DashboardScreen() {
     [currentWeekSchedule, todayIndex]
   );
 
-  const todaySilhouetteTarget = useMemo(
-    () => mapSessionKindToSilhouette(getSessionKind(todayCard.title), todayCard.isRest),
-    [todayCard.isRest, todayCard.title]
-  );
-
   const todayExercisesList = useMemo<HeroExerciseItem[]>(() => {
     if (todayCard.isRest) {
       return DEFAULT_EXERCISES_BY_KIND.rest;
@@ -878,6 +878,7 @@ export default function DashboardScreen() {
           : Number(ex.sets) || 3;
         return {
           index: idx + 1,
+          exerciseId: String(ex.exercise_id || ex.id || ''),
           name: String(ex.exercise_name || ex.name || 'Egzersiz'),
           target: String(ex.muscle_group || ex.target || todayCard.plannedFocus || todayCard.subtitle),
           setsCount,
@@ -889,6 +890,13 @@ export default function DashboardScreen() {
     const kind = getSessionKind(todayCard.title);
     return DEFAULT_EXERCISES_BY_KIND[kind || 'other'] || DEFAULT_EXERCISES_BY_KIND.other;
   }, [todayCard]);
+
+  const todayAnatomy = useMemo(
+    () => computeSessionAnatomyMap(todayExercisesList, catalogExercises, todayCard.isRest),
+    [catalogExercises, todayCard.isRest, todayExercisesList]
+  );
+
+  const bodyGender = useMemo(() => resolveBodyGender(user?.gender), [user?.gender]);
 
   const todayExerciseCount = todayCard.isRest ? 0 : todayExercisesList.length;
 
@@ -1304,7 +1312,8 @@ export default function DashboardScreen() {
             infoSentence={todayHeroSentence}
             isRest={todayCard.isRest}
             isDone={todayCard.status === 'done'}
-            silhouetteTarget={todaySilhouetteTarget}
+            anatomy={todayAnatomy}
+            gender={bodyGender}
             exerciseCount={todayExerciseCount}
             totalSets={todayTotalSets}
             totalRepsLabel={todayTotalRepsLabel}

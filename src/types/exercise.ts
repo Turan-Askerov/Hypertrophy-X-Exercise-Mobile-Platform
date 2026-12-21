@@ -2,7 +2,13 @@
 
 export type ExerciseAnalysis = {
   family?: string;
+  variation?: string;
   load_mode?: string;
+  movement_pattern?: string;
+  unilateral?: boolean;
+  minimum_level?: string;
+  fatigue_cost?: string;
+  contraction_type?: string[];
   primary_muscles?: string[];
   secondary_muscles?: string[];
   equipment?: string[];
@@ -13,6 +19,7 @@ export type Exercise = {
   id: string;
   name: string;
   muscle_group: string;
+  category?: string;
   muscle: string;
   display_muscle_groups: string[];
   is_bodyweight: boolean;

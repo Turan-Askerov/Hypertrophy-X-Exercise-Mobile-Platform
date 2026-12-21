@@ -19,6 +19,7 @@ import {
   useRecommendationReorder,
 } from '@/components/expert/modern-reorder-list';
 import { DangerConfirmModal } from '@/components/ui/alert-panels';
+import { ExerciseThumbnail } from '@/components/workout/exercise-thumbnail';
 import { useExercises } from '@/hooks/use-exercises';
 import { getUserErrorMessage } from '@/lib/user-error';
 import {
@@ -323,7 +324,10 @@ export default function ReorderRecommendationExercisesScreen() {
                         disabled={isReplacing}
                         activeOpacity={0.78}
                       >
-                        <View style={styles.thumbnailFrame} />
+                        <ExerciseThumbnail
+                          exerciseId={alt.id}
+                          exerciseName={alt.name}
+                        />
 
                         <View style={styles.flexOne}>
                           <View style={styles.modalSelectTitleRow}>

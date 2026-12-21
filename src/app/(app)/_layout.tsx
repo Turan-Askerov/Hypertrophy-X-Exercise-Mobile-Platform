@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { exercisesApi } from '@/api/exercises';
 import { expertApi } from '@/api/expert';
 import { workoutsApi } from '@/api/workouts';
+import { ExerciseDemoProvider } from '@/components/workout/exercise-demo-context';
 import { AI_CHAT_SESSIONS_QUERY_KEY } from '@/hooks/use-ai-chats';
 import { prefetchAIMemory } from '@/hooks/use-ai-memory';
 import { EXERCISES_QUERY_KEY } from '@/hooks/use-exercises';
@@ -49,20 +50,22 @@ export default function AppLayout() {
   }, [queryClient]);
 
   return (
-    <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="(tabs)" />
-      <Stack.Screen
-        name="workout/add-exercise"
-        options={{
-          animation: 'slide_from_right',
-          animationDuration: 260,
-          gestureEnabled: true,
-        }}
-      />
-      <Stack.Screen
-        name="onboarding"
-        options={{ gestureEnabled: false, animation: 'fade' }}
-      />
-    </Stack>
+    <ExerciseDemoProvider>
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen
+          name="workout/add-exercise"
+          options={{
+            animation: 'slide_from_right',
+            animationDuration: 260,
+            gestureEnabled: true,
+          }}
+        />
+        <Stack.Screen
+          name="onboarding"
+          options={{ gestureEnabled: false, animation: 'fade' }}
+        />
+      </Stack>
+    </ExerciseDemoProvider>
   );
 }
