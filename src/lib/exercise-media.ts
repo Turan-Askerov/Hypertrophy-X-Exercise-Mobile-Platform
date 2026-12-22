@@ -154,6 +154,36 @@ const LOCAL_EXERCISE_MEDIA: Record<ExerciseMediaId, ExerciseMediaAsset> = {
     thumb: require('../../assets/exercises/incline-dumbbell-curl-thumb.webp'),
     preview: require('../../assets/exercises/incline-dumbbell-curl-preview.webp'),
   },
+  'seated-dumbbell-biceps-curl': {
+    id: 'seated-dumbbell-biceps-curl',
+    thumb: require('../../assets/exercises/seated-dumbbell-biceps-curl-thumb.webp'),
+    preview: require('../../assets/exercises/seated-dumbbell-biceps-curl-preview.webp'),
+  },
+  'wide-grip-barbell-biceps-curl': {
+    id: 'wide-grip-barbell-biceps-curl',
+    thumb: require('../../assets/exercises/wide-grip-barbell-biceps-curl-thumb.webp'),
+    preview: require('../../assets/exercises/wide-grip-barbell-biceps-curl-preview.webp'),
+  },
+  'hammer-curl': {
+    id: 'hammer-curl',
+    thumb: require('../../assets/exercises/hammer-curl-thumb.webp'),
+    preview: require('../../assets/exercises/hammer-curl-preview.webp'),
+  },
+  'preacher-curl': {
+    id: 'preacher-curl',
+    thumb: require('../../assets/exercises/preacher-curl-thumb.webp'),
+    preview: require('../../assets/exercises/preacher-curl-preview.webp'),
+  },
+  'preacher-curl-dumbbell': {
+    id: 'preacher-curl-dumbbell',
+    thumb: require('../../assets/exercises/preacher-curl-dumbbell-thumb.webp'),
+    preview: require('../../assets/exercises/preacher-curl-dumbbell-preview.webp'),
+  },
+  'preacher-curl-z-bar': {
+    id: 'preacher-curl-z-bar',
+    thumb: require('../../assets/exercises/preacher-curl-z-bar-thumb.webp'),
+    preview: require('../../assets/exercises/preacher-curl-z-bar-preview.webp'),
+  },
 };
 
 export function getExerciseMedia(

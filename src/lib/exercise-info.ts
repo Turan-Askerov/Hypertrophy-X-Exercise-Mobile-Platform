@@ -32,7 +32,13 @@ export type ExerciseMediaId =
   | 'bicep-curl'
   | 'cable-bicep-curl'
   | 'concentration-curl'
-  | 'incline-dumbbell-curl';
+  | 'incline-dumbbell-curl'
+  | 'seated-dumbbell-biceps-curl'
+  | 'wide-grip-barbell-biceps-curl'
+  | 'hammer-curl'
+  | 'preacher-curl'
+  | 'preacher-curl-dumbbell'
+  | 'preacher-curl-z-bar';
 
 const MUSCLE_TR_MAP: Record<string, string> = {
   chest: 'Göğüs (Pectoralis Major)',
@@ -410,6 +416,14 @@ const EXACT_NAME_TO_MEDIA_ID: Record<string, ExerciseMediaId> = {
   'cable bicep curl': 'cable-bicep-curl',
   'concentration curl': 'concentration-curl',
   'incline dumbbell curl': 'incline-dumbbell-curl',
+  'seated dumbbell biceps curl': 'seated-dumbbell-biceps-curl',
+  'wide biceps curl (barbell)': 'wide-grip-barbell-biceps-curl',
+  'wide grip barbell biceps curl': 'wide-grip-barbell-biceps-curl',
+  'hammer curl': 'hammer-curl',
+  'preacher curl': 'preacher-curl',
+  'preacher curl (dumbbell)': 'preacher-curl-dumbbell',
+  'preacher curl (z bar)': 'preacher-curl-z-bar',
+  'preacher curl z bar': 'preacher-curl-z-bar',
 };
 
 const EXACT_ID_TO_MEDIA_ID: Record<string, ExerciseMediaId> = {
@@ -471,6 +485,18 @@ const EXACT_ID_TO_MEDIA_ID: Record<string, ExerciseMediaId> = {
   concentration_curl: 'concentration-curl',
   'incline-dumbbell-curl': 'incline-dumbbell-curl',
   incline_dumbbell_curl: 'incline-dumbbell-curl',
+  'seated-dumbbell-biceps-curl': 'seated-dumbbell-biceps-curl',
+  seated_dumbbell_biceps_curl: 'seated-dumbbell-biceps-curl',
+  'wide-grip-barbell-biceps-curl': 'wide-grip-barbell-biceps-curl',
+  wide_grip_barbell_biceps_curl: 'wide-grip-barbell-biceps-curl',
+  'hammer-curl': 'hammer-curl',
+  hammer_curl: 'hammer-curl',
+  'preacher-curl': 'preacher-curl',
+  preacher_curl: 'preacher-curl',
+  'preacher-curl-dumbbell': 'preacher-curl-dumbbell',
+  preacher_curl_dumbbell: 'preacher-curl-dumbbell',
+  'preacher-curl-z-bar': 'preacher-curl-z-bar',
+  preacher_curl_z_bar: 'preacher-curl-z-bar',
 };
 
 export function normalizeExerciseKey(value?: string | null): string {
