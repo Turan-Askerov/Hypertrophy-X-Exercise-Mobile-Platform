@@ -38,7 +38,8 @@ export type ExerciseMediaId =
   | 'hammer-curl'
   | 'preacher-curl'
   | 'preacher-curl-dumbbell'
-  | 'preacher-curl-z-bar';
+  | 'preacher-curl-z-bar'
+  | 'preacher-curl-machine';
 
 const MUSCLE_TR_MAP: Record<string, string> = {
   chest: 'Göğüs (Pectoralis Major)',
@@ -424,6 +425,7 @@ const EXACT_NAME_TO_MEDIA_ID: Record<string, ExerciseMediaId> = {
   'preacher curl (dumbbell)': 'preacher-curl-dumbbell',
   'preacher curl (z bar)': 'preacher-curl-z-bar',
   'preacher curl z bar': 'preacher-curl-z-bar',
+  'preacher curl machine': 'preacher-curl-machine',
 };
 
 const EXACT_ID_TO_MEDIA_ID: Record<string, ExerciseMediaId> = {
@@ -497,6 +499,8 @@ const EXACT_ID_TO_MEDIA_ID: Record<string, ExerciseMediaId> = {
   preacher_curl_dumbbell: 'preacher-curl-dumbbell',
   'preacher-curl-z-bar': 'preacher-curl-z-bar',
   preacher_curl_z_bar: 'preacher-curl-z-bar',
+  'preacher-curl-machine': 'preacher-curl-machine',
+  preacher_curl_machine: 'preacher-curl-machine',
 };
 
 export function normalizeExerciseKey(value?: string | null): string {

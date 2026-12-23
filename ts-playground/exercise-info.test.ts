@@ -52,7 +52,7 @@ assert.equal(hasExerciseMediaId(undefined, "Reverse Pec Deck Fly"), "rear-delt-f
 assert.equal(hasExerciseMediaId("dumbbell-rear-delt-fly", "Dumbbell Reverse Fly"), "dumbbell-rear-delt-fly");
 assert.equal(hasExerciseMediaId(undefined, "Dumbbell Reverse Fly"), "dumbbell-rear-delt-fly");
 
-// Biceps (10/12 verified — remaining 2 paused at HTTP 429)
+// Biceps (11/12 verified — only reverse-curl left due to HTTP 429)
 assert.equal(hasExerciseMediaId("bicep-curl", "Barbell Biceps Curl"), "bicep-curl");
 assert.equal(hasExerciseMediaId(undefined, "Barbell Biceps Curl"), "bicep-curl");
 assert.equal(hasExerciseMediaId("cable-bicep-curl", "Cable Bicep Curl"), "cable-bicep-curl");
@@ -69,7 +69,8 @@ assert.equal(hasExerciseMediaId("preacher-curl-dumbbell", "Preacher Curl (Dumbbe
 assert.equal(hasExerciseMediaId(undefined, "Preacher Curl (Dumbbell)"), "preacher-curl-dumbbell");
 assert.equal(hasExerciseMediaId("preacher-curl-z-bar", "Preacher Curl (Z Bar)"), "preacher-curl-z-bar");
 assert.equal(hasExerciseMediaId(undefined, "Preacher Curl (Z Bar)"), "preacher-curl-z-bar");
-assert.equal(hasExerciseMediaId("preacher-curl-machine", "Preacher Curl Machine"), null);
+assert.equal(hasExerciseMediaId("preacher-curl-machine", "Preacher Curl Machine"), "preacher-curl-machine");
+assert.equal(hasExerciseMediaId(undefined, "Preacher Curl Machine"), "preacher-curl-machine");
 assert.equal(hasExerciseMediaId("reverse-curl", "Reverse Curl (Barbell / EZ Bar)"), null);
 
 assert.equal(hasExerciseMediaId("squat", "Squat"), null);

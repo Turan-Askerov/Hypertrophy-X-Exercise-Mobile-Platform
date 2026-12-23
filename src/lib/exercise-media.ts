@@ -184,6 +184,11 @@ const LOCAL_EXERCISE_MEDIA: Record<ExerciseMediaId, ExerciseMediaAsset> = {
     thumb: require('../../assets/exercises/preacher-curl-z-bar-thumb.webp'),
     preview: require('../../assets/exercises/preacher-curl-z-bar-preview.webp'),
   },
+  'preacher-curl-machine': {
+    id: 'preacher-curl-machine',
+    thumb: require('../../assets/exercises/preacher-curl-machine-thumb.webp'),
+    preview: require('../../assets/exercises/preacher-curl-machine-preview.webp'),
+  },
 };
 
 export function getExerciseMedia(
