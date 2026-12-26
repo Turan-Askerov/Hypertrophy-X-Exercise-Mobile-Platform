@@ -129,3 +129,30 @@ export function resolveNutritionMinDateIso(
   }
   return earliest;
 }
+
+/**
+ * Resolves DST-safe lower navigation bounds for the nutrition statistics chart
+ * (weekly offset, monthly "YYYY-MM", and yearly number) from minDateIso through todayIso.
+ */
+export function resolveStatsMinBounds(
+  minDateIso: string | null | undefined,
+  todayIso: string
+): { minWeekOffset: number; minMonth: string; minYear: number } {
+  const effectiveMin =
+    minDateIso && ISO_DATE_PATTERN.test(minDateIso) && minDateIso <= todayIso
+      ? minDateIso
+      : todayIso;
+
+  const [my, mm, md] = effectiveMin.split('-').map(Number);
+  const [ty, tm, td] = todayIso.split('-').map(Number);
+  const diffDays = Math.max(
+    0,
+    Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(my, mm - 1, md)) / 86_400_000)
+  );
+
+  return {
+    minWeekOffset: diffDays < 7 ? 0 : -Math.floor(diffDays / 7),
+    minMonth: effectiveMin.slice(0, 7),
+    minYear: Number(effectiveMin.slice(0, 4)),
+  };
+}

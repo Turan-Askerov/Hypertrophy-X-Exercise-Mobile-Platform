@@ -15,6 +15,7 @@ import Animated, {
   Easing,
   interpolate,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withSpring,
   withTiming,
@@ -64,8 +65,8 @@ function ProfileAvatarViewerBody({
 }: ProfileAvatarViewerBodyProps) {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
 
-  const [isFullscreen, setIsFullscreen] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
   const pendingEditRef = useRef(false);
 
@@ -73,8 +74,7 @@ function ProfileAvatarViewerBody({
   const circleSize = Math.min(windowWidth - 64, 290);
   const effectiveClosing = isClosing || !visible;
 
-  const openProgress = useSharedValue(0);
-  const fullProgress = useSharedValue(0);
+  const openProgress = useSharedValue(reducedMotion ? 1 : 0);
 
   const handleExitComplete = useCallback(() => {
     const shouldEdit = pendingEditRef.current;
@@ -84,43 +84,41 @@ function ProfileAvatarViewerBody({
 
   useEffect(() => {
     if (effectiveClosing) {
-      fullProgress.value = withTiming(0, {
-        duration: 180,
-        easing: Easing.out(Easing.cubic),
-      });
-      openProgress.value = withTiming(
-        0,
-        {
-          duration: 210,
-          easing: Easing.in(Easing.cubic),
-        },
-        (finished) => {
-          if (finished) {
-            scheduleOnRN(handleExitComplete);
+      if (reducedMotion) {
+        openProgress.set(0);
+        const timer = setTimeout(handleExitComplete, 0);
+        return () => clearTimeout(timer);
+      }
+      openProgress.set(
+        withTiming(
+          0,
+          {
+            duration: 210,
+            easing: Easing.in(Easing.cubic),
+          },
+          (finished) => {
+            if (finished) {
+              scheduleOnRN(handleExitComplete);
+            }
           }
-        }
+        )
       );
+    } else if (reducedMotion) {
+      openProgress.set(1);
     } else {
-      openProgress.value = withSpring(1, {
-        damping: 20,
-        stiffness: 230,
-        mass: 0.72,
-      });
-      fullProgress.value = withTiming(isFullscreen ? 1 : 0, {
-        duration: 300,
-        easing: Easing.bezier(0.22, 1, 0.36, 1),
-      });
+      openProgress.set(
+        withSpring(1, {
+          damping: 20,
+          stiffness: 230,
+          mass: 0.72,
+        })
+      );
     }
-  }, [effectiveClosing, isFullscreen, openProgress, fullProgress, handleExitComplete]);
+  }, [effectiveClosing, reducedMotion, openProgress, handleExitComplete]);
 
   const handleRequestClose = () => {
     if (effectiveClosing) return;
     setIsClosing(true);
-  };
-
-  const handleToggleFullscreen = () => {
-    if (effectiveClosing) return;
-    setIsFullscreen((prev) => !prev);
   };
 
   const handleEditAvatar = () => {
@@ -130,38 +128,28 @@ function ProfileAvatarViewerBody({
   };
 
   const backdropStyle = useAnimatedStyle(() => ({
-    opacity: openProgress.value,
-  }));
-
-  const fullscreenCanvasStyle = useAnimatedStyle(() => ({
-    opacity: fullProgress.value * openProgress.value,
+    opacity: openProgress.get(),
   }));
 
   const avatarFrameStyle = useAnimatedStyle(() => {
-    const width = interpolate(fullProgress.value, [0, 1], [circleSize, windowWidth], 'clamp');
-    const height = interpolate(fullProgress.value, [0, 1], [circleSize, windowHeight], 'clamp');
-    const borderRadius = interpolate(fullProgress.value, [0, 1], [circleSize / 2, 0], 'clamp');
-    const borderWidth = interpolate(fullProgress.value, [0, 1], [2.5, 0], 'clamp');
-    const scale = interpolate(openProgress.value, [0, 1], [0.42, 1]);
-
+    const p = openProgress.get();
     return {
-      width,
-      height,
-      borderRadius,
-      borderWidth,
-      opacity: interpolate(openProgress.value, [0, 0.35, 1], [0, 1, 1], 'clamp'),
-      transform: [{ scale }],
+      width: circleSize,
+      height: circleSize,
+      borderRadius: circleSize / 2,
+      borderWidth: 2.5,
+      opacity: interpolate(p, [0, 0.35, 1], [0, 1, 1], 'clamp'),
+      transform: [{ scale: interpolate(p, [0, 1], [0.42, 1]) }],
     };
   });
 
-  const captionStyle = useAnimatedStyle(() => ({
-    opacity:
-      interpolate(openProgress.value, [0, 0.5, 1], [0, 0, 1], 'clamp') *
-      interpolate(fullProgress.value, [0, 0.35], [1, 0], 'clamp'),
-    transform: [
-      { translateY: interpolate(openProgress.value, [0, 1], [14, 0], 'clamp') },
-    ],
-  }));
+  const captionStyle = useAnimatedStyle(() => {
+    const p = openProgress.get();
+    return {
+      opacity: interpolate(p, [0, 0.5, 1], [0, 0, 1], 'clamp'),
+      transform: [{ translateY: interpolate(p, [0, 1], [14, 0], 'clamp') }],
+    };
+  });
 
   return (
     <Modal
@@ -172,7 +160,7 @@ function ProfileAvatarViewerBody({
       onRequestClose={handleRequestClose}
     >
       <View style={styles.root}>
-        {/* Aşama 1: Bulanık ve koyulaştırılmış arka plan */}
+        {/* Bulanık ve koyulaştırılmış arka plan */}
         <Animated.View style={[StyleSheet.absoluteFill, backdropStyle]} pointerEvents="none">
           <BlurView
             intensity={Platform.OS === 'ios' ? 42 : 28}
@@ -182,31 +170,14 @@ function ProfileAvatarViewerBody({
           <View style={[StyleSheet.absoluteFill, styles.circleBackdropTint]} />
         </Animated.View>
 
-        {/* Aşama 2: Tam ekran modunda koyu zemin */}
-        <Animated.View
-          style={[StyleSheet.absoluteFill, styles.fullscreenCanvas, fullscreenCanvasStyle]}
-          pointerEvents="none"
-        />
-
         {/* Dışa dokununca kapatma alanı */}
         <Pressable
           style={[StyleSheet.absoluteFill, styles.dismissArea]}
           onPress={handleRequestClose}
           accessibilityLabel="Profil fotoğrafı önizlemesini kapat"
         >
-          {/* Merkezdeki büyütülen fotoğraf / avatar çerçevesi */}
-          <Pressable
-            onPress={(e) => {
-              e.stopPropagation();
-              handleToggleFullscreen();
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={
-              isFullscreen
-                ? 'Profil fotoğrafını dairesel görünüme küçült'
-                : 'Profil fotoğrafını tam ekran kapla'
-            }
-          >
+          {/* Merkezdeki büyük dairesel fotoğraf / avatar çerçevesi */}
+          <Pressable onPress={(e) => e.stopPropagation()}>
             <Animated.View style={[styles.avatarFrame, avatarFrameStyle]}>
               {cleanAvatarUri ? (
                 <Image
@@ -216,21 +187,14 @@ function ProfileAvatarViewerBody({
                 />
               ) : (
                 <View style={styles.initialsFallback}>
-                  <Text
-                    style={[
-                      styles.initialsText,
-                      isFullscreen && styles.initialsTextFullscreen,
-                    ]}
-                  >
-                    {initials}
-                  </Text>
+                  <Text style={styles.initialsText}>{initials}</Text>
                 </View>
               )}
             </Animated.View>
           </Pressable>
         </Pressable>
 
-        {/* Alt bilgi ve yönlendirme etiketi (dairesel görünümde görünür) */}
+        {/* Alt bilgi alanı */}
         <Animated.View
           style={[
             styles.captionOverlay,
@@ -247,10 +211,6 @@ function ProfileAvatarViewerBody({
               {handleText}
             </Text>
           ) : null}
-
-          <View style={styles.hintPill}>
-            <Text style={styles.hintText}>Tam ekran için fotoğrafa dokun</Text>
-          </View>
 
           {!cleanAvatarUri && hasEditAction ? (
             <TouchableOpacity
@@ -272,14 +232,6 @@ function ProfileAvatarViewerBody({
           ]}
           pointerEvents="box-none"
         >
-          {isFullscreen ? (
-            <View style={styles.fullscreenPill}>
-              <Text style={styles.fullscreenPillText}>Küçültmek için dokun</Text>
-            </View>
-          ) : (
-            <View />
-          )}
-
           <TouchableOpacity
             style={styles.closeBtn}
             onPress={handleRequestClose}
@@ -297,9 +249,9 @@ function ProfileAvatarViewerBody({
 }
 
 /**
- * Instagram tarzı iki aşamalı profil fotoğrafı büyütme panosu:
- * 1. İlk dokunuşta bulanık arka plan üzerinde ekranın ortasında büyük dairesel önizleme açılır.
- * 2. İkinci dokunuşta fotoğraf akıcı şekilde tüm ekranı kaplar; üçüncü dokunuşta dairesel görünüme döner.
+ * Tek aşamalı dairesel profil fotoğrafı büyütme panosu:
+ * Bulanık arka plan üzerinde ekranın ortasında büyük dairesel önizleme açılır;
+ * dışa veya kapatma (X) butonuna dokunularak kapatılır.
  */
 export function ProfileAvatarViewerModal({
   visible,
@@ -355,9 +307,6 @@ const styles = StyleSheet.create({
   circleBackdropTint: {
     backgroundColor: 'rgba(6, 9, 18, 0.72)',
   },
-  fullscreenCanvas: {
-    backgroundColor: '#04060D',
-  },
   dismissArea: {
     justifyContent: 'center',
     alignItems: 'center',
@@ -388,9 +337,6 @@ const styles = StyleSheet.create({
     color: '#F8FAFC',
     letterSpacing: 2,
   },
-  initialsTextFullscreen: {
-    fontSize: 120,
-  },
   captionOverlay: {
     position: 'absolute',
     left: 24,
@@ -409,20 +355,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#C084FC',
     marginBottom: 4,
-  },
-  hintPill: {
-    marginTop: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
-  },
-  hintText: {
-    fontSize: 11.5,
-    fontWeight: '700',
-    color: '#CBD5E1',
   },
   addPhotoBtn: {
     marginTop: 10,
@@ -444,20 +376,7 @@ const styles = StyleSheet.create({
     right: 16,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  fullscreenPill: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: 'rgba(15, 23, 42, 0.72)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.14)',
-  },
-  fullscreenPillText: {
-    fontSize: 11.5,
-    fontWeight: '700',
-    color: '#CBD5E1',
+    justifyContent: 'flex-end',
   },
   closeBtn: {
     width: 40,

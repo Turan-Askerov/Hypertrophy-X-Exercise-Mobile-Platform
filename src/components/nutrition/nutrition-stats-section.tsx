@@ -28,6 +28,7 @@ import {
   SmoothValueText,
   colors,
 } from '@/components/nutrition/nutrition-theme';
+import { resolveStatsMinBounds } from '@/lib/calendar-months';
 import {
   type NutritionPeriod,
   buildPeriodChartSeries,
@@ -99,6 +100,7 @@ const StatCardButton = React.memo(function StatCardButton({
 export type NutritionStatsSectionProps = {
   selectedDate: string;
   todayIso: string;
+  minDateIso?: string;
   logMap: Map<string, NutritionLog>;
   onSelectDateFromBar: (dateStr: string) => void;
 };
@@ -109,11 +111,17 @@ export type NutritionStatsSectionProps = {
 export const NutritionStatsSection = React.memo(function NutritionStatsSection({
   selectedDate,
   todayIso,
+  minDateIso,
   logMap,
   onSelectDateFromBar,
 }: NutritionStatsSectionProps) {
   const reducedMotion = useReducedMotion();
   const currentYear = Number(todayIso.slice(0, 4));
+  const todayMonth = todayIso.slice(0, 7);
+  const { minWeekOffset, minMonth, minYear } = useMemo(
+    () => resolveStatsMinBounds(minDateIso, todayIso),
+    [minDateIso, todayIso]
+  );
 
   const [statPeriod, setStatPeriod] = useState<NutritionPeriod>('monthly');
   const [menuMounted, setMenuMounted] = useState(false);
@@ -182,6 +190,11 @@ export const NutritionStatsSection = React.memo(function NutritionStatsSection({
   const [activeBarIndex, setActiveBarIndex] = useState<number | null>(null);
   const [isPanelDismissed, setIsPanelDismissed] = useState<boolean>(false);
 
+  const clampedWeekOffset = Math.max(minWeekOffset, Math.min(0, activeWeekOffset));
+  const clampedMonth =
+    activeMonth < minMonth ? minMonth : activeMonth > todayMonth ? todayMonth : activeMonth;
+  const clampedYear = Math.max(minYear, Math.min(currentYear, activeYear));
+
   const prevSelectedDateRef = useRef(selectedDate);
   useEffect(() => {
     if (prevSelectedDateRef.current === selectedDate) return;
@@ -189,10 +202,11 @@ export const NutritionStatsSection = React.memo(function NutritionStatsSection({
     setActiveBarIndex(null);
     setIsPanelDismissed(false);
     if (statPeriod === 'monthly') {
-      const nextMonth = selectedDate.slice(0, 7);
+      const rawMonth = selectedDate.slice(0, 7);
+      const nextMonth = rawMonth < minMonth ? minMonth : rawMonth > todayMonth ? todayMonth : rawMonth;
       setActiveMonth((prev) => (prev !== nextMonth ? nextMonth : prev));
     }
-  }, [selectedDate, statPeriod]);
+  }, [selectedDate, statPeriod, minMonth, todayMonth]);
 
   const [chartCanvasWidth, setChartCanvasWidth] = useState<number>(0);
   const [measuredTooltipWidth, setMeasuredTooltipWidth] = useState<number>(86);
@@ -241,12 +255,12 @@ export const NutritionStatsSection = React.memo(function NutritionStatsSection({
       buildPeriodChartSeries({
         period: statPeriod,
         todayIso,
-        activeWeekOffset,
-        activeMonth,
-        activeYear,
+        activeWeekOffset: clampedWeekOffset,
+        activeMonth: clampedMonth,
+        activeYear: clampedYear,
         logMap,
       }),
-    [statPeriod, todayIso, activeWeekOffset, activeMonth, activeYear, logMap]
+    [statPeriod, todayIso, clampedWeekOffset, clampedMonth, clampedYear, logMap]
   );
 
   // 4 makro ortalaması tek geçişte hesaplanır (metrik değişiminde sabit kalır)
@@ -278,7 +292,7 @@ export const NutritionStatsSection = React.memo(function NutritionStatsSection({
         })
       )
     );
-  }, [statPeriod, selectedMetric, activeWeekOffset, activeMonth, activeYear, barAnim, reducedMotion]);
+  }, [statPeriod, selectedMetric, clampedWeekOffset, clampedMonth, clampedYear, barAnim, reducedMotion]);
 
   const ySteps = useMemo(() => {
     let maxVal = 10;
@@ -395,7 +409,7 @@ export const NutritionStatsSection = React.memo(function NutritionStatsSection({
     if (statPeriod === 'monthly') {
       const lastIdx = periodEntries.length - 1;
       const targetIndices = [0, 7, 14, 21, lastIdx];
-      const monthShort = getMonthShortNameTR(Number(activeMonth.slice(5, 7)));
+      const monthShort = getMonthShortNameTR(Number(clampedMonth.slice(5, 7)));
       return targetIndices.map((idx) => ({
         key: periodEntries[idx].key,
         label: `${idx + 1} ${monthShort}`,
@@ -409,7 +423,7 @@ export const NutritionStatsSection = React.memo(function NutritionStatsSection({
       label: periodEntries[idx].shortLabel,
       percent: ((idx + 0.5) / periodEntries.length) * 100,
     }));
-  }, [periodEntries, statPeriod, activeMonth]);
+  }, [periodEntries, statPeriod, clampedMonth]);
 
   const periodTitle = useMemo(() => {
     if (statPeriod === 'weekly') {
@@ -421,48 +435,61 @@ export const NutritionStatsSection = React.memo(function NutritionStatsSection({
       return 'Bu Hafta';
     }
     if (statPeriod === 'monthly') {
-      return formatMonthTR(activeMonth);
+      return formatMonthTR(clampedMonth);
     }
-    return `${activeYear}`;
-  }, [statPeriod, periodEntries, activeMonth, activeYear]);
+    return `${clampedYear}`;
+  }, [statPeriod, periodEntries, clampedMonth, clampedYear]);
 
   const periodBadgeLabel =
     statPeriod === 'weekly' ? 'Haftalık' : statPeriod === 'monthly' ? 'Aylık' : 'Yıllık';
 
-  const canGoNext = useMemo(() => {
+  const canGoPrev = useMemo(() => {
     if (statPeriod === 'weekly') {
-      return activeWeekOffset < 0;
+      return clampedWeekOffset > minWeekOffset;
     }
     if (statPeriod === 'monthly') {
-      return activeMonth < todayIso.slice(0, 7);
+      return clampedMonth > minMonth;
     }
-    return activeYear < currentYear;
-  }, [statPeriod, activeWeekOffset, activeMonth, activeYear, todayIso, currentYear]);
+    return clampedYear > minYear;
+  }, [statPeriod, clampedWeekOffset, minWeekOffset, clampedMonth, minMonth, clampedYear, minYear]);
+
+  const canGoNext = useMemo(() => {
+    if (statPeriod === 'weekly') {
+      return clampedWeekOffset < 0;
+    }
+    if (statPeriod === 'monthly') {
+      return clampedMonth < todayMonth;
+    }
+    return clampedYear < currentYear;
+  }, [statPeriod, clampedWeekOffset, clampedMonth, clampedYear, todayMonth, currentYear]);
 
   const handlePrevPeriod = useCallback(() => {
+    if (!canGoPrev) return;
     setIsPanelDismissed(false);
     setActiveBarIndex(null);
     if (statPeriod === 'weekly') {
-      setActiveWeekOffset((prev) => prev - 1);
+      setActiveWeekOffset(Math.max(minWeekOffset, clampedWeekOffset - 1));
     } else if (statPeriod === 'monthly') {
-      setActiveMonth((prev) => offsetMonth(prev, -1));
+      const next = offsetMonth(clampedMonth, -1);
+      setActiveMonth(next < minMonth ? minMonth : next);
     } else {
-      setActiveYear((prev) => prev - 1);
+      setActiveYear(Math.max(minYear, clampedYear - 1));
     }
-  }, [statPeriod]);
+  }, [canGoPrev, statPeriod, minWeekOffset, clampedWeekOffset, clampedMonth, minMonth, minYear, clampedYear]);
 
   const handleNextPeriod = useCallback(() => {
     if (!canGoNext) return;
     setIsPanelDismissed(false);
     setActiveBarIndex(null);
     if (statPeriod === 'weekly') {
-      setActiveWeekOffset((prev) => prev + 1);
+      setActiveWeekOffset(Math.min(0, clampedWeekOffset + 1));
     } else if (statPeriod === 'monthly') {
-      setActiveMonth((prev) => offsetMonth(prev, 1));
+      const next = offsetMonth(clampedMonth, 1);
+      setActiveMonth(next > todayMonth ? todayMonth : next);
     } else {
-      setActiveYear((prev) => prev + 1);
+      setActiveYear(Math.min(currentYear, clampedYear + 1));
     }
-  }, [canGoNext, statPeriod]);
+  }, [canGoNext, statPeriod, clampedWeekOffset, clampedMonth, todayMonth, clampedYear, currentYear]);
 
   const chartPanResponder = useMemo(
     () =>
@@ -481,7 +508,9 @@ export const NutritionStatsSection = React.memo(function NutritionStatsSection({
         onPanResponderRelease: (_, gestureState) => {
           const { dx, vx } = gestureState;
           if (dx > 18 || vx > 0.18) {
-            handlePrevPeriod();
+            if (canGoPrev) {
+              handlePrevPeriod();
+            }
           } else if (dx < -18 || vx < -0.18) {
             if (canGoNext) {
               handleNextPeriod();
@@ -489,7 +518,7 @@ export const NutritionStatsSection = React.memo(function NutritionStatsSection({
           }
         },
       }),
-    [handlePrevPeriod, handleNextPeriod, canGoNext]
+    [handlePrevPeriod, handleNextPeriod, canGoPrev, canGoNext]
   );
 
   const handleSelectMetric = useCallback((metric: MetricKey) => {
@@ -628,8 +657,9 @@ export const NutritionStatsSection = React.memo(function NutritionStatsSection({
 
       <View style={styles.periodNavRow}>
         <TouchableOpacity
-          style={styles.periodNavBtn}
+          style={[styles.periodNavBtn, !canGoPrev && { opacity: 0.25 }]}
           onPress={handlePrevPeriod}
+          disabled={!canGoPrev}
           hitSlop={8}
           accessibilityLabel="Önceki Dönem"
         >

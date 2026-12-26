@@ -335,6 +335,7 @@ export default function NutritionScreen() {
           <NutritionStatsSection
             selectedDate={deferredSelectedDate}
             todayIso={todayIso}
+            minDateIso={nutritionMinDateIso}
             logMap={logMap}
             onSelectDateFromBar={handleSelectWeekday}
           />

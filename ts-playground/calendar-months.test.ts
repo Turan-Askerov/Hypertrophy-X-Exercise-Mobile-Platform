@@ -8,6 +8,7 @@ import {
   chunkIntoWeeks,
   parseRegistrationDateIso,
   resolveNutritionMinDateIso,
+  resolveStatsMinBounds,
 } from '../src/lib/calendar-months.ts';
 
 assert.equal(addMonths('2026-01', -1), '2025-12');
@@ -75,5 +76,42 @@ assert.equal(
 assert.equal(resolveNutritionMinDateIso('2026-11-05', [], '2026-12-26'), '2026-11-05');
 assert.equal(resolveNutritionMinDateIso(null, [], '2026-12-26'), '2026-12-26');
 assert.equal(resolveNutritionMinDateIso('2027-01-10', [], '2026-12-26'), '2026-12-26');
+
+// resolveStatsMinBounds
+assert.deepEqual(resolveStatsMinBounds('2026-12-26', '2026-12-26'), {
+  minWeekOffset: 0,
+  minMonth: '2026-12',
+  minYear: 2026,
+});
+assert.deepEqual(resolveStatsMinBounds('2026-12-20', '2026-12-26'), {
+  minWeekOffset: 0,
+  minMonth: '2026-12',
+  minYear: 2026,
+});
+assert.deepEqual(resolveStatsMinBounds('2026-12-19', '2026-12-26'), {
+  minWeekOffset: -1,
+  minMonth: '2026-12',
+  minYear: 2026,
+});
+assert.deepEqual(resolveStatsMinBounds('2026-12-12', '2026-12-26'), {
+  minWeekOffset: -2,
+  minMonth: '2026-12',
+  minYear: 2026,
+});
+assert.deepEqual(resolveStatsMinBounds('2025-11-10', '2026-12-26'), {
+  minWeekOffset: -58,
+  minMonth: '2025-11',
+  minYear: 2025,
+});
+assert.deepEqual(resolveStatsMinBounds(null, '2026-12-26'), {
+  minWeekOffset: 0,
+  minMonth: '2026-12',
+  minYear: 2026,
+});
+assert.deepEqual(resolveStatsMinBounds('2027-02-01', '2026-12-26'), {
+  minWeekOffset: 0,
+  minMonth: '2026-12',
+  minYear: 2026,
+});
 
 console.log('calendar-months testleri geçti ✅');
