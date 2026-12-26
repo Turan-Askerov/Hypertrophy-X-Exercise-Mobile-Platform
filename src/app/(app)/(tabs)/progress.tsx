@@ -937,6 +937,7 @@ export default function ProgressScreen() {
               <ImprovementCompactList
                 items={allImprovements}
                 maxVisible={3}
+                showThumbnails
                 onPressGraph={handleGraphLinkClick}
               />
             ) : isProgressError ? (

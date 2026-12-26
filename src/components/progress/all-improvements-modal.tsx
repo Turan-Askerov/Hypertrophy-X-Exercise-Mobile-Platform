@@ -263,6 +263,7 @@ export function AllImprovementsBottomSheetModal({
                   <ImprovementCompactList
                     items={group.items}
                     maxVisible={group.items.length}
+                    showThumbnails
                     onPressGraph={handleCardPress}
                   />
                 </View>

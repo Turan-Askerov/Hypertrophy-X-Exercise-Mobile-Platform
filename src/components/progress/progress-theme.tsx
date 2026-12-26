@@ -2,6 +2,8 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Svg, { Circle, Defs, Line, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 
+import { ExerciseThumbnail } from '@/components/workout/exercise-thumbnail';
+import { getExerciseMedia } from '@/lib/exercise-media';
 import type { ImprovementCardData } from '@/lib/progress-chart';
 
 export const C = {
@@ -303,32 +305,67 @@ export function EmptySessionsCard({
 export const ImprovementCompactRow = React.memo(function ImprovementCompactRow({
   item,
   isLast,
+  showThumbnails = false,
   onPress,
 }: {
   item: ImprovementCardData;
   isLast: boolean;
+  showThumbnails?: boolean;
   onPress?: () => void;
 }) {
+  const hasMedia = showThumbnails ? Boolean(getExerciseMedia(undefined, item.name)) : false;
+
   return (
     <Pressable
       style={({ pressed }) => [
         themeStyles.impCompactRow,
+        showThumbnails && themeStyles.impCompactRowWithThumb,
         pressed && themeStyles.impCompactRowPressed,
         isLast && { borderBottomWidth: 0 },
       ]}
       onPress={onPress}
       android_ripple={{ color: 'rgba(139, 92, 246, 0.14)' }}
     >
-      <View style={themeStyles.impCompactLeft}>
-        <Text numberOfLines={1} style={themeStyles.impCompactName}>
-          {item.name}
-        </Text>
-        <Text numberOfLines={1} style={themeStyles.impCompactMeta}>
-          {item.dateRange ? `${item.muscle} · ${item.dateRange}` : item.muscle}
-        </Text>
-      </View>
+      {showThumbnails ? (
+        <View style={themeStyles.impCompactLeadingGroup}>
+          {hasMedia ? (
+            <ExerciseThumbnail
+              exerciseName={item.name}
+              size={42}
+              borderColor="rgba(192, 132, 252, 0.32)"
+              style={themeStyles.impCompactThumbRadius}
+            />
+          ) : (
+            <View style={themeStyles.impCompactThumbFallback}>
+              <DumbbellIcon size={18} color="#C084FC" />
+            </View>
+          )}
+          <View style={themeStyles.impCompactLeft}>
+            <Text numberOfLines={1} style={themeStyles.impCompactName}>
+              {item.name}
+            </Text>
+            <Text numberOfLines={1} style={themeStyles.impCompactMeta}>
+              {item.dateRange ? `${item.muscle} · ${item.dateRange}` : item.muscle}
+            </Text>
+          </View>
+        </View>
+      ) : (
+        <View style={themeStyles.impCompactLeft}>
+          <Text numberOfLines={1} style={themeStyles.impCompactName}>
+            {item.name}
+          </Text>
+          <Text numberOfLines={1} style={themeStyles.impCompactMeta}>
+            {item.dateRange ? `${item.muscle} · ${item.dateRange}` : item.muscle}
+          </Text>
+        </View>
+      )}
 
-      <View style={themeStyles.impCompactRight}>
+      <View
+        style={[
+          themeStyles.impCompactRight,
+          showThumbnails && themeStyles.impCompactRightStacked,
+        ]}
+      >
         <Text numberOfLines={1} style={themeStyles.impCompactRange}>
           {item.valueRange}
         </Text>
@@ -345,10 +382,12 @@ export const ImprovementCompactRow = React.memo(function ImprovementCompactRow({
 export const ImprovementCompactList = React.memo(function ImprovementCompactList({
   items,
   maxVisible = 3,
+  showThumbnails = false,
   onPressGraph,
 }: {
   items: ImprovementCardData[];
   maxVisible?: number;
+  showThumbnails?: boolean;
   onPressGraph: (name: string) => void;
 }) {
   const visibleItems = items.slice(0, maxVisible);
@@ -360,6 +399,7 @@ export const ImprovementCompactList = React.memo(function ImprovementCompactList
           key={`${item.name}-${idx}`}
           item={item}
           isLast={idx === visibleItems.length - 1}
+          showThumbnails={showThumbnails}
           onPress={() => onPressGraph(item.name)}
         />
       ))}
@@ -386,8 +426,35 @@ export const themeStyles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(255, 255, 255, 0.06)',
   },
+  impCompactRowWithThumb: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 10,
+  },
   impCompactRowPressed: {
     backgroundColor: 'rgba(255, 255, 255, 0.03)',
+  },
+  impCompactLeadingGroup: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  impCompactThumbRadius: {
+    borderRadius: 10,
+    borderWidth: 1.2,
+  },
+  impCompactThumbFallback: {
+    width: 42,
+    height: 42,
+    borderRadius: 10,
+    backgroundColor: '#131A2E',
+    borderWidth: 1.2,
+    borderColor: 'rgba(192, 132, 252, 0.28)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
   },
   impCompactLeft: {
     flex: 1,
@@ -409,6 +476,11 @@ export const themeStyles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     flexShrink: 0,
+  },
+  impCompactRightStacked: {
+    flexDirection: 'column',
+    alignItems: 'flex-end',
+    gap: 4,
   },
   impCompactRange: {
     fontSize: 12,
