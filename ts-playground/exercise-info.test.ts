@@ -73,6 +73,10 @@ assert.equal(hasExerciseMediaId("preacher-curl-machine", "Preacher Curl Machine"
 assert.equal(hasExerciseMediaId(undefined, "Preacher Curl Machine"), "preacher-curl-machine");
 assert.equal(hasExerciseMediaId("reverse-curl", "Reverse Curl (Barbell / EZ Bar)"), null);
 
+// Back (1/30 verified — stopped at HTTP 429)
+assert.equal(hasExerciseMediaId("barbell-row", "Barbell Row"), "barbell-row");
+assert.equal(hasExerciseMediaId(undefined, "Barbell Row"), "barbell-row");
+
 assert.equal(hasExerciseMediaId("squat", "Squat"), null);
 assert.equal(hasExerciseMediaId(null, null), null);
 
@@ -132,6 +136,7 @@ assert.equal(getExerciseFormTips("dumbbell-rear-delt-fly").length, 3);
 assert.equal(getExerciseFormTips("bicep-curl").length, 3);
 assert.equal(getExerciseFormTips("hammer-curl").length, 3);
 assert.equal(getExerciseFormTips("reverse-curl").length, 3);
+assert.equal(getExerciseFormTips("barbell-row").length, 3);
 assert.equal(getExerciseFormTips("unknown-exercise").length, 0);
 
 console.log("exercise-info testleri geçti ✅");

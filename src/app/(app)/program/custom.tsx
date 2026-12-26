@@ -31,6 +31,7 @@ import {
 import { useProgram } from '@/hooks/use-program';
 import { useUser } from '@/hooks/use-user';
 import { useFeedback } from '@/providers/feedback-provider';
+import { safeEntering, safeExiting, safeLayout } from '@/lib/motion';
 import {
   DEFAULT_WEEKLY_SCHEDULE,
   WEEKDAYS,
@@ -474,7 +475,10 @@ export default function CustomProgramBuilderScreen() {
               return (
                 <Animated.View
                   key={dayName}
-                  layout={LinearTransition.duration(280).easing(Easing.bezier(0.25, 1, 0.5, 1))}
+                  layout={safeLayout(
+                    reducedMotion,
+                    LinearTransition.duration(280).easing(Easing.bezier(0.25, 1, 0.5, 1))
+                  )}
                   onLayout={(e) => {
                     dayCardY.current[idx] = e.nativeEvent.layout.y;
                   }}
@@ -518,8 +522,14 @@ export default function CustomProgramBuilderScreen() {
 
                   {!dayData.isRest ? (
                     <Animated.View
-                      entering={FadeIn.duration(220).easing(Easing.bezier(0.25, 1, 0.5, 1))}
-                      exiting={FadeOut.duration(160).easing(Easing.bezier(0.25, 1, 0.5, 1))}
+                      entering={safeEntering(
+                        reducedMotion,
+                        FadeIn.duration(220).easing(Easing.bezier(0.25, 1, 0.5, 1))
+                      )}
+                      exiting={safeExiting(
+                        reducedMotion,
+                        FadeOut.duration(160).easing(Easing.bezier(0.25, 1, 0.5, 1))
+                      )}
                       style={styles.dayInputsContainer}
                     >
                       {/* Oturum Tipi */}
@@ -579,8 +589,14 @@ export default function CustomProgramBuilderScreen() {
                     </Animated.View>
                   ) : (
                     <Animated.View
-                      entering={FadeIn.duration(220).easing(Easing.bezier(0.25, 1, 0.5, 1))}
-                      exiting={FadeOut.duration(160).easing(Easing.bezier(0.25, 1, 0.5, 1))}
+                      entering={safeEntering(
+                        reducedMotion,
+                        FadeIn.duration(220).easing(Easing.bezier(0.25, 1, 0.5, 1))
+                      )}
+                      exiting={safeExiting(
+                        reducedMotion,
+                        FadeOut.duration(160).easing(Easing.bezier(0.25, 1, 0.5, 1))
+                      )}
                       style={styles.restDayInfoBox}
                     >
                       <Text style={styles.restText}>

@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withDelay,
   withTiming,
@@ -24,7 +25,8 @@ function SmoothAccordionBody({
   onExited,
   children,
 }: SmoothAccordionBodyProps) {
-  const startSettledOpen = naturalHeightWhenSettled && isOpen && !animateOnMount;
+  const reducedMotion = useReducedMotion();
+  const startSettledOpen = naturalHeightWhenSettled && isOpen && (!animateOnMount || reducedMotion);
   const [isSettledOpen, setIsSettledOpen] = useState(startSettledOpen);
   const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
 
@@ -35,7 +37,7 @@ function SmoothAccordionBody({
     }
   }
 
-  const startOpenImmediate = isOpen && !animateOnMount;
+  const startOpenImmediate = isOpen && (!animateOnMount || reducedMotion);
   const isOpenRef = useRef(isOpen);
   const measuredHeight = useSharedValue(0);
   const heightProgress = useSharedValue(startOpenImmediate ? 1 : 0);
@@ -50,61 +52,90 @@ function SmoothAccordionBody({
 
   useLayoutEffect(() => {
     isOpenRef.current = isOpen;
-    isNaturalMode.value = isSettledOpen && isOpen && naturalHeightWhenSettled ? 1 : 0;
+    isNaturalMode.set(isSettledOpen && isOpen && naturalHeightWhenSettled ? 1 : 0);
   }, [isOpen, isSettledOpen, naturalHeightWhenSettled, isNaturalMode]);
 
   useEffect(() => {
     if (isSettledOpen) return;
 
-    if (isOpen) {
-      heightProgress.value = withTiming(
-        1,
-        {
-          duration: 480,
-          easing: Easing.inOut(Easing.quad),
-        },
-        (finished) => {
-          if (finished && naturalHeightWhenSettled) {
-            scheduleOnRN(handleSettledOpen);
-          }
+    if (reducedMotion) {
+      if (isOpen) {
+        heightProgress.set(1);
+        contentOpacity.set(1);
+        contentDriftY.set(0);
+        if (naturalHeightWhenSettled) {
+          handleSettledOpen();
         }
-      );
-      contentOpacity.value = withDelay(
-        90,
-        withTiming(1, {
-          duration: 540,
-          easing: Easing.inOut(Easing.quad),
-        })
-      );
-      contentDriftY.value = withDelay(
-        90,
-        withTiming(0, {
-          duration: 540,
-          easing: Easing.inOut(Easing.quad),
-        })
-      );
-    } else {
-      contentOpacity.value = withTiming(0, {
-        duration: 240,
-        easing: Easing.out(Easing.ease),
-      });
-      contentDriftY.value = withTiming(-6, {
-        duration: 240,
-        easing: Easing.out(Easing.ease),
-      });
-      heightProgress.value = withDelay(
-        60,
+      } else {
+        heightProgress.set(0);
+        contentOpacity.set(0);
+        contentDriftY.set(-6);
+        onExited();
+      }
+      return;
+    }
+
+    if (isOpen) {
+      heightProgress.set(
         withTiming(
-          0,
+          1,
           {
             duration: 480,
             easing: Easing.inOut(Easing.quad),
           },
           (finished) => {
-            if (finished) {
-              scheduleOnRN(onExited);
+            if (finished && naturalHeightWhenSettled) {
+              scheduleOnRN(handleSettledOpen);
             }
           }
+        )
+      );
+      contentOpacity.set(
+        withDelay(
+          90,
+          withTiming(1, {
+            duration: 540,
+            easing: Easing.inOut(Easing.quad),
+          })
+        )
+      );
+      contentDriftY.set(
+        withDelay(
+          90,
+          withTiming(0, {
+            duration: 540,
+            easing: Easing.inOut(Easing.quad),
+          })
+        )
+      );
+    } else {
+      contentOpacity.set(
+        withTiming(0, {
+          duration: 240,
+          easing: Easing.out(Easing.ease),
+        })
+      );
+      contentDriftY.set(
+        withTiming(-6, {
+          duration: 240,
+          easing: Easing.out(Easing.ease),
+        })
+      );
+      heightProgress.set(
+        withDelay(
+          60,
+          withTiming(
+            0,
+            {
+              duration: 480,
+              easing: Easing.inOut(Easing.quad),
+            },
+            (finished) => {
+              if (finished) {
+                scheduleOnRN(onExited);
+              }
+            }
+          )
         )
       );
     }
@@ -112,6 +143,7 @@ function SmoothAccordionBody({
     isOpen,
     isSettledOpen,
     naturalHeightWhenSettled,
+    reducedMotion,
     heightProgress,
     contentOpacity,
     contentDriftY,
@@ -120,21 +152,21 @@ function SmoothAccordionBody({
   ]);
 
   const outerStyle = useAnimatedStyle(() => {
-    if (isNaturalMode.value === 1) {
+    if (isNaturalMode.get() === 1 || reducedMotion) {
       return {
         height: 'auto' as const,
         overflow: 'visible' as const,
       };
     }
     return {
-      height: measuredHeight.value * heightProgress.value,
+      height: measuredHeight.get() * heightProgress.get(),
       overflow: 'hidden' as const,
     };
   });
 
   const innerStyle = useAnimatedStyle(() => ({
-    opacity: contentOpacity.value,
-    transform: [{ translateY: contentDriftY.value }],
+    opacity: contentOpacity.get(),
+    transform: [{ translateY: contentDriftY.get() }],
   }));
 
   return (
@@ -142,12 +174,12 @@ function SmoothAccordionBody({
       <Animated.View
         onLayout={(e) => {
           const h = Math.ceil(e.nativeEvent.layout.height);
-          if (h > 0 && Math.abs(h - measuredHeight.value) > 1) {
-            measuredHeight.value = h;
+          if (h > 0 && Math.abs(h - measuredHeight.get()) > 1) {
+            measuredHeight.set(h);
           }
         }}
         style={[
-          isSettledOpen ? styles.accordionInnerNatural : styles.accordionInner,
+          isSettledOpen || reducedMotion ? styles.accordionInnerNatural : styles.accordionInner,
           innerStyle,
         ]}
       >
@@ -213,17 +245,25 @@ export const SmoothAccordionChevron = React.memo(function SmoothAccordionChevron
   isOpen: boolean;
   children: React.ReactNode;
 }) {
+  const reducedMotion = useReducedMotion();
   const progress = useSharedValue(isOpen ? 1 : 0);
 
   useEffect(() => {
-    progress.value = withTiming(isOpen ? 1 : 0, {
-      duration: 360,
-      easing: Easing.inOut(Easing.quad),
-    });
-  }, [isOpen, progress]);
+    const target = isOpen ? 1 : 0;
+    if (reducedMotion) {
+      progress.set(target);
+      return;
+    }
+    progress.set(
+      withTiming(target, {
+        duration: 360,
+        easing: Easing.inOut(Easing.quad),
+      })
+    );
+  }, [isOpen, progress, reducedMotion]);
 
   const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ rotate: `${progress.value * 180}deg` }],
+    transform: [{ rotate: `${progress.get() * 180}deg` }],
   }));
 
   return (

@@ -19,6 +19,7 @@ import Animated, {
   Easing,
   Keyframe,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
@@ -32,12 +33,7 @@ import { SmoothAccordion } from '@/components/ui/smooth-accordion';
 import { TopNeonToast } from '@/components/ui/top-neon-toast';
 import { useWorkouts } from '@/hooks/use-workouts';
 import { useFeedback } from '@/providers/feedback-provider';
-import {
-  buildWorkoutHierarchy,
-  extractWorkoutDateIso,
-  formatWeekdayShortTR,
-  MONTHS_TR,
-} from '@/lib/history-groups';
+import { buildWorkoutHierarchy, extractWorkoutDateIso, formatWeekdayShortTR, MONTHS_TR } from '@/lib/history-groups';
 import { editWorkoutDraft } from '@/lib/workout-draft';
 import type { Workout } from '@/types/workout';
 
@@ -63,24 +59,38 @@ const getSlideDownKeyframe = (index: number) =>
 
 // Sayfa geçişlerinde donmasız 120Hz yumuşak aşağı süzülme + opaklık geçişi
 function SoftPageReveal({ children }: { children: React.ReactNode }) {
-  const opacity = useSharedValue(0);
-  const translateY = useSharedValue(-14);
+  const reducedMotion = useReducedMotion();
+  const opacity = useSharedValue(reducedMotion ? 1 : 0);
+  const translateY = useSharedValue(reducedMotion ? 0 : -14);
 
   useEffect(() => {
-    opacity.value = withTiming(1, {
-      duration: 540,
-      easing: Easing.inOut(Easing.quad),
-    });
-    translateY.value = withTiming(0, {
-      duration: 540,
-      easing: Easing.inOut(Easing.quad),
-    });
-  }, [opacity, translateY]);
+    if (reducedMotion) {
+      opacity.set(1);
+      translateY.set(0);
+      return;
+    }
+    opacity.set(
+      withTiming(1, {
+        duration: 540,
+        easing: Easing.inOut(Easing.quad),
+      })
+    );
+    translateY.set(
+      withTiming(0, {
+        duration: 540,
+        easing: Easing.inOut(Easing.quad),
+      })
+    );
+  }, [opacity, reducedMotion, translateY]);
 
   const animStyle = useAnimatedStyle(() => ({
-    opacity: opacity.value,
-    transform: [{ translateY: translateY.value }],
+    opacity: opacity.get(),
+    transform: [{ translateY: translateY.get() }],
   }));
+
+  if (reducedMotion) {
+    return <View>{children}</View>;
+  }
 
   return <Animated.View style={animStyle}>{children}</Animated.View>;
 }
@@ -822,6 +832,7 @@ const SessionCardItem = React.memo(function SessionCardItem({
   onEditWorkout,
   onDelete,
 }: SessionCardItemProps) {
+  const reducedMotion = useReducedMotion();
   const exercises = workout.exercises || [];
 
   const cardBody = (
@@ -1032,7 +1043,7 @@ const SessionCardItem = React.memo(function SessionCardItem({
     </>
   );
 
-  if (disableEntering) {
+  if (disableEntering || reducedMotion) {
     return <View style={styles.sessionCard}>{cardBody}</View>;
   }
 
@@ -1062,7 +1073,8 @@ const CompactGroupCard = React.memo(function CompactGroupCard({
   index,
   onPress,
 }: CompactGroupCardProps) {
-  const enteringAnim = getSlideDownKeyframe(index);
+  const reducedMotion = useReducedMotion();
+  const enteringAnim = reducedMotion ? undefined : getSlideDownKeyframe(index);
 
   return (
     <Animated.View entering={enteringAnim}>

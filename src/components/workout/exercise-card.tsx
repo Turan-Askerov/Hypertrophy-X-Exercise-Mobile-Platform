@@ -1,11 +1,5 @@
 import React, { useCallback, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import Animated, {
-  Easing,
-  FadeInDown,
-  FadeOut,
-  LinearTransition,
-} from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 
 import { ExerciseOptionsSheet } from '@/components/workout/exercise-options-sheet';
@@ -150,10 +144,7 @@ export const ExerciseCard = React.memo(function ExerciseCard({
   }, [index, onRemove]);
 
   return (
-    <Animated.View
-      layout={LinearTransition.duration(260).easing(Easing.bezier(0.25, 1, 0.5, 1))}
-      style={styles.card}
-    >
+    <View style={styles.card}>
       {/* ─── KART BAŞLIĞI ─── */}
       <View style={styles.header}>
         <View style={styles.headerLeft}>
@@ -234,19 +225,11 @@ export const ExerciseCard = React.memo(function ExerciseCard({
       </View>
 
       {/* ─── SET SATIRLARI ─── */}
-      <Animated.View
-        layout={LinearTransition.duration(260).easing(Easing.bezier(0.25, 1, 0.5, 1))}
-        style={styles.setsList}
-      >
+      <View style={styles.setsList}>
         {(sets ?? []).map((set, setIdx) => {
           const setId = set._id || `set_${entry.exercise_id}_${setIdx}`;
           return (
-            <Animated.View
-              key={setId}
-              entering={FadeInDown.duration(260).easing(Easing.bezier(0.25, 1, 0.5, 1))}
-              exiting={FadeOut.duration(200).easing(Easing.in(Easing.quad))}
-              layout={LinearTransition.duration(260).easing(Easing.bezier(0.25, 1, 0.5, 1))}
-            >
+            <View key={setId}>
               <SetRow
                 index={setIdx}
                 set={set}
@@ -256,10 +239,10 @@ export const ExerciseCard = React.memo(function ExerciseCard({
                 onAddSet={handleAddSet}
                 onComplete={onTriggerRestTimer}
               />
-            </Animated.View>
+            </View>
           );
         })}
-      </Animated.View>
+      </View>
 
       {/* ─── 3 NOKTA ALTTAN AÇILAN SEÇENEK PANOSU ─── */}
       {optionsSheetVisible ? (
@@ -289,7 +272,7 @@ export const ExerciseCard = React.memo(function ExerciseCard({
           onSelectTarget={handleLinkSuperset}
         />
       ) : null}
-    </Animated.View>
+    </View>
   );
 });
 

@@ -39,7 +39,8 @@ export type ExerciseMediaId =
   | 'preacher-curl'
   | 'preacher-curl-dumbbell'
   | 'preacher-curl-z-bar'
-  | 'preacher-curl-machine';
+  | 'preacher-curl-machine'
+  | 'barbell-row';
 
 const MUSCLE_TR_MAP: Record<string, string> = {
   chest: 'Göğüs (Pectoralis Major)',
@@ -382,6 +383,11 @@ const FORM_TIPS_TR_MAP: Partial<Record<string, string[]>> = {
     'Dirsekleri yanlarda sabit tutup barı göğüs üstüne doğru kontrollü kaldır.',
     'Ön kol ve brachioradialis odaklı kasılmayı koruyarak yavaşça indir.',
   ],
+  'barbell-row': [
+    'Sırtı düz ve nötr tutarak gövdeyi yaklaşık 45° öne eğ; dizleri hafif bük.',
+    'Barı omuz genişliğinde üstten kavrayıp dirsekleri geriye çekerek alt göğse/üst karna getir.',
+    'Üst noktada kanat ve orta sırtı sıkıp barı kontrollü şekilde diz altına indir.',
+  ],
 };
 
 const EXACT_NAME_TO_MEDIA_ID: Record<string, ExerciseMediaId> = {
@@ -426,6 +432,7 @@ const EXACT_NAME_TO_MEDIA_ID: Record<string, ExerciseMediaId> = {
   'preacher curl (z bar)': 'preacher-curl-z-bar',
   'preacher curl z bar': 'preacher-curl-z-bar',
   'preacher curl machine': 'preacher-curl-machine',
+  'barbell row': 'barbell-row',
 };
 
 const EXACT_ID_TO_MEDIA_ID: Record<string, ExerciseMediaId> = {
@@ -501,6 +508,8 @@ const EXACT_ID_TO_MEDIA_ID: Record<string, ExerciseMediaId> = {
   preacher_curl_z_bar: 'preacher-curl-z-bar',
   'preacher-curl-machine': 'preacher-curl-machine',
   preacher_curl_machine: 'preacher-curl-machine',
+  'barbell-row': 'barbell-row',
+  barbell_row: 'barbell-row',
 };
 
 export function normalizeExerciseKey(value?: string | null): string {

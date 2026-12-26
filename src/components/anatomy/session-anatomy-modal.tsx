@@ -9,9 +9,10 @@ import {
   View,
 } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import Animated, { Easing, FadeIn, FadeOut, ZoomIn } from 'react-native-reanimated';
+import Animated, { Easing, FadeIn, FadeOut, useReducedMotion, ZoomIn } from 'react-native-reanimated';
 
 import type { SessionAnatomyData } from '@/lib/anatomy-map';
+import { safeEntering, safeExiting } from '@/lib/motion';
 
 import { FlippableAnatomyBody } from './flippable-anatomy-body';
 
@@ -36,6 +37,7 @@ export const SessionAnatomyModal = React.memo(function SessionAnatomyModal({
   initialSide,
   onClose,
 }: SessionAnatomyModalProps) {
+  const reducedMotion = useReducedMotion();
   const [activeSide, setActiveSide] = useState<'front' | 'back'>(initialSide);
 
   useEffect(() => {
@@ -60,16 +62,19 @@ export const SessionAnatomyModal = React.memo(function SessionAnatomyModal({
     >
       <GestureHandlerRootView style={styles.root}>
         <Animated.View
-          entering={FadeIn.duration(180)}
-          exiting={FadeOut.duration(140)}
+          entering={safeEntering(reducedMotion, FadeIn.duration(180))}
+          exiting={safeExiting(reducedMotion, FadeOut.duration(140))}
           style={styles.backdrop}
         >
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
         </Animated.View>
 
         <Animated.View
-          entering={ZoomIn.duration(220).easing(Easing.bezier(0.16, 1, 0.3, 1))}
-          exiting={FadeOut.duration(130)}
+          entering={safeEntering(
+            reducedMotion,
+            ZoomIn.duration(220).easing(Easing.bezier(0.16, 1, 0.3, 1))
+          )}
+          exiting={safeExiting(reducedMotion, FadeOut.duration(130))}
           style={styles.card}
         >
           {/* Header */}

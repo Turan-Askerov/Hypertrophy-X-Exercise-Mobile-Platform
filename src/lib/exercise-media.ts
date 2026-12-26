@@ -189,6 +189,11 @@ const LOCAL_EXERCISE_MEDIA: Record<ExerciseMediaId, ExerciseMediaAsset> = {
     thumb: require('../../assets/exercises/preacher-curl-machine-thumb.webp'),
     preview: require('../../assets/exercises/preacher-curl-machine-preview.webp'),
   },
+  'barbell-row': {
+    id: 'barbell-row',
+    thumb: require('../../assets/exercises/barbell-row-thumb.webp'),
+    preview: require('../../assets/exercises/barbell-row-preview.webp'),
+  },
 };
 
 export function getExerciseMedia(

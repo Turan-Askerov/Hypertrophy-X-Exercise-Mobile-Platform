@@ -11,7 +11,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import Reanimated, { FadeInUp, FadeOutUp } from 'react-native-reanimated';
+import Reanimated, { FadeInUp, FadeOutUp, useReducedMotion } from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import Svg, { Path } from 'react-native-svg';
@@ -21,6 +21,7 @@ import { SmoothAccordion, SmoothAccordionChevron } from '@/components/ui/smooth-
 import { ExerciseThumbnail } from '@/components/workout/exercise-thumbnail';
 import { useExpertData } from '@/hooks/use-expert';
 import { useFeedback } from '@/providers/feedback-provider';
+import { safeEntering, safeExiting } from '@/lib/motion';
 import type { ExercisePreferenceCatalogItem } from '@/types/expert';
 
 // ─── Cyber Dark Renk Paleti ───
@@ -526,6 +527,7 @@ const MuscleGroupAccordionCard = React.memo(function MuscleGroupAccordionCard({
 export default function ExercisePreferencesScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
   const { showErrorToast } = useFeedback();
   const { expertData, isLoading, isRefetching, refetch, saveMovementMutation } = useExpertData();
 
@@ -811,8 +813,8 @@ export default function ExercisePreferencesScreen() {
       {/* ─── Üstten Gelen Yeşil Neon Başarı Bildirimi ─── */}
       {saveNoticeVisible ? (
         <Reanimated.View
-          entering={FadeInUp.duration(220)}
-          exiting={FadeOutUp.duration(180)}
+          entering={safeEntering(reducedMotion, FadeInUp.duration(220))}
+          exiting={safeExiting(reducedMotion, FadeOutUp.duration(180))}
           style={[styles.saveNoticeBannerWrap, { top: Math.max(12, insets.top + 8) }]}
           pointerEvents="box-none"
         >

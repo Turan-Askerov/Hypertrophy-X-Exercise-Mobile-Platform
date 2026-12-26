@@ -20,6 +20,7 @@ import {
   buildThinkingStages,
   type ThinkingSourceIcon,
 } from '@/lib/ai-stream-parser';
+import { safeEntering, safeExiting } from '@/lib/motion';
 
 const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
 
@@ -284,11 +285,10 @@ export function CoachThinkingPanel({
 
   return (
     <Reanimated.View
-      entering={
-        reducedMotion
-          ? FadeIn.duration(160)
-          : FadeInDown.duration(220).easing(EASE_OUT)
-      }
+      entering={safeEntering(
+        reducedMotion,
+        FadeInDown.duration(220).easing(EASE_OUT)
+      )}
       style={styles.container}
     >
       {/* ─── Üst Başlık: Orbiting ikon + Düşünme başlığı ─── */}
@@ -296,8 +296,8 @@ export function CoachThinkingPanel({
         <ThinkingDotsGlyph reducedMotion={reducedMotion} />
         <Reanimated.Text
           key={`h-${state.index}-${activeStage.headline}`}
-          entering={FadeIn.duration(200)}
-          exiting={FadeOut.duration(130)}
+          entering={safeEntering(reducedMotion, FadeIn.duration(200))}
+          exiting={safeExiting(reducedMotion, FadeOut.duration(130))}
           style={styles.headlineText}
           numberOfLines={1}
         >
@@ -317,11 +317,10 @@ export function CoachThinkingPanel({
         <View style={styles.verticalRule} />
         <Reanimated.Text
           key={`d-${state.index}-${activeStage.detail}`}
-          entering={
-            reducedMotion
-              ? FadeIn.duration(150)
-              : FadeInDown.duration(210).easing(EASE_OUT)
-          }
+          entering={safeEntering(
+            reducedMotion,
+            FadeInDown.duration(210).easing(EASE_OUT)
+          )}
           style={styles.detailText}
         >
           {activeStage.detail}
@@ -331,7 +330,7 @@ export function CoachThinkingPanel({
       {/* ─── Alt Satır: Taranan veri kaynağı rozeti (Gemini Google Search satırı gibi) ─── */}
       <Reanimated.View
         key={`s-${state.index}-${activeStage.sourceLabel}`}
-        entering={FadeIn.duration(200)}
+        entering={safeEntering(reducedMotion, FadeIn.duration(200))}
         style={styles.sourceRow}
       >
         <SourceBadgeIcon kind={activeStage.sourceIcon} />

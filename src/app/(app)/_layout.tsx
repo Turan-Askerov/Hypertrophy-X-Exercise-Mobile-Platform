@@ -15,6 +15,7 @@ import { EXPERT_DATA_QUERY_KEY } from '@/hooks/use-expert';
 import { prefetchNutritionRecentWeeks } from '@/hooks/use-nutrition';
 import { prefetchProgress } from '@/hooks/use-progress';
 import { WORKOUTS_QUERY_KEY } from '@/hooks/use-workouts';
+import { resolveStackAnimation } from '@/lib/motion';
 
 export default function AppLayout() {
   const queryClient = useQueryClient();
@@ -58,12 +59,11 @@ export default function AppLayout() {
         screenOptions={{
           headerShown: false,
           contentStyle: { backgroundColor: '#080B14' },
-          animation: reducedMotion
-            ? 'fade'
-            : Platform.OS === 'android'
-              ? 'fade_from_bottom'
-              : 'ios_from_right',
-          animationDuration: reducedMotion ? 220 : 420,
+          animation: resolveStackAnimation(
+            reducedMotion,
+            Platform.OS === 'android' ? 'fade_from_bottom' : 'ios_from_right'
+          ),
+          animationDuration: reducedMotion ? undefined : 420,
           gestureEnabled: true,
         }}
       >
@@ -71,8 +71,8 @@ export default function AppLayout() {
         <Stack.Screen
           name="workout/add-exercise"
           options={{
-            animation: reducedMotion ? 'fade' : 'slide_from_right',
-            animationDuration: reducedMotion ? 220 : 380,
+            animation: resolveStackAnimation(reducedMotion, 'slide_from_right'),
+            animationDuration: reducedMotion ? undefined : 380,
             gestureEnabled: true,
           }}
         />

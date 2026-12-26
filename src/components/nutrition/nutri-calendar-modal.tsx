@@ -1,22 +1,29 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Modal, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
-import Reanimated, {
-  Easing as ReanimatedEasing,
-  useAnimatedStyle,
-  useSharedValue,
-  withSequence,
-  withTiming,
-} from 'react-native-reanimated';
-import { scheduleOnRN } from 'react-native-worklets';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 
-import { CalendarIcon, colors } from '@/components/nutrition/nutrition-theme';
+import { CalendarIcon } from '@/components/nutrition/nutrition-theme';
+import {
+  CalendarMonthPager,
+  type CalendarMonthPagerHandle,
+} from '@/components/ui/calendar-month-pager';
+import { Radius } from '@/constants/theme';
+import {
+  buildMonthRange,
+  buildMonthSlots42,
+  chunkIntoWeeks,
+} from '@/lib/calendar-months';
 import { formatMonthTR } from '@/lib/nutrition';
+import { formatTrDate } from '@/lib/rpe';
 import type { NutritionLog } from '@/types/nutrition';
+
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 export type NutriCalendarModalProps = {
   visible: boolean;
   selectedDate: string;
   todayIso: string;
+  minDateIso?: string;
   logMap: Map<string, NutritionLog>;
   minCalories: number;
   onSelect: (dateStr: string) => void;
@@ -26,284 +33,272 @@ export type NutriCalendarModalProps = {
 function resolveInitialCalendarMonth(
   selectedDate: string,
   todayIso: string,
-  logMap: Map<string, NutritionLog>
+  logMap: Map<string, NutritionLog>,
+  minMonth?: string
 ): string {
+  const todayMonth = todayIso.slice(0, 7);
+  const clamp = (m: string) => {
+    if (m > todayMonth) return todayMonth;
+    if (minMonth && m < minMonth) return minMonth;
+    return m;
+  };
   if (selectedDate) {
-    return selectedDate.slice(0, 7);
+    return clamp(selectedDate.slice(0, 7));
   }
   if (logMap.size > 0) {
     let latestDate = '';
     for (const dateKey of logMap.keys()) {
       if (dateKey > latestDate) latestDate = dateKey;
     }
-    if (latestDate) return latestDate.slice(0, 7);
+    if (latestDate) {
+      return clamp(latestDate.slice(0, 7));
+    }
   }
-  return todayIso.slice(0, 7);
+  return todayMonth;
+}
+
+function getYesterdayIso(todayIso: string): string {
+  const [y, m, d] = todayIso.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  dt.setDate(dt.getDate() - 1);
+  const yy = dt.getFullYear();
+  const mm = String(dt.getMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getDate()).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
 }
 
 /**
- * Beslenme geçmişi için ay kaydırmalı takvim seçici.
+ * Beslenme tarih seçimi panosu ("Hangi Günün Antrenmanı?" tasarımı ve
+ * "Haftalık Program" yatay pager animasyonuyla birebir uyumlu).
  */
 export function NutriCalendarModal({
   visible,
   selectedDate,
   todayIso,
+  minDateIso,
   logMap,
   minCalories,
   onSelect,
   onClose,
 }: NutriCalendarModalProps) {
-  const [viewMonth, setViewMonth] = useState<string>(() =>
-    resolveInitialCalendarMonth(selectedDate, todayIso, logMap)
+  const reducedMotion = useReducedMotion();
+  const pagerRef = useRef<CalendarMonthPagerHandle>(null);
+  const todayMonth = todayIso.slice(0, 7);
+  const selectedMonth = selectedDate ? selectedDate.slice(0, 7) : todayMonth;
+  const minMonth = useMemo(() => {
+    if (minDateIso && ISO_DATE_PATTERN.test(minDateIso)) {
+      const m = minDateIso.slice(0, 7);
+      return m > todayMonth ? todayMonth : m;
+    }
+    return todayMonth;
+  }, [minDateIso, todayMonth]);
+
+  const months = useMemo(() => {
+    let earliest = minMonth;
+    if (selectedMonth < earliest) earliest = selectedMonth;
+    return buildMonthRange(earliest, todayMonth);
+  }, [minMonth, selectedMonth, todayMonth]);
+
+  const resolveIndexForMonth = useCallback(
+    (month: string) => {
+      const idx = months.indexOf(month);
+      if (idx >= 0) return idx;
+      if (month < months[0]) return 0;
+      return Math.max(0, months.length - 1);
+    },
+    [months]
   );
 
-  const isMonthAnimating = useSharedValue(false);
-  const slideAnim = useSharedValue(0);
-  const opacityAnim = useSharedValue(1);
+  const [activeMonthIndex, setActiveMonthIndex] = useState<number>(() =>
+    resolveIndexForMonth(resolveInitialCalendarMonth(selectedDate, todayIso, logMap, minMonth))
+  );
+  const [prevVisible, setPrevVisible] = useState(visible);
 
-  const calGridAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: slideAnim.get() }],
-    opacity: opacityAnim.get(),
-  }));
+  if (visible !== prevVisible) {
+    setPrevVisible(visible);
+    if (visible) {
+      const targetMonth = resolveInitialCalendarMonth(selectedDate, todayIso, logMap, minMonth);
+      setActiveMonthIndex(resolveIndexForMonth(targetMonth));
+    }
+  }
 
-  useEffect(() => {
-    if (!visible) return;
-    isMonthAnimating.set(false);
-    slideAnim.set(0);
-    opacityAnim.set(1);
-  }, [visible, isMonthAnimating, slideAnim, opacityAnim]);
+  const safeIndex = Math.max(0, Math.min(months.length - 1, activeMonthIndex));
+  const viewMonth = months[safeIndex] ?? todayMonth;
+  const canGoPrev = safeIndex > 0;
+  const canGoNext = safeIndex < months.length - 1;
 
-  const completeMonthTransition = useCallback(
-    (direction: 1 | -1, enterOffset: number) => {
-      setViewMonth((cur) => {
-        const [y, m] = cur.split('-').map(Number);
-        const target = new Date(y, m - 1 + direction, 1);
-        const tY = target.getFullYear();
-        const tM = String(target.getMonth() + 1).padStart(2, '0');
-        return `${tY}-${tM}`;
-      });
+  const yesterdayIso = useMemo(() => getYesterdayIso(todayIso), [todayIso]);
 
-      opacityAnim.set(withTiming(1, { duration: 180 }));
-      slideAnim.set(
-        withSequence(
-          withTiming(enterOffset, { duration: 0 }),
-          withTiming(
-            0,
-            { duration: 180, easing: ReanimatedEasing.out(ReanimatedEasing.cubic) },
-            () => {
-              isMonthAnimating.set(false);
-            }
-          )
-        )
+  const badgeLabel = useMemo(() => {
+    if (!selectedDate) return '—';
+    if (selectedDate === yesterdayIso) return 'Dün';
+    if (selectedDate === todayIso) return 'Bugün';
+    return formatTrDate(selectedDate);
+  }, [selectedDate, yesterdayIso, todayIso]);
+
+  const handlePrev = useCallback(() => {
+    const nextIdx = Math.max(0, safeIndex - 1);
+    if (nextIdx === safeIndex) return;
+    setActiveMonthIndex(nextIdx);
+    pagerRef.current?.scrollToIndex(nextIdx);
+  }, [safeIndex]);
+
+  const handleNext = useCallback(() => {
+    const nextIdx = Math.min(months.length - 1, safeIndex + 1);
+    if (nextIdx === safeIndex) return;
+    setActiveMonthIndex(nextIdx);
+    pagerRef.current?.scrollToIndex(nextIdx);
+  }, [months.length, safeIndex]);
+
+  const renderMonth = useCallback(
+    (yearMonth: string) => {
+      const weeks = chunkIntoWeeks(buildMonthSlots42(yearMonth));
+      return (
+        <View style={styles.grid}>
+          {weeks.map((week, weekIdx) => (
+            <View key={`week-${yearMonth}-${weekIdx}`} style={styles.weekRow}>
+              {week.map((dayNum, dayIdx) => {
+                if (dayNum === null) {
+                  return (
+                    <View key={`blank-${weekIdx}-${dayIdx}`} style={styles.cellCol}>
+                      <View style={styles.cellBtn} />
+                    </View>
+                  );
+                }
+
+                const dStr = String(dayNum).padStart(2, '0');
+                const dateIso = `${yearMonth}-${dStr}`;
+                const log = logMap.get(dateIso);
+                const cal = log?.calories || 0;
+                const hasLog = cal > 0 || (log?.protein || 0) > 0;
+                const status: 'none' | 'success' | 'warning' = hasLog
+                  ? cal >= minCalories
+                    ? 'success'
+                    : 'warning'
+                  : 'none';
+                const isToday = dateIso === todayIso;
+                const isFuture = dateIso > todayIso;
+                const isSelected = dateIso === selectedDate;
+                const showDots = status !== 'none' || isToday;
+
+                return (
+                  <View key={dateIso} style={styles.cellCol}>
+                    <Pressable
+                      style={({ pressed }) => [
+                        styles.cellBtn,
+                        isSelected && styles.cellSelected,
+                        pressed && { opacity: 0.72 },
+                      ]}
+                      android_disableSound={true}
+                      onPress={() => {
+                        onSelect(dateIso);
+                        onClose();
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.cellText,
+                          isToday && styles.cellTextToday,
+                          isFuture && styles.cellTextFuture,
+                          isSelected && styles.cellTextSelected,
+                        ]}
+                      >
+                        {dayNum}
+                      </Text>
+
+                      {showDots && (
+                        <View style={styles.dotsContainer}>
+                          {status === 'success' && <View style={styles.successDot} />}
+                          {status === 'warning' && <View style={styles.warningDot} />}
+                          {isToday && status === 'none' && <View style={styles.todayDot} />}
+                        </View>
+                      )}
+                    </Pressable>
+                  </View>
+                );
+              })}
+            </View>
+          ))}
+        </View>
       );
     },
-    [opacityAnim, slideAnim, isMonthAnimating]
+    [logMap, minCalories, onClose, onSelect, selectedDate, todayIso]
   );
-
-  const changeMonth = useCallback(
-    (
-      direction: 1 | -1,
-      exitOffset = direction === 1 ? -65 : 65,
-      enterOffset = direction === 1 ? 65 : -65,
-      outDuration = 120
-    ) => {
-      if (isMonthAnimating.get()) return;
-      isMonthAnimating.set(true);
-
-      opacityAnim.set(withTiming(0.1, { duration: outDuration }));
-      slideAnim.set(
-        withTiming(exitOffset, { duration: outDuration }, (finished) => {
-          if (finished) {
-            scheduleOnRN(completeMonthTransition, direction, enterOffset);
-          } else {
-            isMonthAnimating.set(false);
-          }
-        })
-      );
-    },
-    [isMonthAnimating, opacityAnim, slideAnim, completeMonthTransition]
-  );
-
-  const handlePrev = useCallback(() => changeMonth(-1), [changeMonth]);
-  const handleNext = useCallback(() => changeMonth(1), [changeMonth]);
-
-  const panResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponder: (_, gestureState) => {
-          return (
-            Math.abs(gestureState.dx) > 12 &&
-            Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.5
-          );
-        },
-        onPanResponderMove: (_, gestureState) => {
-          if (isMonthAnimating.get()) return;
-          slideAnim.set(gestureState.dx * 0.7);
-          const op = Math.max(0.3, 1 - Math.abs(gestureState.dx) / 250);
-          opacityAnim.set(op);
-        },
-        onPanResponderRelease: (_, gestureState) => {
-          if (isMonthAnimating.get()) return;
-          const { dx, vx } = gestureState;
-
-          if (dx < -35 || vx < -0.3) {
-            changeMonth(1, -80, 80, 110);
-          } else if (dx > 35 || vx > 0.3) {
-            changeMonth(-1, 80, -80, 110);
-          } else {
-            slideAnim.set(withTiming(0, { duration: 140 }));
-            opacityAnim.set(withTiming(1, { duration: 140 }));
-          }
-        },
-        onPanResponderTerminate: () => {
-          slideAnim.set(withTiming(0, { duration: 140 }));
-          opacityAnim.set(withTiming(1, { duration: 140 }));
-        },
-      }),
-    [changeMonth, isMonthAnimating, slideAnim, opacityAnim]
-  );
-
-  const calendarCells = useMemo(() => {
-    const [y, m] = viewMonth.split('-').map(Number);
-    const firstDayIndex = (new Date(y, m - 1, 1).getDay() + 6) % 7;
-    const daysInMonth = new Date(y, m, 0).getDate();
-    const mStr = String(m).padStart(2, '0');
-
-    const cells: ({
-      dateIso: string;
-      dayNum: number;
-      isToday: boolean;
-      status: 'none' | 'success' | 'warning';
-    } | null)[] = [];
-
-    for (let i = 0; i < firstDayIndex; i++) {
-      cells.push(null);
-    }
-
-    for (let d = 1; d <= daysInMonth; d++) {
-      const dStr = String(d).padStart(2, '0');
-      const dateIso = `${y}-${mStr}-${dStr}`;
-
-      const log = logMap.get(dateIso);
-      const cal = log?.calories || 0;
-      const hasLog = cal > 0 || (log?.protein || 0) > 0;
-
-      let status: 'none' | 'success' | 'warning' = 'none';
-      if (hasLog) {
-        status = cal >= minCalories ? 'success' : 'warning';
-      }
-
-      cells.push({
-        dateIso,
-        dayNum: d,
-        isToday: dateIso === todayIso,
-        status,
-      });
-    }
-
-    while (cells.length % 7 !== 0) {
-      cells.push(null);
-    }
-
-    return cells;
-  }, [viewMonth, todayIso, logMap, minCalories]);
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      transparent
+      statusBarTranslucent
+      animationType={reducedMotion ? 'none' : 'fade'}
+      onRequestClose={onClose}
+    >
       <Pressable style={styles.modalBackdrop} onPress={onClose}>
         <Pressable style={styles.calendarCard} onPress={(e) => e.stopPropagation()}>
-          <View style={styles.calHeader}>
-            <View style={styles.calHeaderTitleBox}>
-              <View style={styles.calIconBox}>
-                <CalendarIcon size={18} color={colors.violet} />
+          {/* Başlık Satırı */}
+          <View style={styles.headerRow}>
+            <View style={styles.titleWithIcon}>
+              <View style={styles.iconBox}>
+                <CalendarIcon size={16} color="#C084FC" />
               </View>
-              <View style={styles.calHeaderTextWrap}>
-                <Text style={styles.calTitle} numberOfLines={1}>
-                  Tarih Seçimi
-                </Text>
-                <Text style={styles.calSubtitle} numberOfLines={1}>
-                  Beslenme kaydı için tarih seç
-                </Text>
-              </View>
+              <Text style={styles.titleText} numberOfLines={1}>
+                Tarih Seçimi
+              </Text>
+            </View>
+
+            <View style={styles.selectedBadge}>
+              <Text style={styles.selectedBadgeText}>{badgeLabel}</Text>
             </View>
           </View>
 
-          <View style={styles.calNav}>
+          {/* Ay Değiştirme Çubuğu */}
+          <View style={styles.navRow}>
             <Pressable
-              style={({ pressed }) => [styles.calNavBtn, pressed && { opacity: 0.72 }]}
+              style={({ pressed }) => [
+                styles.navBtn,
+                !canGoPrev && styles.navBtnDisabled,
+                pressed && canGoPrev && { opacity: 0.72 },
+              ]}
+              disabled={!canGoPrev}
               onPress={handlePrev}
-              hitSlop={8}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
-              <Text style={styles.calNavArrow}>‹</Text>
+              <Text style={[styles.navArrow, !canGoPrev && styles.navArrowDisabled]}>‹</Text>
             </Pressable>
-            <Text style={styles.calMonthLabel}>{formatMonthTR(viewMonth)}</Text>
+            <Text style={styles.monthLabel}>{formatMonthTR(viewMonth)}</Text>
             <Pressable
-              style={({ pressed }) => [styles.calNavBtn, pressed && { opacity: 0.72 }]}
+              style={({ pressed }) => [
+                styles.navBtn,
+                !canGoNext && styles.navBtnDisabled,
+                pressed && canGoNext && { opacity: 0.72 },
+              ]}
+              disabled={!canGoNext}
               onPress={handleNext}
-              hitSlop={8}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
-              <Text style={styles.calNavArrow}>›</Text>
+              <Text style={[styles.navArrow, !canGoNext && styles.navArrowDisabled]}>›</Text>
             </Pressable>
           </View>
 
-          <View style={styles.calWeekdaysRow}>
+          {/* Hafta Günleri Başlıkları (7 eşit flex sütun) */}
+          <View style={styles.weekdaysRow}>
             {['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'].map((wName) => (
-              <Text key={wName} style={styles.calWeekdayName}>
-                {wName}
-              </Text>
+              <View key={wName} style={styles.columnCell}>
+                <Text style={styles.weekdayName}>{wName}</Text>
+              </View>
             ))}
           </View>
 
-          <View style={styles.calGridContainer}>
-            <Reanimated.View
-              {...panResponder.panHandlers}
-              style={[styles.calGrid, calGridAnimatedStyle]}
-            >
-              {calendarCells.map((cell, idx) => {
-                if (!cell) {
-                  return <View key={`blank-${idx}`} style={styles.calCell} />;
-                }
-
-                const isSelected = cell.dateIso === selectedDate;
-
-                return (
-                  <Pressable
-                    key={cell.dateIso}
-                    style={({ pressed }) => [
-                      styles.calCell,
-                      isSelected && styles.calCellSelected,
-                      pressed && { opacity: 0.72 },
-                    ]}
-                    android_disableSound={true}
-                    onPress={() => {
-                      onSelect(cell.dateIso);
-                      onClose();
-                    }}
-                  >
-                    <Text
-                      style={[
-                        styles.calCellText,
-                        isSelected && styles.calCellTextSelected,
-                        cell.isToday && !isSelected && styles.calCellTextToday,
-                      ]}
-                    >
-                      {cell.dayNum}
-                    </Text>
-
-                    <View style={styles.calDotsContainer}>
-                      {cell.status === 'success' && !isSelected && (
-                        <View style={styles.calWorkoutDot} />
-                      )}
-                      {cell.status === 'warning' && !isSelected && (
-                        <View style={styles.calWarningDot} />
-                      )}
-                      {cell.isToday && !isSelected && <View style={styles.calTodayDot} />}
-                    </View>
-                  </Pressable>
-                );
-              })}
-            </Reanimated.View>
-          </View>
+          {/* Haftalık Program tarzı yatay paging FlatList */}
+          {visible ? (
+            <CalendarMonthPager
+              ref={pagerRef}
+              months={months}
+              initialIndex={safeIndex}
+              onIndexChange={setActiveMonthIndex}
+              renderMonth={renderMonth}
+            />
+          ) : null}
         </Pressable>
       </Pressable>
     </Modal>
@@ -321,161 +316,178 @@ const styles = StyleSheet.create({
   calendarCard: {
     width: '100%',
     maxWidth: 360,
-    backgroundColor: '#0F1528',
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: 'rgba(139, 92, 246, 0.35)',
-    padding: 18,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.5,
-    shadowRadius: 16,
-    elevation: 10,
+    backgroundColor: '#0D111E',
+    borderRadius: Radius.xl,
+    borderWidth: 1.8,
+    borderColor: 'rgba(168, 85, 247, 0.4)',
+    padding: 14,
   },
-  calHeader: {
+  headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 14,
-    width: '100%',
-  },
-  calHeaderTitleBox: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginRight: 10,
-    minWidth: 0,
-  },
-  calHeaderTextWrap: {
-    flex: 1,
-    minWidth: 0,
-  },
-  calIconBox: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: colors.purpleBg,
-    borderWidth: 1,
-    borderColor: colors.purpleBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  calTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: colors.text,
-  },
-  calSubtitle: {
-    fontSize: 11,
-    color: colors.muted,
-    marginTop: 2,
-  },
-  calNav: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: 'rgba(255, 255, 255, 0.03)',
-    borderRadius: 10,
-    paddingVertical: 6,
-    paddingHorizontal: 8,
     marginBottom: 10,
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.08)',
   },
-  calNavBtn: {
+  titleWithIcon: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  iconBox: {
     width: 28,
     height: 28,
-    borderRadius: 6,
+    borderRadius: 8,
+    backgroundColor: 'rgba(168, 85, 247, 0.15)',
+    borderWidth: 1.5,
+    borderColor: '#C084FC',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
   },
-  calNavArrow: {
-    fontSize: 16,
-    color: colors.text,
-    fontWeight: '800',
-  },
-  calMonthLabel: {
+  titleText: {
     fontSize: 13,
-    fontWeight: '700',
-    color: colors.text,
+    fontWeight: '800',
+    color: '#F8FAFC',
   },
-  calWeekdaysRow: {
+  selectedBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 3.5,
+    borderRadius: 8,
+    backgroundColor: 'rgba(168, 85, 247, 0.16)',
+    borderWidth: 1.5,
+    borderColor: '#C084FC',
+  },
+  selectedBadgeText: {
+    fontSize: 11.5,
+    fontWeight: '900',
+    color: '#E9D5FF',
+  },
+  navRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 6,
-    paddingHorizontal: 4,
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    borderRadius: 10,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.06)',
   },
-  calWeekdayName: {
-    width: 38,
+  navBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 7,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(168, 85, 247, 0.12)',
+    borderWidth: 1.2,
+    borderColor: 'rgba(168, 85, 247, 0.35)',
+  },
+  navBtnDisabled: {
+    opacity: 0.3,
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  navArrow: {
+    fontSize: 16,
+    color: '#E9D5FF',
+    fontWeight: '900',
+  },
+  navArrowDisabled: {
+    color: '#64748B',
+  },
+  monthLabel: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  weekdaysRow: {
+    flexDirection: 'row',
+    width: '100%',
+    marginBottom: 6,
+  },
+  columnCell: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  weekdayName: {
     textAlign: 'center',
     fontSize: 11,
-    fontWeight: '600',
-    color: colors.textDim,
+    fontWeight: '700',
+    color: '#94A3B8',
   },
-  calGridContainer: {
-    overflow: 'hidden',
+  grid: {
     width: '100%',
   },
-  calGrid: {
+  weekRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
+    width: '100%',
   },
-  calCell: {
-    width: 38,
-    height: 38,
-    borderRadius: 9,
+  cellCol: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    marginVertical: 2,
+    marginVertical: 3,
+  },
+  cellBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
     position: 'relative',
+    borderWidth: 1,
+    borderColor: 'transparent',
   },
-  calCellSelected: {
-    backgroundColor: colors.violet,
-    shadowColor: colors.violet,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.5,
-    shadowRadius: 4,
-    elevation: 3,
+  cellSelected: {
+    backgroundColor: 'rgba(168, 85, 247, 0.35)',
+    borderWidth: 2,
+    borderColor: '#C084FC',
   },
-  calCellText: {
+  cellText: {
     fontSize: 12.5,
-    fontWeight: '600',
-    color: colors.text,
+    fontWeight: '700',
+    color: '#F8FAFC',
   },
-  calCellTextSelected: {
+  cellTextToday: {
+    color: '#C084FC',
+    fontWeight: '900',
+  },
+  cellTextFuture: {
+    color: '#64748B',
+  },
+  cellTextSelected: {
     color: '#FFFFFF',
-    fontWeight: '800',
+    fontWeight: '900',
   },
-  calCellTextToday: {
-    color: colors.violet,
-    fontWeight: '800',
-  },
-  calDotsContainer: {
+  dotsContainer: {
     position: 'absolute',
-    bottom: 3.5,
+    bottom: 2,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 3,
+    gap: 2.5,
   },
-  calWorkoutDot: {
+  successDot: {
     width: 4.5,
     height: 4.5,
     borderRadius: 2.5,
     backgroundColor: '#10B981',
   },
-  calWarningDot: {
+  warningDot: {
     width: 4.5,
     height: 4.5,
     borderRadius: 2.5,
     backgroundColor: '#F59E0B',
   },
-  calTodayDot: {
+  todayDot: {
     width: 4.5,
     height: 4.5,
     borderRadius: 2.5,
-    backgroundColor: colors.violet,
+    backgroundColor: '#C084FC',
   },
 });

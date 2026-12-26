@@ -12,7 +12,6 @@ import {
   Animated,
   BackHandler,
   Keyboard,
-  LayoutAnimation,
   Platform,
   Pressable,
   ScrollView,
@@ -20,7 +19,6 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
-  UIManager,
   View,
 } from 'react-native';
 import Reanimated, {
@@ -30,6 +28,7 @@ import Reanimated, {
   FadeOut,
   FadeOutUp,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
@@ -68,6 +67,7 @@ import {
   renameCustomSessionTypeInList,
 } from '@/lib/custom-session-types';
 import { resolveTrackingStartIso } from '@/lib/dashboard-schedule';
+import { safeEntering, safeExiting } from '@/lib/motion';
 import { formatTrDate } from '@/lib/rpe';
 import { fastLowerTR } from '@/lib/tr-text';
 import { exerciseVolume } from '@/lib/volume';
@@ -91,33 +91,9 @@ import {
 } from '@/lib/workout-session-meta';
 import type { ExerciseEntry, Workout } from '@/types/workout';
 
-// Android için donanım hızlandırmalı LayoutAnimation etkinleştirme
-if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
-  UIManager.setLayoutAnimationEnabledExperimental(true);
-}
-
 const SESSION_DROPDOWN_GAP = 6;
 const SESSION_DROPDOWN_CARD_HEIGHT = 280;
 const SESSION_DROPDOWN_ANIM_DURATION = 260;
-
-const triggerSmoothTransition = () => {
-  try {
-    LayoutAnimation.configureNext({
-      duration: 280,
-      create: {
-        type: LayoutAnimation.Types.easeInEaseOut,
-        property: LayoutAnimation.Properties.opacity,
-      },
-      update: {
-        type: LayoutAnimation.Types.easeInEaseOut,
-      },
-      delete: {
-        type: LayoutAnimation.Types.easeInEaseOut,
-        property: LayoutAnimation.Properties.opacity,
-      },
-    });
-  } catch {}
-};
 
 export {
   ORDERED_SESSION_TYPES,
@@ -136,6 +112,7 @@ export function WorkoutEditorScreen({
   initialEditWorkoutId = null,
 }: WorkoutEditorScreenProps) {
   const router = useRouter();
+  const reducedMotion = useReducedMotion();
   const isRouteEditMode = mode === 'edit';
   const draftSlot: WorkoutDraftSlot = isRouteEditMode ? 'edit' : 'create';
   const draftStore = getWorkoutDraftStore(draftSlot);
@@ -269,6 +246,14 @@ export function WorkoutEditorScreen({
   }, []);
 
   useEffect(() => {
+    const opId = dropdownOpIdRef.current;
+    if (reducedMotion) {
+      dropdownProgress.set(sessionDropdownOpen ? 1 : 0);
+      if (!sessionDropdownOpen) {
+        handleDropdownExited(opId);
+      }
+      return;
+    }
     if (sessionDropdownOpen) {
       dropdownProgress.set(
         withTiming(1, {
@@ -277,7 +262,6 @@ export function WorkoutEditorScreen({
         })
       );
     } else {
-      const opId = dropdownOpIdRef.current;
       dropdownProgress.set(
         withTiming(
           0,
@@ -295,6 +279,7 @@ export function WorkoutEditorScreen({
     }
   }, [
     sessionDropdownOpen,
+    reducedMotion,
     dropdownProgress,
     handleDropdownExited,
   ]);
@@ -304,6 +289,7 @@ export function WorkoutEditorScreen({
   const [manualBtnScale] = useState(() => new Animated.Value(1));
 
   const animateModePress = (scaleVal: Animated.Value) => {
+    if (reducedMotion) return;
     Animated.sequence([
       Animated.timing(scaleVal, {
         toValue: 0.94,
@@ -594,7 +580,6 @@ export function WorkoutEditorScreen({
 
   const handleSelectLiveMode = () => {
     if (entryMode === 'live') return;
-    triggerSmoothTransition();
     animateModePress(liveBtnScale);
     setEntryMode('live');
     setEditingWorkoutId(null);
@@ -604,7 +589,6 @@ export function WorkoutEditorScreen({
 
   const handleSelectManualMode = () => {
     if (entryMode === 'manual') return;
-    triggerSmoothTransition();
     animateModePress(manualBtnScale);
     setEntryMode('manual');
     setEditingWorkoutId(null);
@@ -1452,8 +1436,8 @@ export function WorkoutEditorScreen({
               {entryMode === 'live' ? (
                 <Reanimated.View
                   key="live-content"
-                  entering={FadeIn.duration(280)}
-                  exiting={FadeOut.duration(180)}
+                  entering={safeEntering(reducedMotion, FadeIn.duration(280))}
+                  exiting={safeExiting(reducedMotion, FadeOut.duration(180))}
                   style={styles.landingLiveArea}
                   pointerEvents={sessionDropdownOpen ? 'none' : 'auto'}
                 >
@@ -1478,8 +1462,8 @@ export function WorkoutEditorScreen({
               ) : (
                 <Reanimated.View
                   key="manual-content"
-                  entering={FadeIn.duration(280)}
-                  exiting={FadeOut.duration(180)}
+                  entering={safeEntering(reducedMotion, FadeIn.duration(280))}
+                  exiting={safeExiting(reducedMotion, FadeOut.duration(180))}
                   style={styles.landingManualArea}
                   pointerEvents={sessionDropdownOpen ? 'none' : 'auto'}
                 >
@@ -1514,8 +1498,8 @@ export function WorkoutEditorScreen({
                 {isLandingEditMode ? (
                   <Reanimated.View
                     key="edit-existing-btn"
-                    entering={FadeIn.duration(220)}
-                    exiting={FadeOut.duration(140)}
+                    entering={safeEntering(reducedMotion, FadeIn.duration(220))}
+                    exiting={safeExiting(reducedMotion, FadeOut.duration(140))}
                     style={styles.landingActionBtnAnimatedWrap}
                   >
                     <TouchableOpacity
@@ -1532,8 +1516,8 @@ export function WorkoutEditorScreen({
                 ) : entryMode === 'live' ? (
                   <Reanimated.View
                     key="live-btn"
-                    entering={FadeIn.duration(220)}
-                    exiting={FadeOut.duration(140)}
+                    entering={safeEntering(reducedMotion, FadeIn.duration(220))}
+                    exiting={safeExiting(reducedMotion, FadeOut.duration(140))}
                     style={styles.landingActionBtnAnimatedWrap}
                   >
                     <TouchableOpacity
@@ -1549,8 +1533,8 @@ export function WorkoutEditorScreen({
                 ) : (
                   <Reanimated.View
                     key="manual-add-btn"
-                    entering={FadeIn.duration(220)}
-                    exiting={FadeOut.duration(140)}
+                    entering={safeEntering(reducedMotion, FadeIn.duration(220))}
+                    exiting={safeExiting(reducedMotion, FadeOut.duration(140))}
                     style={styles.landingActionBtnAnimatedWrap}
                   >
                     <TouchableOpacity
@@ -1805,6 +1789,10 @@ export function WorkoutEditorScreen({
           }}
           customSessionOpen={customSessionOpen}
           onOpenCustomSessionInput={() => setCustomSessionOpen(true)}
+          onCloseCustomSessionInput={() => {
+            setCustomSessionOpen(false);
+            setCustomSessionText('');
+          }}
           customSessionText={customSessionText}
           onChangeCustomSessionText={setCustomSessionText}
           onSubmitCustomSessionFromPicker={() => {
@@ -1838,8 +1826,8 @@ export function WorkoutEditorScreen({
         {/* Üstten Yeşil Çerçeveli Başarı Bildirimi */}
         {saveNoticeVisible && (
           <Reanimated.View
-            entering={FadeInUp.duration(220)}
-            exiting={FadeOutUp.duration(180)}
+            entering={safeEntering(reducedMotion, FadeInUp.duration(220))}
+            exiting={safeExiting(reducedMotion, FadeOutUp.duration(180))}
             style={styles.saveNoticeBannerWrap}
             pointerEvents="box-none"
           >

@@ -14,10 +14,11 @@ import {
 import Reanimated, {
   Easing as ReanimatedEasing,
   FadeInUp,
-  FadeOutUp,
+  useReducedMotion,
 } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 
+import { safeEntering } from '@/lib/motion';
 import { formatTrDate } from '@/lib/rpe';
 import { fastLowerTR } from '@/lib/tr-text';
 import { formatVolume, workoutSetCount, workoutVolume } from '@/lib/volume';
@@ -49,6 +50,7 @@ export type WorkoutSessionModalsProps = {
   onCloseSessionPicker: () => void;
   customSessionOpen: boolean;
   onOpenCustomSessionInput: () => void;
+  onCloseCustomSessionInput?: () => void;
   customSessionText: string;
   onChangeCustomSessionText: (text: string) => void;
   onSubmitCustomSessionFromPicker: () => void;
@@ -78,6 +80,7 @@ export function WorkoutSessionModals({
   onCloseSessionPicker,
   customSessionOpen,
   onOpenCustomSessionInput,
+  onCloseCustomSessionInput,
   customSessionText,
   onChangeCustomSessionText,
   onSubmitCustomSessionFromPicker,
@@ -99,6 +102,7 @@ export function WorkoutSessionModals({
   onCloseDayWorkoutPicker,
   onSelectExistingWorkout,
 }: WorkoutSessionModalsProps) {
+  const reducedMotion = useReducedMotion();
   const activeSessionLower = fastLowerTR(selectedSessionType);
 
   return (
@@ -114,12 +118,73 @@ export function WorkoutSessionModals({
         >
           <Pressable style={styles.sessionPickerModalBackdrop} onPress={onCloseSessionPicker}>
             <Pressable style={styles.sessionPickerCard} onPress={(e) => e.stopPropagation()}>
-              <View style={styles.sessionPickerHeader}>
-                <Text style={styles.sessionPickerTitle}>Seans Türünü Değiştir</Text>
-                <Text style={styles.sessionPickerSubtitle}>
-                  Hedef kas grubunu güncellemek için listeden seçin
-                </Text>
+              <View style={styles.sessionPickerHeaderRow}>
+                <View style={styles.sessionPickerHeaderTextCol}>
+                  <Text style={styles.sessionPickerTitle}>Seans Türünü Değiştir</Text>
+                  <Text style={styles.sessionPickerSubtitle}>
+                    Hedef kas grubunu güncellemek için listeden seçin
+                  </Text>
+                </View>
+
+                <TouchableOpacity
+                  style={[
+                    styles.sessionPickerAddCustomBtn,
+                    customSessionOpen && styles.sessionPickerAddCustomBtnActive,
+                  ]}
+                  onPress={() => {
+                    if (customSessionOpen) {
+                      onCloseCustomSessionInput?.();
+                    } else {
+                      onOpenCustomSessionInput();
+                    }
+                  }}
+                  activeOpacity={0.75}
+                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                >
+                  <Text
+                    style={[
+                      styles.sessionPickerAddCustomBtnText,
+                      customSessionOpen && styles.sessionPickerAddCustomBtnTextActive,
+                    ]}
+                  >
+                    {customSessionOpen ? 'Vazgeç' : '+ Özel Seans'}
+                  </Text>
+                </TouchableOpacity>
               </View>
+
+              {customSessionOpen ? (
+                <Reanimated.View
+                  entering={safeEntering(
+                    reducedMotion,
+                    FadeInUp.duration(180).easing(
+                      ReanimatedEasing.out(ReanimatedEasing.cubic)
+                    )
+                  )}
+                  style={styles.dropdownCustomBox}
+                >
+                  <TextInput
+                    style={styles.dropdownCustomInput}
+                    placeholder="Özel seans adı (örn: Omuz)..."
+                    placeholderTextColor="#64748B"
+                    value={customSessionText}
+                    onChangeText={onChangeCustomSessionText}
+                    returnKeyType="done"
+                    onSubmitEditing={onSubmitCustomSessionFromPicker}
+                    autoFocus
+                  />
+                  <TouchableOpacity
+                    style={[
+                      styles.dropdownCustomBtn,
+                      !customSessionText.trim() && styles.dropdownCustomBtnDisabled,
+                    ]}
+                    onPress={onSubmitCustomSessionFromPicker}
+                    disabled={!customSessionText.trim()}
+                    activeOpacity={0.75}
+                  >
+                    <Text style={styles.dropdownCustomBtnText}>Ekle</Text>
+                  </TouchableOpacity>
+                </Reanimated.View>
+              ) : null}
 
               <ScrollView
                 style={styles.sessionPickerScroll}
@@ -130,37 +195,6 @@ export function WorkoutSessionModals({
                 keyboardShouldPersistTaps="handled"
                 bounces={true}
               >
-                {customSessionOpen ? (
-                  <Reanimated.View
-                    entering={FadeInUp.duration(180).easing(
-                      ReanimatedEasing.out(ReanimatedEasing.cubic)
-                    )}
-                    style={[styles.dropdownCustomBox, styles.dropdownItemBorder]}
-                  >
-                    <TextInput
-                      style={styles.dropdownCustomInput}
-                      placeholder="Özel seans adı (örn: Omuz)..."
-                      placeholderTextColor="#64748B"
-                      value={customSessionText}
-                      onChangeText={onChangeCustomSessionText}
-                      returnKeyType="done"
-                      onSubmitEditing={onSubmitCustomSessionFromPicker}
-                      autoFocus
-                    />
-                    <TouchableOpacity
-                      style={[
-                        styles.dropdownCustomBtn,
-                        !customSessionText.trim() && styles.dropdownCustomBtnDisabled,
-                      ]}
-                      onPress={onSubmitCustomSessionFromPicker}
-                      disabled={!customSessionText.trim()}
-                      activeOpacity={0.75}
-                    >
-                      <Text style={styles.dropdownCustomBtnText}>Ekle</Text>
-                    </TouchableOpacity>
-                  </Reanimated.View>
-                ) : null}
-
                 {availableSessionTypes.map((type, index) => {
                   const info = getSessionInfo(type);
                   const typeLower = fastLowerTR(type);
@@ -177,15 +211,7 @@ export function WorkoutSessionModals({
                   const isLast = index === availableSessionTypes.length - 1;
 
                   return (
-                    <Reanimated.View
-                      key={`picker-${type}`}
-                      entering={FadeInUp.delay(Math.min(index * 24, 200))
-                        .duration(180)
-                        .easing(ReanimatedEasing.out(ReanimatedEasing.cubic))}
-                      exiting={FadeOutUp.duration(110).easing(
-                        ReanimatedEasing.in(ReanimatedEasing.cubic)
-                      )}
-                    >
+                    <View key={`picker-${type}`}>
                       <View
                         style={[
                           styles.dropdownItemRow,
@@ -261,7 +287,7 @@ export function WorkoutSessionModals({
                           </TouchableOpacity>
                         ) : null}
                       </View>
-                    </Reanimated.View>
+                    </View>
                   );
                 })}
               </ScrollView>
@@ -527,9 +553,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    padding: 8,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.08)',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    backgroundColor: 'rgba(139, 92, 246, 0.06)',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.08)',
   },
   dropdownCustomInput: {
     flex: 1,
@@ -587,6 +615,43 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(255, 255, 255, 0.07)',
     gap: 3,
+  },
+  sessionPickerHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 18,
+    paddingTop: 16,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.07)',
+  },
+  sessionPickerHeaderTextCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: 3,
+  },
+  sessionPickerAddCustomBtn: {
+    flexShrink: 0,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    backgroundColor: 'rgba(168, 85, 247, 0.14)',
+    borderWidth: 1.2,
+    borderColor: 'rgba(192, 132, 252, 0.6)',
+  },
+  sessionPickerAddCustomBtnActive: {
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    borderColor: 'rgba(255, 255, 255, 0.18)',
+  },
+  sessionPickerAddCustomBtnText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#E9D5FF',
+  },
+  sessionPickerAddCustomBtnTextActive: {
+    color: '#CBD5E1',
   },
   sessionPickerTitle: {
     fontSize: 16,

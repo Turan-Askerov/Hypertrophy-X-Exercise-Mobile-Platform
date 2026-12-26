@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
-  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -16,6 +15,7 @@ import Reanimated, {
   FadeOut,
   interpolateColor,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withTiming,
   ZoomIn,
@@ -35,6 +35,7 @@ import {
   getExpertExercisePickerContext,
 } from '@/lib/exercise-picker-bridge';
 import { getSessionCatalogCandidates } from '@/lib/expert-recommendation';
+import { safeEntering, safeExiting } from '@/lib/motion';
 import { fastLowerTR } from '@/lib/tr-text';
 import { getUserErrorMessage } from '@/lib/user-error';
 import { getWorkoutDraftStore } from '@/lib/workout-draft';
@@ -178,6 +179,7 @@ const ExerciseCatalogRow = React.memo(function ExerciseCatalogRow({
 
 export default function AddExerciseScreen() {
   const router = useRouter();
+  const reducedMotion = useReducedMotion();
   const { showToast } = useFeedback();
   const params = useLocalSearchParams<{
     mode?: string;
@@ -321,13 +323,18 @@ export default function AddExerciseScreen() {
   const selectionProgress = useSharedValue(isConfirmActive ? 1 : 0);
 
   useEffect(() => {
+    const target = isConfirmActive ? 1 : 0;
+    if (reducedMotion) {
+      selectionProgress.set(target);
+      return;
+    }
     selectionProgress.set(
-      withTiming(isConfirmActive ? 1 : 0, {
+      withTiming(target, {
         duration: 220,
         easing: ReanimatedEasing.bezier(0.25, 0.1, 0.25, 1),
       })
     );
-  }, [isConfirmActive, selectionProgress]);
+  }, [isConfirmActive, reducedMotion, selectionProgress]);
 
   const animatedBtnStyle = useAnimatedStyle(() => {
     const progress = selectionProgress.get();
@@ -567,7 +574,7 @@ export default function AddExerciseScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right', 'bottom']}>
-      <Reanimated.View entering={FadeIn.duration(220)} style={styles.container}>
+      <View style={styles.container}>
         {/* Başlık ve Geri */}
         <View style={styles.header}>
           <TouchableOpacity
@@ -716,9 +723,8 @@ export default function AddExerciseScreen() {
             initialNumToRender={16}
             maxToRenderPerBatch={12}
             windowSize={7}
-            removeClippedSubviews={Platform.OS === 'android'}
             ListEmptyComponent={
-              <Reanimated.View entering={FadeInUp.duration(200)}>
+              <Reanimated.View entering={safeEntering(reducedMotion, FadeInUp.duration(200))}>
                 <EmptyState
                   title="Egzersiz bulunamadı"
                   description="Arama kriterinize uygun bir hareket mevcut değil."
@@ -767,8 +773,8 @@ export default function AddExerciseScreen() {
                 {isConfirmActive ? (
                   <Reanimated.View
                     key="active"
-                    entering={FadeIn.duration(200)}
-                    exiting={FadeOut.duration(150)}
+                    entering={safeEntering(reducedMotion, FadeIn.duration(200))}
+                    exiting={safeExiting(reducedMotion, FadeOut.duration(150))}
                     style={styles.confirmContentRow}
                   >
                     <Text style={styles.confirmBtnTextActive}>
@@ -780,7 +786,7 @@ export default function AddExerciseScreen() {
                           ? `delta-${addedCount}-${removedCount}`
                           : `count-${selectedExercises.length}`
                       }
-                      entering={ZoomIn.duration(180)}
+                      entering={safeEntering(reducedMotion, ZoomIn.duration(180))}
                       style={styles.confirmCountBadge}
                     >
                       <Text style={styles.confirmCountBadgeText}>
@@ -791,8 +797,8 @@ export default function AddExerciseScreen() {
                 ) : (
                   <Reanimated.View
                     key="idle"
-                    entering={FadeIn.duration(200)}
-                    exiting={FadeOut.duration(150)}
+                    entering={safeEntering(reducedMotion, FadeIn.duration(200))}
+                    exiting={safeExiting(reducedMotion, FadeOut.duration(150))}
                     style={styles.confirmContentRow}
                   >
                     <Text style={styles.confirmBtnTextDisabled}>
@@ -804,7 +810,7 @@ export default function AddExerciseScreen() {
             </TouchableOpacity>
           </View>
         )}
-      </Reanimated.View>
+      </View>
     </SafeAreaView>
   );
 }

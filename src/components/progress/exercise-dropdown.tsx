@@ -225,7 +225,6 @@ export const ExerciseDropdown = React.memo(function ExerciseDropdown({
           bounces={false}
           overScrollMode="always"
           scrollEventThrottle={32}
-          removeClippedSubviews={Platform.OS === 'android'}
           onScroll={handleScroll}
         >
           {visibleRows.map((row) => {

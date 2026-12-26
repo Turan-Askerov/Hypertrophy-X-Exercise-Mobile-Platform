@@ -8,7 +8,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import Animated, { Easing, FadeIn, FadeOut, ZoomIn } from 'react-native-reanimated';
+import Animated, { Easing, FadeIn, FadeOut, useReducedMotion, ZoomIn } from 'react-native-reanimated';
 
 import {
   formatCategoryTr,
@@ -22,6 +22,7 @@ import {
   getExerciseFormTips,
 } from '@/lib/exercise-info';
 import type { ExerciseMediaAsset } from '@/lib/exercise-media';
+import { safeEntering, safeExiting } from '@/lib/motion';
 import type { Exercise } from '@/types/exercise';
 
 export interface ExerciseDemoModalProps {
@@ -37,6 +38,7 @@ export const ExerciseDemoModal = memo(function ExerciseDemoModal({
   media,
   onClose,
 }: ExerciseDemoModalProps) {
+  const reducedMotion = useReducedMotion();
   const title = exercise?.name || fallbackName || 'Egzersiz';
   const analysis = exercise?.analysis;
   const categoryInfo = formatCategoryTr(exercise?.category);
@@ -81,8 +83,8 @@ export const ExerciseDemoModal = memo(function ExerciseDemoModal({
       <View style={styles.root}>
         {/* Backdrop */}
         <Animated.View
-          entering={FadeIn.duration(180)}
-          exiting={FadeOut.duration(140)}
+          entering={safeEntering(reducedMotion, FadeIn.duration(180))}
+          exiting={safeExiting(reducedMotion, FadeOut.duration(140))}
           style={styles.backdrop}
         >
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
@@ -90,8 +92,11 @@ export const ExerciseDemoModal = memo(function ExerciseDemoModal({
 
         {/* Centered Panel */}
         <Animated.View
-          entering={ZoomIn.duration(220).easing(Easing.bezier(0.16, 1, 0.3, 1))}
-          exiting={FadeOut.duration(130)}
+          entering={safeEntering(
+            reducedMotion,
+            ZoomIn.duration(220).easing(Easing.bezier(0.16, 1, 0.3, 1))
+          )}
+          exiting={safeExiting(reducedMotion, FadeOut.duration(130))}
           style={styles.card}
         >
           {/* Header */}

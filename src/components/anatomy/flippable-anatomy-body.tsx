@@ -3,19 +3,19 @@ import { StyleSheet, View } from 'react-native';
 import Body from 'react-native-body-highlighter';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
-  runOnJS,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import type { AnatomyBodyPartEntry } from '@/lib/anatomy-map';
 
 const ANATOMY_COLORS = ['#E8833A', '#E64532'] as const;
 const SPRING_CONFIG = {
-  damping: 18,
-  stiffness: 170,
-  mass: 0.75,
+  duration: 360,
+  dampingRatio: 0.85,
 };
 
 export interface FlippableAnatomyBodyProps {
@@ -46,18 +46,19 @@ export const FlippableAnatomyBody = React.memo(function FlippableAnatomyBody({
   onSideChange,
   onTap,
 }: FlippableAnatomyBodyProps) {
+  const reducedMotion = useReducedMotion();
   const rotationY = useSharedValue(side === 'back' ? 180 : 0);
   const startRotationY = useSharedValue(side === 'back' ? 180 : 0);
 
   useEffect(() => {
     const target = side === 'back' ? 180 : 0;
-    const currentNorm = ((rotationY.value % 360) + 360) % 360;
+    const currentNorm = ((rotationY.get() % 360) + 360) % 360;
     const currentSide: 'front' | 'back' =
       currentNorm > 90 && currentNorm < 270 ? 'back' : 'front';
     if (currentSide !== side) {
-      rotationY.value = withSpring(target, SPRING_CONFIG);
+      rotationY.set(reducedMotion ? target : withSpring(target, SPRING_CONFIG));
     }
-  }, [rotationY, side]);
+  }, [reducedMotion, rotationY, side]);
 
   const notifySide = (next: 'front' | 'back') => {
     onSideChange?.(next);
@@ -68,20 +69,20 @@ export const FlippableAnatomyBody = React.memo(function FlippableAnatomyBody({
     .activeOffsetX([-8, 8])
     .failOffsetY([-12, 12])
     .onStart(() => {
-      startRotationY.value = rotationY.value;
+      startRotationY.set(rotationY.get());
     })
     .onUpdate((e) => {
       const dragSpan = Math.max(60, width * 0.8);
-      rotationY.value = startRotationY.value + (e.translationX / dragSpan) * 180;
+      rotationY.set(startRotationY.get() + (e.translationX / dragSpan) * 180);
     })
     .onEnd((e) => {
-      const projected = rotationY.value + e.velocityX * 0.08;
+      const projected = rotationY.get() + e.velocityX * 0.08;
       const snapped = Math.round(projected / 180) * 180;
       const norm = ((snapped % 360) + 360) % 360;
       const nextSide: 'front' | 'back' = norm === 180 ? 'back' : 'front';
-      rotationY.value = withSpring(snapped, SPRING_CONFIG);
+      rotationY.set(reducedMotion ? snapped : withSpring(snapped, SPRING_CONFIG));
       if (onSideChange) {
-        runOnJS(notifySide)(nextSide);
+        scheduleOnRN(notifySide, nextSide);
       }
     });
 
@@ -90,7 +91,7 @@ export const FlippableAnatomyBody = React.memo(function FlippableAnatomyBody({
     .maxDuration(250)
     .onEnd((_e, success) => {
       if (success && onTap) {
-        runOnJS(onTap)();
+        scheduleOnRN(onTap);
       }
     });
 
@@ -99,7 +100,7 @@ export const FlippableAnatomyBody = React.memo(function FlippableAnatomyBody({
     : panGesture;
 
   const frontStyle = useAnimatedStyle(() => {
-    const norm = ((rotationY.value % 360) + 360) % 360;
+    const norm = ((rotationY.get() % 360) + 360) % 360;
     const isFrontVisible = norm <= 90 || norm >= 270;
     return {
       opacity: isFrontVisible ? 1 : 0,
@@ -108,7 +109,7 @@ export const FlippableAnatomyBody = React.memo(function FlippableAnatomyBody({
   });
 
   const backStyle = useAnimatedStyle(() => {
-    const norm = ((rotationY.value % 360) + 360) % 360;
+    const norm = ((rotationY.get() % 360) + 360) % 360;
     const isBackVisible = norm > 90 && norm < 270;
     const backAngle = norm + 180;
     return {

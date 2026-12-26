@@ -1,19 +1,27 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
-  Animated,
   Modal,
-  PanResponder,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 
-import { Radius, Spacing } from '@/constants/theme';
 import { FutureDateModal } from '@/components/ui/alert-panels';
+import {
+  CalendarMonthPager,
+  type CalendarMonthPagerHandle,
+} from '@/components/ui/calendar-month-pager';
+import { Radius, Spacing } from '@/constants/theme';
+import {
+  addMonths,
+  buildMonthRange,
+  buildMonthSlots42,
+  chunkIntoWeeks,
+} from '@/lib/calendar-months';
 
 export type WorkoutCalendarModalProps = {
   visible: boolean;
@@ -27,7 +35,12 @@ export type WorkoutCalendarModalProps = {
 function CalendarIcon({ size = 18, color = '#C084FC' }: { size?: number; color?: string }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
-      <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+      <Path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="2"
+        d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
+      />
     </Svg>
   );
 }
@@ -41,16 +54,9 @@ function formatMonthTR(yearMonth: string): string {
   return `${months[m - 1]} ${y}`;
 }
 
-type ModalCalendarRuntimeState = {
-  isAnimating: boolean;
-  viewMonth: string;
-  minMonth?: string;
-  maxMonth: string;
-};
-
 const EMPTY_DATE_SET = new Set<string>();
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-const modalCalendarStateByAnim = new WeakMap<Animated.Value, ModalCalendarRuntimeState>();
+const WEEKDAYS = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
 
 export function WorkoutCalendarModal({
   visible,
@@ -60,6 +66,9 @@ export function WorkoutCalendarModal({
   onSelect,
   onClose,
 }: WorkoutCalendarModalProps) {
+  const reducedMotion = useReducedMotion();
+  const pagerRef = useRef<CalendarMonthPagerHandle>(null);
+
   const todayIso = useMemo(() => {
     const d = new Date();
     const y = d.getFullYear();
@@ -89,299 +98,125 @@ export function WorkoutCalendarModal({
     return validMin;
   }, [minDateIso, selectedDate]);
 
-  const [viewMonth, setViewMonth] = useState<string>(() => {
-    const initial = selectedDate && ISO_DATE_PATTERN.test(selectedDate)
-      ? selectedDate.slice(0, 7)
-      : maxMonth;
-    return initial > maxMonth ? maxMonth : initial;
+  const months = useMemo(() => {
+    const effectiveMin = minMonth ?? addMonths(maxMonth, -24);
+    return buildMonthRange(effectiveMin, maxMonth);
+  }, [minMonth, maxMonth]);
+
+  const resolveIndexForMonth = useCallback(
+    (month: string) => {
+      const idx = months.indexOf(month);
+      if (idx >= 0) return idx;
+      if (month < months[0]) return 0;
+      return Math.max(0, months.length - 1);
+    },
+    [months]
+  );
+
+  const [activeMonthIndex, setActiveMonthIndex] = useState<number>(() => {
+    const initial =
+      selectedDate && ISO_DATE_PATTERN.test(selectedDate) ? selectedDate.slice(0, 7) : maxMonth;
+    const clamped = initial > maxMonth ? maxMonth : initial;
+    return resolveIndexForMonth(clamped);
   });
-
-  if (minMonth && viewMonth < minMonth) {
-    setViewMonth(minMonth);
-  } else if (viewMonth > maxMonth) {
-    setViewMonth(maxMonth);
-  }
-
-  const canGoPrev = !minMonth || viewMonth > minMonth;
-  const canGoNext = viewMonth < maxMonth;
-
   const [futureModalOpen, setFutureModalOpen] = useState(false);
 
-  // Ay geçişinde yumuşak kayma (slide) ve opasite animasyonları
-  const [slideAnim] = useState(() => new Animated.Value(0));
-  const [opacityAnim] = useState(() => new Animated.Value(1));
-
-  // Modal her açıldığında seçili aya odaklan
   const [prevVisible, setPrevVisible] = useState(visible);
   if (visible !== prevVisible) {
     setPrevVisible(visible);
     if (visible) {
-      const targetMonth = selectedDate && ISO_DATE_PATTERN.test(selectedDate)
-        ? selectedDate.slice(0, 7)
-        : maxMonth;
+      const targetMonth =
+        selectedDate && ISO_DATE_PATTERN.test(selectedDate) ? selectedDate.slice(0, 7) : maxMonth;
       const clampedTarget =
         minMonth && targetMonth < minMonth
           ? minMonth
           : targetMonth > maxMonth
             ? maxMonth
             : targetMonth;
-      setViewMonth(clampedTarget);
-      slideAnim.setValue(0);
-      opacityAnim.setValue(1);
+      setActiveMonthIndex(resolveIndexForMonth(clampedTarget));
     }
   }
 
-  useEffect(() => {
-    const prev = modalCalendarStateByAnim.get(slideAnim);
-    modalCalendarStateByAnim.set(slideAnim, {
-      isAnimating: visible ? (prev?.isAnimating ?? false) : false,
-      viewMonth,
-      minMonth,
-      maxMonth,
-    });
-  }, [slideAnim, visible, viewMonth, minMonth, maxMonth]);
+  const safeIndex = Math.max(0, Math.min(months.length - 1, activeMonthIndex));
+  const viewMonth = months[safeIndex] ?? maxMonth;
+  const canGoPrev = safeIndex > 0;
+  const canGoNext = safeIndex < months.length - 1;
 
-  const changeMonth = (direction: 1 | -1) => {
-    const st = modalCalendarStateByAnim.get(slideAnim);
-    if (st?.isAnimating) return;
-    const curMonth = st?.viewMonth ?? viewMonth;
-    const curMin = st?.minMonth ?? minMonth;
-    const curMax = st?.maxMonth ?? maxMonth;
-    if (direction === -1 && curMin && curMonth <= curMin) return;
-    if (direction === 1 && curMonth >= curMax) return;
+  const handlePrev = useCallback(() => {
+    const nextIdx = Math.max(0, safeIndex - 1);
+    if (nextIdx === safeIndex) return;
+    setActiveMonthIndex(nextIdx);
+    pagerRef.current?.scrollToIndex(nextIdx);
+  }, [safeIndex]);
 
-    modalCalendarStateByAnim.set(slideAnim, {
-      isAnimating: true,
-      viewMonth: curMonth,
-      minMonth: curMin,
-      maxMonth: curMax,
-    });
+  const handleNext = useCallback(() => {
+    const nextIdx = Math.min(months.length - 1, safeIndex + 1);
+    if (nextIdx === safeIndex) return;
+    setActiveMonthIndex(nextIdx);
+    pagerRef.current?.scrollToIndex(nextIdx);
+  }, [months.length, safeIndex]);
 
-    Animated.parallel([
-      Animated.timing(slideAnim, {
-        toValue: direction === 1 ? -65 : 65,
-        duration: 120,
-        useNativeDriver: Platform.OS !== 'web',
-      }),
-      Animated.timing(opacityAnim, {
-        toValue: 0.1,
-        duration: 120,
-        useNativeDriver: Platform.OS !== 'web',
-      }),
-    ]).start(() => {
-      setViewMonth((cur) => {
-        const [y, m] = cur.split('-').map(Number);
-        const target = new Date(y, m - 1 + direction, 1);
-        const tY = target.getFullYear();
-        const tM = String(target.getMonth() + 1).padStart(2, '0');
-        const next = `${tY}-${tM}`;
-        if (curMin && next < curMin) return curMin;
-        if (next > curMax) return curMax;
-        return next;
-      });
+  const renderMonth = useCallback(
+    (yearMonth: string) => {
+      const weeks = chunkIntoWeeks(buildMonthSlots42(yearMonth));
+      return (
+        <View style={styles.calGrid}>
+          {weeks.map((week, weekIdx) => (
+            <View key={`week-${yearMonth}-${weekIdx}`} style={styles.calWeekRow}>
+              {week.map((dayNum, dayIdx) => {
+                if (dayNum === null) {
+                  return (
+                    <View key={`blank-${weekIdx}-${dayIdx}`} style={styles.calCellCol}>
+                      <View style={styles.calCell} />
+                    </View>
+                  );
+                }
 
-      slideAnim.setValue(direction === 1 ? 65 : -65);
+                const dStr = String(dayNum).padStart(2, '0');
+                const dateIso = `${yearMonth}-${dStr}`;
+                const isToday = dateIso === todayIso;
+                const hasWorkout = workoutDatesSet.has(dateIso);
+                const isSelected = dateIso === selectedDate;
 
-      Animated.parallel([
-        Animated.timing(slideAnim, {
-          toValue: 0,
-          duration: 180,
-          useNativeDriver: Platform.OS !== 'web',
-        }),
-        Animated.timing(opacityAnim, {
-          toValue: 1,
-          duration: 180,
-          useNativeDriver: Platform.OS !== 'web',
-        }),
-      ]).start(() => {
-        const latest = modalCalendarStateByAnim.get(slideAnim);
-        if (latest) {
-          latest.isAnimating = false;
-        }
-      });
-    });
-  };
+                return (
+                  <View key={dateIso} style={styles.calCellCol}>
+                    <TouchableOpacity
+                      style={[styles.calCell, isSelected && styles.calCellSelected]}
+                      activeOpacity={0.75}
+                      onPress={() => {
+                        if (dateIso > todayIso) {
+                          setFutureModalOpen(true);
+                          return;
+                        }
+                        onSelect(dateIso);
+                        onClose();
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.calCellText,
+                          isSelected && styles.calCellTextSelected,
+                          isToday && !isSelected && styles.calCellTextToday,
+                        ]}
+                      >
+                        {dayNum}
+                      </Text>
 
-  const handlePrev = () => changeMonth(-1);
-  const handleNext = () => changeMonth(1);
-
-  // Parmakla Kaydırma (Horizontal Swipe PanResponder)
-  const [panResponder] = useState(() =>
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_, gestureState) => {
-        return (
-          Math.abs(gestureState.dx) > 12 &&
-          Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.5
-        );
-      },
-      onPanResponderMove: (_, gestureState) => {
-        const st = modalCalendarStateByAnim.get(slideAnim);
-        if (st?.isAnimating) return;
-        const allowPrev = !st?.minMonth || st.viewMonth > st.minMonth;
-        const allowNext = !st || st.viewMonth < st.maxMonth;
-        if ((gestureState.dx > 0 && !allowPrev) || (gestureState.dx < 0 && !allowNext)) {
-          slideAnim.setValue(Math.max(-18, Math.min(18, gestureState.dx * 0.12)));
-          opacityAnim.setValue(1);
-          return;
-        }
-        slideAnim.setValue(gestureState.dx * 0.7);
-        const op = Math.max(0.3, 1 - Math.abs(gestureState.dx) / 250);
-        opacityAnim.setValue(op);
-      },
-      onPanResponderRelease: (_, gestureState) => {
-        const st = modalCalendarStateByAnim.get(slideAnim);
-        if (st?.isAnimating) return;
-        const curMonth = st?.viewMonth ?? viewMonth;
-        const curMin = st?.minMonth;
-        const curMax = st?.maxMonth ?? maxMonth;
-        const allowPrev = !curMin || curMonth > curMin;
-        const allowNext = curMonth < curMax;
-        const { dx, vx } = gestureState;
-
-        if ((dx < -35 || vx < -0.3) && allowNext) {
-          modalCalendarStateByAnim.set(slideAnim, {
-            isAnimating: true,
-            viewMonth: curMonth,
-            minMonth: curMin,
-            maxMonth: curMax,
-          });
-          Animated.parallel([
-            Animated.timing(slideAnim, {
-              toValue: -80,
-              duration: 110,
-              useNativeDriver: Platform.OS !== 'web',
-            }),
-            Animated.timing(opacityAnim, {
-              toValue: 0.1,
-              duration: 110,
-              useNativeDriver: Platform.OS !== 'web',
-            }),
-          ]).start(() => {
-            setViewMonth((cur) => {
-              const [y, m] = cur.split('-').map(Number);
-              const target = new Date(y, m, 1);
-              const tY = target.getFullYear();
-              const tM = String(target.getMonth() + 1).padStart(2, '0');
-              const next = `${tY}-${tM}`;
-              return next > curMax ? curMax : next;
-            });
-            slideAnim.setValue(80);
-            Animated.parallel([
-              Animated.timing(slideAnim, {
-                toValue: 0,
-                duration: 180,
-                useNativeDriver: Platform.OS !== 'web',
-              }),
-              Animated.timing(opacityAnim, {
-                toValue: 1,
-                duration: 180,
-                useNativeDriver: Platform.OS !== 'web',
-              }),
-            ]).start(() => {
-              const latest = modalCalendarStateByAnim.get(slideAnim);
-              if (latest) {
-                latest.isAnimating = false;
-              }
-            });
-          });
-        } else if ((dx > 35 || vx > 0.3) && allowPrev) {
-          modalCalendarStateByAnim.set(slideAnim, {
-            isAnimating: true,
-            viewMonth: curMonth,
-            minMonth: curMin,
-            maxMonth: curMax,
-          });
-          Animated.parallel([
-            Animated.timing(slideAnim, {
-              toValue: 80,
-              duration: 110,
-              useNativeDriver: Platform.OS !== 'web',
-            }),
-            Animated.timing(opacityAnim, {
-              toValue: 0.1,
-              duration: 110,
-              useNativeDriver: Platform.OS !== 'web',
-            }),
-          ]).start(() => {
-            setViewMonth((cur) => {
-              const [y, m] = cur.split('-').map(Number);
-              const target = new Date(y, m - 2, 1);
-              const tY = target.getFullYear();
-              const tM = String(target.getMonth() + 1).padStart(2, '0');
-              const next = `${tY}-${tM}`;
-              return curMin && next < curMin ? curMin : next;
-            });
-            slideAnim.setValue(-80);
-            Animated.parallel([
-              Animated.timing(slideAnim, {
-                toValue: 0,
-                duration: 180,
-                useNativeDriver: Platform.OS !== 'web',
-              }),
-              Animated.timing(opacityAnim, {
-                toValue: 1,
-                duration: 180,
-                useNativeDriver: Platform.OS !== 'web',
-              }),
-            ]).start(() => {
-              const latest = modalCalendarStateByAnim.get(slideAnim);
-              if (latest) {
-                latest.isAnimating = false;
-              }
-            });
-          });
-        } else {
-          Animated.parallel([
-            Animated.timing(slideAnim, {
-              toValue: 0,
-              duration: 140,
-              useNativeDriver: Platform.OS !== 'web',
-            }),
-            Animated.timing(opacityAnim, {
-              toValue: 1,
-              duration: 140,
-              useNativeDriver: Platform.OS !== 'web',
-            }),
-          ]).start();
-        }
-      },
-    })
+                      <View style={styles.calDotsContainer}>
+                        {hasWorkout && !isSelected && <View style={styles.calWorkoutDot} />}
+                        {isToday && !isSelected && <View style={styles.calTodayDot} />}
+                      </View>
+                    </TouchableOpacity>
+                  </View>
+                );
+              })}
+            </View>
+          ))}
+        </View>
+      );
+    },
+    [onClose, onSelect, selectedDate, todayIso, workoutDatesSet]
   );
-
-  const calendarCells = useMemo(() => {
-    const [y, m] = viewMonth.split('-').map(Number);
-    const firstDayIndex = (new Date(y, m - 1, 1).getDay() + 6) % 7;
-    const daysInMonth = new Date(y, m, 0).getDate();
-
-    const cells: ({
-      dateIso: string;
-      dayNum: number;
-      isToday: boolean;
-      hasWorkout: boolean;
-    } | null)[] = [];
-
-    for (let i = 0; i < firstDayIndex; i++) {
-      cells.push(null);
-    }
-
-    for (let d = 1; d <= daysInMonth; d++) {
-      const dStr = String(d).padStart(2, '0');
-      const mStr = String(m).padStart(2, '0');
-      const dateIso = `${y}-${mStr}-${dStr}`;
-      cells.push({
-        dateIso,
-        dayNum: d,
-        isToday: dateIso === todayIso,
-        hasWorkout: workoutDatesSet.has(dateIso),
-      });
-    }
-
-    while (cells.length % 7 !== 0) {
-      cells.push(null);
-    }
-
-    return cells;
-  }, [viewMonth, todayIso, workoutDatesSet]);
 
   if (!visible) return null;
 
@@ -389,7 +224,7 @@ export function WorkoutCalendarModal({
     <Modal
       visible={visible}
       transparent
-      animationType="fade"
+      animationType={reducedMotion ? 'none' : 'fade'}
       onRequestClose={onClose}
       statusBarTranslucent
     >
@@ -437,73 +272,21 @@ export function WorkoutCalendarModal({
 
           {/* Hafta Günleri */}
           <View style={styles.calWeekdaysRow}>
-            {['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'].map((wName) => (
-              <Text key={wName} style={styles.calWeekdayName}>
-                {wName}
-              </Text>
+            {WEEKDAYS.map((wName) => (
+              <View key={wName} style={styles.calWeekdayCol}>
+                <Text style={styles.calWeekdayName}>{wName}</Text>
+              </View>
             ))}
           </View>
 
-          {/* Günler Grid (Yumuşak Kayma Animasyonu ve Parmakla Kaydırma Alanı) */}
-          <View style={styles.calGridContainer}>
-            <Animated.View
-              {...panResponder.panHandlers}
-              style={[
-                styles.calGrid,
-                {
-                  transform: [{ translateX: slideAnim }],
-                  opacity: opacityAnim,
-                },
-              ]}
-            >
-              {calendarCells.map((cell, idx) => {
-                if (!cell) {
-                  return <View key={`blank-${idx}`} style={styles.calCell} />;
-                }
-
-                const isSelected = cell.dateIso === selectedDate;
-
-                return (
-                  <TouchableOpacity
-                    key={cell.dateIso}
-                    style={[
-                      styles.calCell,
-                      isSelected && styles.calCellSelected,
-                    ]}
-                    activeOpacity={0.75}
-                    onPress={() => {
-                      if (cell.dateIso > todayIso) {
-                        setFutureModalOpen(true);
-                        return;
-                      }
-                      onSelect(cell.dateIso);
-                      onClose();
-                    }}
-                  >
-                    <Text
-                      style={[
-                        styles.calCellText,
-                        isSelected && styles.calCellTextSelected,
-                        cell.isToday && !isSelected && styles.calCellTextToday,
-                      ]}
-                    >
-                      {cell.dayNum}
-                    </Text>
-
-                    {/* Antrenman Yapılan Günler: YEŞİL nokta. Bugün: MOR nokta */}
-                    <View style={styles.calDotsContainer}>
-                      {cell.hasWorkout && !isSelected && (
-                        <View style={styles.calWorkoutDot} />
-                      )}
-                      {cell.isToday && !isSelected && (
-                        <View style={styles.calTodayDot} />
-                      )}
-                    </View>
-                  </TouchableOpacity>
-                );
-              })}
-            </Animated.View>
-          </View>
+          {/* Haftalık Program tarzı yatay paging FlatList */}
+          <CalendarMonthPager
+            ref={pagerRef}
+            months={months}
+            initialIndex={safeIndex}
+            onIndexChange={setActiveMonthIndex}
+            renderMonth={renderMonth}
+          />
 
           {/* Hızlı Seçim Butonları (Bugün / Dün) */}
           <View style={styles.calFooter}>
@@ -555,10 +338,7 @@ export function WorkoutCalendarModal({
       </Pressable>
 
       {futureModalOpen ? (
-        <FutureDateModal
-          visible
-          onClose={() => setFutureModalOpen(false)}
-        />
+        <FutureDateModal visible onClose={() => setFutureModalOpen(false)} />
       ) : null}
     </Modal>
   );
@@ -621,17 +401,6 @@ const styles = StyleSheet.create({
     color: '#94A3B8',
     marginTop: 2,
   },
-  calCloseBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    borderWidth: 1,
-    backgroundColor: 'rgba(239, 68, 68, 0.12)',
-    borderColor: 'rgba(239, 68, 68, 0.35)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
   calNav: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -672,28 +441,35 @@ const styles = StyleSheet.create({
     width: '100%',
     marginBottom: 6,
   },
+  calWeekdayCol: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   calWeekdayName: {
-    width: '14.2857%',
     textAlign: 'center',
     fontSize: 11,
     fontWeight: '700',
     color: '#64748B',
   },
-  calGridContainer: {
-    overflow: 'hidden',
-    width: '100%',
-  },
   calGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
     width: '100%',
   },
-  calCell: {
-    width: '14.2857%',
-    height: 38,
+  calWeekRow: {
+    flexDirection: 'row',
+    width: '100%',
+  },
+  calCellCol: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     marginVertical: 2,
+  },
+  calCell: {
+    width: 36,
+    height: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
     position: 'relative',
   },
   calCellSelected: {
@@ -727,13 +503,13 @@ const styles = StyleSheet.create({
     width: 4.5,
     height: 4.5,
     borderRadius: 2.5,
-    backgroundColor: '#10B981', // Yeşil (Antrenman yapılan gün)
+    backgroundColor: '#10B981',
   },
   calTodayDot: {
     width: 4.5,
     height: 4.5,
     borderRadius: 2.5,
-    backgroundColor: '#C084FC', // Mor (Bugün)
+    backgroundColor: '#C084FC',
   },
   calFooter: {
     flexDirection: 'row',

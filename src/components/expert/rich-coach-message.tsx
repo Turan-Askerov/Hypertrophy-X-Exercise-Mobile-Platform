@@ -33,6 +33,7 @@ import Svg, {
   Stop,
 } from 'react-native-svg';
 
+import { safeEntering } from '@/lib/motion';
 import {
   buildProgramProposalFingerprint,
   parseCoachMessage,
@@ -317,11 +318,10 @@ function ParagraphRenderer({
       {lineParts.map((lineText, idx) => (
         <Reanimated.View
           key={`pl-${idx}`}
-          entering={
-            reducedMotion
-              ? FadeIn.duration(140)
-              : FadeInDown.duration(300).easing(STREAM_EASE_OUT)
-          }
+          entering={safeEntering(
+            reducedMotion,
+            FadeInDown.duration(300).easing(STREAM_EASE_OUT)
+          )}
         >
           <InlineRunsText
             runs={parseInlineRuns(lineText)}
@@ -365,11 +365,10 @@ function BulletListRenderer({
         return (
           <Reanimated.View
             key={`bl-${idx}`}
-            entering={
-              reducedMotion
-                ? FadeIn.duration(150)
-                : FadeInDown.duration(300).easing(STREAM_EASE_OUT)
-            }
+            entering={safeEntering(
+              reducedMotion,
+              FadeInDown.duration(300).easing(STREAM_EASE_OUT)
+            )}
           >
             {row}
           </Reanimated.View>
@@ -412,11 +411,10 @@ function OrderedListRenderer({
         return (
           <Reanimated.View
             key={`ol-${idx}`}
-            entering={
-              reducedMotion
-                ? FadeIn.duration(150)
-                : FadeInDown.duration(280).easing(STREAM_EASE_OUT)
-            }
+            entering={safeEntering(
+              reducedMotion,
+              FadeInDown.duration(280).easing(STREAM_EASE_OUT)
+            )}
           >
             {row}
           </Reanimated.View>
@@ -1021,11 +1019,10 @@ function TableRenderer({
             return (
               <Reanimated.View
                 key={`tr-${rowIdx}`}
-                entering={
-                  reducedMotion
-                    ? FadeIn.duration(140)
-                    : FadeIn.duration(260).easing(STREAM_EASE_OUT)
-                }
+                entering={safeEntering(
+                  reducedMotion,
+                  FadeIn.duration(260).easing(STREAM_EASE_OUT)
+                )}
               >
                 {rowNode}
               </Reanimated.View>
@@ -1137,16 +1134,15 @@ function AnimatedBlockSlot({
   reducedMotion: boolean;
   children: React.ReactNode;
 }) {
-  if (!shouldAnimate) {
+  if (!shouldAnimate || reducedMotion) {
     return <View>{children}</View>;
   }
   return (
     <Reanimated.View
-      entering={
-        reducedMotion
-          ? FadeIn.duration(160)
-          : FadeInDown.duration(340).easing(STREAM_EASE_OUT)
-      }
+      entering={safeEntering(
+        reducedMotion,
+        FadeInDown.duration(340).easing(STREAM_EASE_OUT)
+      )}
     >
       {children}
     </Reanimated.View>

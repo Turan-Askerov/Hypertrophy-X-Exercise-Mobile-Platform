@@ -1,8 +1,10 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import Reanimated, { FadeInUp, FadeOutUp } from 'react-native-reanimated';
+import Reanimated, { FadeInUp, FadeOutUp, useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Line, Path } from 'react-native-svg';
+
+import { safeEntering, safeExiting } from '@/lib/motion';
 
 export type TopNeonToastTone = 'success' | 'error' | 'warning' | 'info';
 
@@ -91,6 +93,7 @@ export function TopNeonToast({
   onDismiss,
 }: TopNeonToastProps) {
   const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
 
   if (!visible || !message) return null;
 
@@ -98,8 +101,8 @@ export function TopNeonToast({
 
   return (
     <Reanimated.View
-      entering={FadeInUp.duration(220)}
-      exiting={FadeOutUp.duration(180)}
+      entering={safeEntering(reducedMotion, FadeInUp.duration(220))}
+      exiting={safeExiting(reducedMotion, FadeOutUp.duration(180))}
       style={[styles.wrap, { top: Math.max(12, insets.top + 8) }]}
       pointerEvents="box-none"
     >

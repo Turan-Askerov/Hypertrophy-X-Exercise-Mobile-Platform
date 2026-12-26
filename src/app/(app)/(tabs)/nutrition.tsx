@@ -2,7 +2,6 @@ import React, { useCallback, useDeferredValue, useMemo, useState } from 'react';
 import {
   Keyboard,
   KeyboardAvoidingView,
-  LayoutChangeEvent,
   Platform,
   ScrollView,
   StyleSheet,
@@ -28,6 +27,7 @@ import { WeekStripPager } from '@/components/nutrition/week-strip-pager';
 import { NutritionSaveSuccessModal } from '@/components/ui/alert-panels';
 import { useNutrition } from '@/hooks/use-nutrition';
 import { useUser } from '@/hooks/use-user';
+import { resolveNutritionMinDateIso } from '@/lib/calendar-months';
 import {
   EMPTY_NUTRITION_LOG,
   MAX_MACRO_LIMITS,
@@ -70,22 +70,14 @@ export default function NutritionScreen() {
     notes: '',
   });
 
-  const [weekStripWidth, setWeekStripWidth] = useState<number>(() =>
-    Math.max(280, windowWidth - 32)
-  );
-
-  const handleWeekContainerLayout = useCallback(
-    (e: LayoutChangeEvent) => {
-      const w = e.nativeEvent.layout.width;
-      if (w > 0 && Math.abs(w - weekStripWidth) > 1) {
-        setWeekStripWidth(w);
-      }
-    },
-    [weekStripWidth]
-  );
-
   // Hedef Değerler (Kullanıcı verilerine göre BMR / TDEE hesabı)
   const targets = useMemo(() => calculateNutritionTargets(user), [user]);
+
+  // Takvim ve hafta şeridi alt sınırı: kayıt tarihi veya en eski beslenme kaydı
+  const nutritionMinDateIso = useMemo(
+    () => resolveNutritionMinDateIso(user?.created_at, logMap.keys(), todayIso),
+    [user?.created_at, logMap, todayIso]
+  );
 
   // Gerçek ardışık beslenme gün serisi
   const nutritionStreak = useMemo(
@@ -246,14 +238,14 @@ export default function NutritionScreen() {
             </View>
           </View>
 
-          {/* ─── 2. Hafta Günleri Çubuğu (5 Haftalık Pencere, 0 JS Worklet) ─── */}
+          {/* ─── 2. Hafta Günleri Çubuğu (Sabit İndeksli Sanallaştırılmış Pager) ─── */}
           <WeekStripPager
             selectedDate={selectedDate}
             todayIso={todayIso}
+            minDateIso={nutritionMinDateIso}
             logMap={logMap}
             minCalories={targets.minCalories}
-            width={weekStripWidth}
-            onContainerLayout={handleWeekContainerLayout}
+            estimatedWidth={Math.max(280, Math.floor(windowWidth - 32))}
             onSelectDate={handleSelectWeekday}
           />
 
@@ -353,6 +345,7 @@ export default function NutritionScreen() {
             visible={showDatePicker}
             selectedDate={selectedDate}
             todayIso={todayIso}
+            minDateIso={nutritionMinDateIso}
             logMap={logMap}
             minCalories={targets.minCalories}
             onSelect={(newDate) => {

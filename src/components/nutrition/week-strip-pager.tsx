@@ -1,24 +1,29 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  LayoutChangeEvent,
+  Animated,
+  FlatList,
+  type LayoutChangeEvent,
+  type ListRenderItemInfo,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
-  ViewStyle,
+  type ViewStyle,
 } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 
+import { buildWeekRange } from '@/lib/calendar-months';
 import {
   getMondayIso,
-  getMondayWeekdayIndex,
   getWeekDaysFromMonday,
-  offsetIsoDate,
 } from '@/lib/nutrition';
 import type { NutritionLog } from '@/types/nutrition';
 
-const WEEK_WINDOW_OFFSETS = [-2, -1, 0, 1, 2] as const;
-const WEEK_ANCHOR_INDEX = 2;
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const SMOOTH_SCROLL_MAX_DISTANCE = 8;
 
 type WeekDayStatusKind = 'success' | 'warning' | 'today' | 'dashed';
 
@@ -95,6 +100,9 @@ type WeekStripPageProps = {
   logMap: Map<string, NutritionLog>;
   minCalories: number;
   width: number;
+  pageIndex: number;
+  scrollX: Animated.Value;
+  reducedMotion: boolean;
   onSelect: (dateStr: string) => void;
 };
 
@@ -105,6 +113,9 @@ const WeekStripPage = React.memo(function WeekStripPage({
   logMap,
   minCalories,
   width,
+  pageIndex,
+  scrollX,
+  reducedMotion,
   onSelect,
 }: WeekStripPageProps) {
   const days = useMemo(
@@ -112,9 +123,9 @@ const WeekStripPage = React.memo(function WeekStripPage({
     [mondayIso, activeDateInPage, todayIso]
   );
 
-  return (
+  const rowContent = (
     <View style={[styles.weekRow, { width }]}>
-      {days.map((item, dayIdx) => {
+      {days.map((item) => {
         const log = logMap.get(item.date);
         const cal = log?.calories || 0;
         const hasLog = cal > 0 || (log?.protein || 0) > 0;
@@ -128,7 +139,7 @@ const WeekStripPage = React.memo(function WeekStripPage({
 
         return (
           <WeekDayCell
-            key={dayIdx}
+            key={item.date}
             date={item.date}
             label={item.label}
             dayNum={item.dayNum}
@@ -140,105 +151,230 @@ const WeekStripPage = React.memo(function WeekStripPage({
       })}
     </View>
   );
+
+  if (reducedMotion || width <= 0) {
+    return <View style={{ width }}>{rowContent}</View>;
+  }
+
+  const inputRange = [(pageIndex - 1) * width, pageIndex * width, (pageIndex + 1) * width];
+  const opacity = scrollX.interpolate({
+    inputRange,
+    outputRange: [0.45, 1, 0.45],
+    extrapolate: 'clamp',
+  });
+  const scale = scrollX.interpolate({
+    inputRange,
+    outputRange: [0.96, 1, 0.96],
+    extrapolate: 'clamp',
+  });
+
+  return (
+    <View style={{ width }}>
+      <Animated.View style={{ opacity, transform: [{ scale }] }}>{rowContent}</Animated.View>
+    </View>
+  );
 });
 
 export type WeekStripPagerProps = {
   selectedDate: string;
   todayIso: string;
+  minDateIso?: string;
   logMap: Map<string, NutritionLog>;
   minCalories: number;
-  width: number;
-  onContainerLayout: (e: LayoutChangeEvent) => void;
+  estimatedWidth: number;
   onSelectDate: (dateStr: string) => void;
 };
 
 /**
- * 5 haftalık (35 hücre) yatay sayfalama çubuğu — sıfır JS worklet maliyeti.
+ * Kayıt tarihinden (veya en eski kayıttan) bugünün haftasına kadar kısıtlanmış,
+ * sabit indeksli, sanallaştırılmış yatay tarih şeridi.
+ * - Kaydırma yalnızca haftaları gezdirir; alt pano kullanıcı güne dokunduğunda güncellenir.
+ * - Kayan pencere/teleport olmadığı için yanlış hafta rakamları asla sıçramaz.
+ * - "Haftalık Program" ve Takvim modalıyla aynı native Animated.event interpolasyonu.
  */
 export const WeekStripPager = React.memo(function WeekStripPager({
   selectedDate,
   todayIso,
+  minDateIso,
   logMap,
   minCalories,
-  width,
-  onContainerLayout,
+  estimatedWidth,
   onSelectDate,
 }: WeekStripPagerProps) {
-  const weekScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  const selectedMonday = getMondayIso(selectedDate);
-  const weekdayIdx = getMondayWeekdayIndex(selectedDate);
-  const [anchorMonday, setAnchorMonday] = useState<string>(() => selectedMonday);
+  const reducedMotion = useReducedMotion();
+  const listRef = useRef<FlatList<string>>(null);
 
-  const pages = useMemo(
-    () => WEEK_WINDOW_OFFSETS.map((off) => offsetIsoDate(anchorMonday, off * 7)),
-    [anchorMonday]
+  const todayMonday = useMemo(() => getMondayIso(todayIso), [todayIso]);
+  const selectedMonday = getMondayIso(selectedDate);
+  const minMonday = useMemo(() => {
+    if (minDateIso && ISO_DATE_PATTERN.test(minDateIso)) {
+      const m = getMondayIso(minDateIso);
+      return m > todayMonday ? todayMonday : m;
+    }
+    return todayMonday;
+  }, [minDateIso, todayMonday]);
+
+  const weeks = useMemo(() => {
+    const start = selectedMonday < minMonday ? selectedMonday : minMonday;
+    const end = selectedMonday > todayMonday ? selectedMonday : todayMonday;
+    return buildWeekRange(start, end);
+  }, [minMonday, selectedMonday, todayMonday]);
+
+  const [mountInitialIndex] = useState<number>(() => {
+    const idx = weeks.indexOf(selectedMonday);
+    return idx >= 0 ? idx : Math.max(0, weeks.length - 1);
+  });
+
+  const initialWidth = Math.max(280, Math.floor(estimatedWidth));
+  const [pageWidth, setPageWidth] = useState<number>(initialWidth);
+  const pageWidthRef = useRef(pageWidth);
+  const currentIndexRef = useRef(mountInitialIndex);
+  const prevSelectedMondayRef = useRef(selectedMonday);
+  const prevWeeksStartRef = useRef(weeks[0]);
+  const [scrollX] = useState(() => new Animated.Value(mountInitialIndex * initialWidth));
+
+  const handleLayout = useCallback(
+    (e: LayoutChangeEvent) => {
+      const measured = Math.floor(e.nativeEvent.layout.width);
+      if (measured <= 0 || Math.abs(measured - pageWidthRef.current) <= 1) return;
+      pageWidthRef.current = measured;
+      setPageWidth(measured);
+      const offset = currentIndexRef.current * measured;
+      scrollX.setValue(offset);
+      requestAnimationFrame(() => {
+        listRef.current?.scrollToOffset({
+          offset,
+          animated: false,
+        });
+      });
+    },
+    [scrollX]
   );
 
-  const rawPageIdx = pages.indexOf(selectedMonday);
+  // Dışarıdan tarih seçildiğinde (Tarih Seçimi modalı veya grafik barı) aktif haftaya hizala
   useEffect(() => {
-    if (rawPageIdx === -1) {
-      setAnchorMonday(selectedMonday);
+    const weeksShifted = prevWeeksStartRef.current !== weeks[0];
+    const selectedChanged = prevSelectedMondayRef.current !== selectedMonday;
+    prevWeeksStartRef.current = weeks[0];
+    prevSelectedMondayRef.current = selectedMonday;
+
+    if (!selectedChanged && !weeksShifted) return;
+
+    const targetIdx = weeks.indexOf(selectedMonday);
+    if (targetIdx < 0) return;
+    if (!weeksShifted && targetIdx === currentIndexRef.current) return;
+
+    const shouldAnimate =
+      !reducedMotion &&
+      !weeksShifted &&
+      Math.abs(targetIdx - currentIndexRef.current) <= SMOOTH_SCROLL_MAX_DISTANCE;
+
+    currentIndexRef.current = targetIdx;
+    const offset = targetIdx * pageWidthRef.current;
+    if (!shouldAnimate) {
+      scrollX.setValue(offset);
     }
-  }, [rawPageIdx, selectedMonday]);
-
-  const resolvedPageIdx = rawPageIdx >= 0 ? rawPageIdx : WEEK_ANCHOR_INDEX;
-
-  useEffect(() => {
-    if (width <= 0) return;
-    weekScrollRef.current?.scrollTo({
-      x: resolvedPageIdx * width,
-      animated: false,
+    listRef.current?.scrollToOffset({
+      offset,
+      animated: shouldAnimate,
     });
-  }, [resolvedPageIdx, width, anchorMonday]);
+    if (weeksShifted) {
+      const raf = requestAnimationFrame(() => {
+        listRef.current?.scrollToOffset({
+          offset,
+          animated: false,
+        });
+      });
+      return () => cancelAnimationFrame(raf);
+    }
+  }, [reducedMotion, scrollX, selectedMonday, weeks]);
+
+  const handleScroll = useMemo(
+    () =>
+      Animated.event([{ nativeEvent: { contentOffset: { x: scrollX } } }], {
+        useNativeDriver: Platform.OS !== 'web',
+      }),
+    [scrollX]
+  );
 
   const handleMomentumScrollEnd = useCallback(
-    (e: { nativeEvent: { contentOffset: { x: number } } }) => {
-      if (width <= 0) return;
-      const offsetX = e.nativeEvent.contentOffset.x;
-      const snappedIdx = Math.max(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (pageWidthRef.current <= 0 || weeks.length === 0) return;
+      const x = e.nativeEvent.contentOffset.x;
+      const nextIndex = Math.max(
         0,
-        Math.min(pages.length - 1, Math.round(offsetX / width))
+        Math.min(weeks.length - 1, Math.round(x / pageWidthRef.current))
       );
-      if (snappedIdx === resolvedPageIdx) return;
-
-      const targetMonday = pages[snappedIdx];
-      const nextDate = offsetIsoDate(targetMonday, weekdayIdx);
-      if (snappedIdx === 0 || snappedIdx === pages.length - 1) {
-        setAnchorMonday(targetMonday);
-      }
-      onSelectDate(nextDate);
+      currentIndexRef.current = nextIndex;
     },
-    [width, pages, resolvedPageIdx, weekdayIdx, onSelectDate]
+    [weeks.length]
+  );
+
+  const keyExtractor = useCallback((mondayIso: string) => mondayIso, []);
+
+  const getItemLayout = useCallback(
+    (_data: ArrayLike<string> | null | undefined, index: number) => ({
+      length: pageWidth,
+      offset: pageWidth * index,
+      index,
+    }),
+    [pageWidth]
+  );
+
+  const renderItem = useCallback(
+    ({ item, index }: ListRenderItemInfo<string>) => (
+      <WeekStripPage
+        mondayIso={item}
+        activeDateInPage={item === selectedMonday ? selectedDate : null}
+        todayIso={todayIso}
+        logMap={logMap}
+        minCalories={minCalories}
+        width={pageWidth}
+        pageIndex={index}
+        scrollX={scrollX}
+        reducedMotion={reducedMotion}
+        onSelect={onSelectDate}
+      />
+    ),
+    [
+      logMap,
+      minCalories,
+      onSelectDate,
+      pageWidth,
+      reducedMotion,
+      scrollX,
+      selectedDate,
+      selectedMonday,
+      todayIso,
+    ]
   );
 
   return (
-    <View style={styles.weekContainer} onLayout={onContainerLayout}>
-      <ScrollView
-        ref={weekScrollRef}
+    <View style={styles.weekContainer} onLayout={handleLayout}>
+      <Animated.FlatList
+        ref={listRef}
+        data={weeks}
+        extraData={renderItem}
+        keyExtractor={keyExtractor}
+        renderItem={renderItem}
+        getItemLayout={getItemLayout}
+        initialScrollIndex={weeks.length > 0 ? mountInitialIndex : undefined}
         horizontal
-        pagingEnabled={true}
-        decelerationRate="fast"
+        pagingEnabled
+        scrollEnabled={weeks.length > 1}
+        decelerationRate="normal"
         showsHorizontalScrollIndicator={false}
-        nestedScrollEnabled={true}
-        directionalLockEnabled={true}
+        nestedScrollEnabled
+        directionalLockEnabled
         overScrollMode="never"
         scrollEventThrottle={16}
-        contentOffset={{ x: resolvedPageIdx * width, y: 0 }}
+        windowSize={3}
+        initialNumToRender={3}
+        maxToRenderPerBatch={2}
+        removeClippedSubviews={false}
+        onScroll={handleScroll}
         onMomentumScrollEnd={handleMomentumScrollEnd}
-      >
-        {pages.map((mondayIso) => (
-          <WeekStripPage
-            key={mondayIso}
-            mondayIso={mondayIso}
-            activeDateInPage={mondayIso === selectedMonday ? selectedDate : null}
-            todayIso={todayIso}
-            logMap={logMap}
-            minCalories={minCalories}
-            width={width}
-            onSelect={onSelectDate}
-          />
-        ))}
-      </ScrollView>
+      />
     </View>
   );
 });
