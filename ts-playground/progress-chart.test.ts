@@ -1,10 +1,18 @@
 import assert from "node:assert/strict";
 import {
   buildImprovementGroups,
+  buildIntegerAxisTicks,
+  buildPerformanceSeries,
   buildWeightAxisTicks,
+  calculateSessionPerformance,
+  calculateSetEstimated1RM,
   filterChartPointsByPeriod,
+  getProgressChartTypeLabel,
   getProgressPeriodLabel,
+  pickChartXAxisIndices,
+  PROGRESS_CHART_TYPE_OPTIONS,
   PROGRESS_PERIOD_OPTIONS,
+  PROGRESS_SINGLE_SCREEN_PERIOD_OPTIONS,
   resolveImprovementGroupId,
   subtractCalendarMonths,
   weightToChartY,
@@ -129,6 +137,98 @@ assert.deepEqual(
 );
 assert.deepEqual(filterChartPointsByPeriod([], "3months"), []);
 
+// 11. Tek ekran grafik yeni seçenekler & 6 Aylık filtreleme
+assert.deepEqual(PROGRESS_SINGLE_SCREEN_PERIOD_OPTIONS, [
+  { value: "3months", label: "3 Aylık" },
+  { value: "6months", label: "6 Aylık" },
+  { value: "yearly", label: "Yıllık" },
+]);
+assert.deepEqual(PROGRESS_CHART_TYPE_OPTIONS, [
+  { value: "weight", label: "Ağırlık – Zaman" },
+  { value: "weight-reps", label: "Ağırlık + Tekrar" },
+  { value: "performance", label: "Performans – Zaman" },
+]);
+assert.equal(getProgressPeriodLabel("6months"), "6 Aylık");
+assert.equal(getProgressChartTypeLabel("weight"), "Ağırlık – Zaman");
+assert.equal(getProgressChartTypeLabel("weight-reps"), "Ağırlık + Tekrar");
+assert.equal(getProgressChartTypeLabel("performance"), "Performans – Zaman");
+
+const timeline6m = [
+  makePoint(2026, 4, 15),  // 6 ay sınırından önce (15 May)
+  makePoint(2026, 5, 7),   // Tam 6 ay sınırı (7 Haz)
+  makePoint(2026, 8, 10),
+  makePoint(2026, 11, 7),  // En son seans (7 Ara)
+];
+assert.deepEqual(
+  filterChartPointsByPeriod(timeline6m, "6months").map((p) => p.id),
+  ["2026-06-07", "2026-09-10", "2026-12-07"]
+);
+
+// 12. Tam sayı Y ekseni ölçeği (sıfır ondalık, min/max kapsayıcı)
+const intWeightScale = buildIntegerAxisTicks([70, 82.5, 92.5], 20, 84, {
+  maxTicks: 4,
+  minGapPx: 22,
+  minFloor: 0,
+});
+assert.ok(intWeightScale.minVal <= 70);
+assert.ok(intWeightScale.maxVal >= 93);
+for (const tick of intWeightScale.ticks) {
+  assert.ok(Number.isInteger(tick.val), `Tick tam sayı olmalı: ${tick.val}`);
+  assert.ok(!tick.label.includes(".") && !tick.label.includes(","));
+}
+
+const intLightScale = buildIntegerAxisTicks([6, 7.5, 10.5], 20, 84, {
+  maxTicks: 4,
+  minGapPx: 22,
+  minFloor: 0,
+});
+assert.ok(intLightScale.minVal <= 6);
+assert.ok(intLightScale.maxVal >= 11);
+for (const tick of intLightScale.ticks) {
+  assert.ok(Number.isInteger(tick.val));
+}
+
+const intRepsScale = buildIntegerAxisTicks([8, 10, 12], 128, 66, {
+  maxTicks: 4,
+  minGapPx: 20,
+  minFloor: 0,
+});
+assert.ok(intRepsScale.minVal <= 8);
+assert.ok(intRepsScale.maxVal >= 12);
+for (const tick of intRepsScale.ticks) {
+  assert.ok(Number.isInteger(tick.val));
+}
+
+const intRepsWideScale = buildIntegerAxisTicks([6, 15], 128, 66, {
+  maxTicks: 4,
+  minGapPx: 20,
+  minFloor: 0,
+});
+assert.ok(intRepsWideScale.minVal <= 6);
+assert.ok(intRepsWideScale.maxVal >= 15);
+for (const tick of intRepsWideScale.ticks) {
+  assert.ok(Number.isInteger(tick.val));
+}
+
+const intSingleScale = buildIntegerAxisTicks([65], 18, 152, {
+  maxTicks: 5,
+  minGapPx: 24,
+  minFloor: 0,
+});
+assert.deepEqual(
+  intSingleScale.ticks.map((t) => t.val),
+  [70, 65, 60]
+);
+
+// 13. X ekseni çakışmasız tarih indeksleri
+assert.deepEqual(pickChartXAxisIndices(0, 4), []);
+assert.deepEqual(pickChartXAxisIndices(1, 4), [0]);
+assert.deepEqual(pickChartXAxisIndices(3, 4), [0, 1, 2]);
+assert.deepEqual(pickChartXAxisIndices(4, 4), [0, 1, 2, 3]);
+assert.deepEqual(pickChartXAxisIndices(7, 4), [0, 2, 4, 6]);
+assert.deepEqual(pickChartXAxisIndices(16, 4), [0, 5, 10, 15]);
+assert.deepEqual(pickChartXAxisIndices(30, 4), [0, 10, 19, 29]);
+
 // 10. Tüm güç artışlarını kas grubuna göre ayırma & gruplama
 assert.equal(resolveImprovementGroupId("Göğüs", "Barbell Bench Press"), "chest");
 assert.equal(resolveImprovementGroupId("Kanat", "Pull Ups"), "back");
@@ -175,5 +275,83 @@ assert.deepEqual(
   ]
 );
 assert.deepEqual(buildImprovementGroups([]), []);
+
+// 14. Performans – Zaman algoritması (Epley e1RM + vücut ağırlığı fallback)
+assert.equal(calculateSetEstimated1RM(0, 10), 0);
+assert.equal(calculateSetEstimated1RM(80, 0), 0);
+assert.equal(calculateSetEstimated1RM(-10, 5), 0);
+assert.equal(calculateSetEstimated1RM(100, 1), 100);
+assert.ok(Math.abs(calculateSetEstimated1RM(80, 8) - 101.33333333333333) < 1e-6);
+assert.ok(Math.abs(calculateSetEstimated1RM(80, 10) - 106.66666666666667) < 1e-6);
+assert.equal(calculateSetEstimated1RM(60, 35), calculateSetEstimated1RM(60, 30));
+
+const perf80x8 = calculateSessionPerformance({
+  maxWeight: 80,
+  repsAtMaxWeight: 8,
+  sets: [{ set: 1, weight: 80, reps: 8 }],
+});
+const perf80x10 = calculateSessionPerformance({
+  maxWeight: 80,
+  repsAtMaxWeight: 10,
+  sets: [{ set: 1, weight: 80, reps: 10 }],
+});
+assert.equal(perf80x8.mode, "e1rm");
+assert.equal(perf80x8.score, 101);
+assert.equal(perf80x10.score, 107);
+assert.ok(perf80x10.score > perf80x8.score);
+
+const perfWarmup = calculateSessionPerformance({
+  maxWeight: 80,
+  repsAtMaxWeight: 8,
+  sets: [
+    { set: 1, weight: 40, reps: 12 },
+    { set: 2, weight: 80, reps: 8 },
+  ],
+});
+assert.equal(perfWarmup.score, 101);
+assert.equal(perfWarmup.bestSetIndex, 1);
+assert.equal(perfWarmup.totalVolume, 1120);
+
+const perfDecimal = calculateSessionPerformance({
+  maxWeight: 82.5,
+  repsAtMaxWeight: 7,
+  sets: [{ set: 1, weight: 82.5, reps: 7 }],
+});
+assert.ok(Number.isInteger(perfDecimal.score));
+assert.equal(perfDecimal.score, 102);
+
+const weightedSeries = buildPerformanceSeries([
+  { maxWeight: 80, repsAtMaxWeight: 8, sets: [{ set: 1, weight: 80, reps: 8 }] },
+  { maxWeight: 80, repsAtMaxWeight: 10, sets: [{ set: 1, weight: 80, reps: 10 }] },
+]);
+assert.equal(weightedSeries.mode, "e1rm");
+assert.equal(weightedSeries.unitLabel, "kg");
+assert.deepEqual(
+  weightedSeries.metrics.map((m) => m.score),
+  [101, 107]
+);
+
+const bodyweightSeries = buildPerformanceSeries([
+  {
+    maxWeight: 0,
+    repsAtMaxWeight: 12,
+    sets: [
+      { set: 1, weight: 0, reps: 12 },
+      { set: 2, weight: 0, reps: 10 },
+      { set: 3, weight: 0, reps: 9 },
+    ],
+  },
+]);
+assert.equal(bodyweightSeries.mode, "bodyweight-reps");
+assert.equal(bodyweightSeries.unitLabel, "tekrar");
+assert.equal(bodyweightSeries.metrics[0].score, 31);
+assert.equal(bodyweightSeries.metrics[0].bestSetIndex, 0);
+
+const mixedSeries = buildPerformanceSeries([
+  { maxWeight: 0, repsAtMaxWeight: 12, sets: [{ set: 1, weight: 0, reps: 12 }] },
+  { maxWeight: 10, repsAtMaxWeight: 8, sets: [{ set: 1, weight: 10, reps: 8 }] },
+]);
+assert.equal(mixedSeries.mode, "e1rm");
+assert.equal(mixedSeries.unitLabel, "kg");
 
 console.log("progress-chart testleri geçti ✅");

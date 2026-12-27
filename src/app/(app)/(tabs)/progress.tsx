@@ -15,20 +15,11 @@ import {
 import Reanimated, {
   Easing as ReanimatedEasing,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Svg, {
-  Circle,
-  Defs,
-  Line,
-  LinearGradient,
-  Path,
-  Rect,
-  Stop,
-  Text as SvgText,
-} from 'react-native-svg';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { AllImprovementsBottomSheetModal } from '@/components/progress/all-improvements-modal';
@@ -38,6 +29,7 @@ import {
   ChartAnalysisShimmer,
   InstagramShimmerCards,
 } from '@/components/progress/progress-shimmers';
+import { SingleScreenProgressChart } from '@/components/progress/single-screen-progress-chart';
 import {
   AlertCircleIcon,
   BarChartIcon,
@@ -63,17 +55,16 @@ import { buildPersonalRecordGroups, type PrGroupData } from '@/lib/personal-reco
 import {
   type DayChartSummary,
   type ImprovementCardData,
-  PROGRESS_PERIOD_OPTIONS,
-  buildWeightAxisTicks,
+  PROGRESS_CHART_TYPE_OPTIONS,
+  PROGRESS_SINGLE_SCREEN_PERIOD_OPTIONS,
+  buildPerformanceSeries,
   filterChartPointsByPeriod,
   formatCompactDateRange,
   formatFullDateStr,
-  generateAreaPath,
-  generateSmoothPath,
+  getProgressChartTypeLabel,
   getProgressPeriodLabel,
   parseChartDataFromApi,
   parseChartDataFromWorkouts,
-  weightToChartY,
 } from '@/lib/progress-chart';
 import { compareTR, fastLowerTR } from '@/lib/tr-text';
 import { getUserErrorInfo } from '@/lib/user-error';
@@ -83,9 +74,9 @@ import type { Workout } from '@/types/workout';
 const NATIVE_DRIVER = Platform.OS !== 'web';
 const MODIFIER_SUFFIX_RE =
   /\s*\((?:vücut ağırlığı|vucut agirligi|ağırlıklı|agirlikli|bodyweight|weighted)\)/gi;
-
 export default function ProgressScreen() {
   const { width } = useWindowDimensions();
+  const reducedMotion = useReducedMotion();
   const contentWidth = width - 32;
   const queryClient = useQueryClient();
 
@@ -140,65 +131,18 @@ export default function ProgressScreen() {
   const [menuMounted, setMenuMounted] = useState(false);
   const [menuAnim] = useState(() => new Animated.Value(0));
 
-  const openPeriodMenu = useCallback(() => {
-    setMenuMounted(true);
-    Animated.spring(menuAnim, {
-      toValue: 1,
-      friction: 8,
-      tension: 90,
-      useNativeDriver: NATIVE_DRIVER,
-    }).start();
-  }, [menuAnim]);
+  // Grafik Tipi Menüsü Animasyonu (Dönem menüsüyle birebir aynı geçiş)
+  const [chartTypeMenuMounted, setChartTypeMenuMounted] = useState(false);
+  const [chartTypeMenuAnim] = useState(() => new Animated.Value(0));
 
-  const closePeriodMenu = useCallback(
-    (onFinished?: () => void) => {
-      Animated.timing(menuAnim, {
-        toValue: 0,
-        duration: 160,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: NATIVE_DRIVER,
-      }).start(({ finished }) => {
-        if (finished) {
-          setMenuMounted(false);
-          onFinished?.();
-        }
-      });
-    },
-    [menuAnim]
-  );
-
-  const togglePeriodMenu = useCallback(() => {
-    if (menuMounted) {
-      closePeriodMenu();
-    } else {
-      openPeriodMenu();
-    }
-  }, [menuMounted, openPeriodMenu, closePeriodMenu]);
-
-  const [selectedPointIndex, setSelectedPointIndex] = useState<number | null>(null);
-  const periodBadgeLabel = getProgressPeriodLabel(period);
-  const chartScrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
-
-  const [showAllModal, setShowAllModal] = useState(false);
+  // Egzersiz Dropdown State'leri (menülerin birbirini kapatabilmesi için önce tanımlanır)
   const [isExerciseDropdownOpen, setIsExerciseDropdownOpen] = useState(false);
   const [exerciseDropdownMounted, setExerciseDropdownMounted] = useState(false);
   const [exerciseDropdownAnim] = useState(() => new Animated.Value(0));
+  const [exerciseDropdownTop, setExerciseDropdownTop] = useState<number>(154);
   const [isSearching, setIsSearching] = useState(false);
   const [exerciseSearchQuery, setExerciseSearchQuery] = useState('');
   const searchInputRef = useRef<React.ElementRef<typeof TextInput>>(null);
-
-  const openExerciseDropdown = useCallback(() => {
-    setExerciseDropdownMounted(true);
-    setIsExerciseDropdownOpen(true);
-    exerciseDropdownAnim.stopAnimation();
-    exerciseDropdownAnim.setValue(0);
-    Animated.timing(exerciseDropdownAnim, {
-      toValue: 1,
-      duration: 420,
-      easing: Easing.bezier(0.22, 1, 0.36, 1),
-      useNativeDriver: NATIVE_DRIVER,
-    }).start();
-  }, [exerciseDropdownAnim]);
 
   const closeExerciseDropdown = useCallback(
     (onFinished?: () => void) => {
@@ -221,6 +165,153 @@ export default function ProgressScreen() {
     },
     [exerciseDropdownAnim]
   );
+
+  const closeChartTypeMenu = useCallback(
+    (onFinished?: () => void) => {
+      if (reducedMotion) {
+        chartTypeMenuAnim.setValue(0);
+        setChartTypeMenuMounted(false);
+        onFinished?.();
+        return;
+      }
+      Animated.timing(chartTypeMenuAnim, {
+        toValue: 0,
+        duration: 160,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: NATIVE_DRIVER,
+      }).start(({ finished }) => {
+        if (finished) {
+          setChartTypeMenuMounted(false);
+          onFinished?.();
+        }
+      });
+    },
+    [chartTypeMenuAnim, reducedMotion]
+  );
+
+  const closePeriodMenu = useCallback(
+    (onFinished?: () => void) => {
+      if (reducedMotion) {
+        menuAnim.setValue(0);
+        setMenuMounted(false);
+        onFinished?.();
+        return;
+      }
+      Animated.timing(menuAnim, {
+        toValue: 0,
+        duration: 160,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: NATIVE_DRIVER,
+      }).start(({ finished }) => {
+        if (finished) {
+          setMenuMounted(false);
+          onFinished?.();
+        }
+      });
+    },
+    [menuAnim, reducedMotion]
+  );
+
+  const openPeriodMenu = useCallback(() => {
+    if (chartTypeMenuMounted) {
+      closeChartTypeMenu();
+    }
+    if (exerciseDropdownMounted) {
+      closeExerciseDropdown();
+    }
+    setMenuMounted(true);
+    if (reducedMotion) {
+      menuAnim.setValue(1);
+      return;
+    }
+    Animated.spring(menuAnim, {
+      toValue: 1,
+      friction: 8,
+      tension: 90,
+      useNativeDriver: NATIVE_DRIVER,
+    }).start();
+  }, [
+    chartTypeMenuMounted,
+    closeChartTypeMenu,
+    closeExerciseDropdown,
+    exerciseDropdownMounted,
+    menuAnim,
+    reducedMotion,
+  ]);
+
+  const togglePeriodMenu = useCallback(() => {
+    if (menuMounted) {
+      closePeriodMenu();
+    } else {
+      openPeriodMenu();
+    }
+  }, [menuMounted, openPeriodMenu, closePeriodMenu]);
+
+  const openChartTypeMenu = useCallback(() => {
+    if (menuMounted) {
+      closePeriodMenu();
+    }
+    if (exerciseDropdownMounted) {
+      closeExerciseDropdown();
+    }
+    setChartTypeMenuMounted(true);
+    if (reducedMotion) {
+      chartTypeMenuAnim.setValue(1);
+      return;
+    }
+    Animated.spring(chartTypeMenuAnim, {
+      toValue: 1,
+      friction: 8,
+      tension: 90,
+      useNativeDriver: NATIVE_DRIVER,
+    }).start();
+  }, [
+    chartTypeMenuAnim,
+    closeExerciseDropdown,
+    closePeriodMenu,
+    exerciseDropdownMounted,
+    menuMounted,
+    reducedMotion,
+  ]);
+
+  const toggleChartTypeMenu = useCallback(() => {
+    if (chartTypeMenuMounted) {
+      closeChartTypeMenu();
+    } else {
+      openChartTypeMenu();
+    }
+  }, [chartTypeMenuMounted, closeChartTypeMenu, openChartTypeMenu]);
+
+  const [selectedPointIndex, setSelectedPointIndex] = useState<number | null>(null);
+  const periodBadgeLabel = getProgressPeriodLabel(period);
+  const chartTypeBadgeLabel = getProgressChartTypeLabel(metric);
+
+  const [showAllModal, setShowAllModal] = useState(false);
+
+  const openExerciseDropdown = useCallback(() => {
+    if (menuMounted) {
+      closePeriodMenu();
+    }
+    if (chartTypeMenuMounted) {
+      closeChartTypeMenu();
+    }
+    setExerciseDropdownMounted(true);
+    setIsExerciseDropdownOpen(true);
+    exerciseDropdownAnim.stopAnimation();
+    exerciseDropdownAnim.setValue(0);
+    Animated.timing(exerciseDropdownAnim, {
+      toValue: 1,
+      duration: 420,
+      easing: Easing.bezier(0.22, 1, 0.36, 1),
+      useNativeDriver: NATIVE_DRIVER,
+    }).start();
+  }, [
+    chartTypeMenuMounted,
+    closeChartTypeMenu,
+    closePeriodMenu,
+    exerciseDropdownAnim,
+    menuMounted,
+  ]);
 
   const toggleExerciseDropdown = useCallback(() => {
     if (exerciseDropdownMounted) {
@@ -287,58 +378,38 @@ export default function ProgressScreen() {
     }));
   }, []);
 
-  // Grafik Hüzme Dolum & Node Seçimi Animasyonları
-  const [hxBeamProgress] = useState(() => new Animated.Value(1));
-  const [hxBeamOpacity] = useState(() => new Animated.Value(0));
-  const [nodePulseAnim] = useState(() => new Animated.Value(1));
+  // Seans Detay Panosu Geçiş Animasyonu
   const [nodePanoAnim] = useState(() => new Animated.Value(1));
 
-  const triggerNodeSelectAnimation = useCallback(() => {
-    nodePulseAnim.stopAnimation();
+  const triggerSoftPanoTransition = useCallback(() => {
     nodePanoAnim.stopAnimation();
-
-    nodePulseAnim.setValue(0.3);
-    nodePanoAnim.setValue(0);
-
-    Animated.parallel([
-      Animated.spring(nodePulseAnim, {
-        toValue: 1,
-        tension: 38,
-        friction: 7,
-        useNativeDriver: true,
-      }),
-      Animated.timing(nodePanoAnim, {
-        toValue: 1,
-        duration: 820,
-        easing: Easing.bezier(0.16, 1, 0.3, 1),
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, [nodePulseAnim, nodePanoAnim]);
-
-  const playHxBeamReveal = useCallback(() => {
-    hxBeamProgress.stopAnimation();
-    hxBeamOpacity.stopAnimation();
-
-    hxBeamProgress.setValue(0);
-    hxBeamOpacity.setValue(1);
-
-    Animated.timing(hxBeamProgress, {
+    if (reducedMotion) {
+      nodePanoAnim.setValue(1);
+      return;
+    }
+    nodePanoAnim.setValue(0.32);
+    Animated.timing(nodePanoAnim, {
       toValue: 1,
-      duration: 820,
+      duration: 280,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: NATIVE_DRIVER,
-    }).start(({ finished }) => {
-      if (finished) {
-        Animated.timing(hxBeamOpacity, {
-          toValue: 0,
-          duration: 160,
-          easing: Easing.out(Easing.quad),
-          useNativeDriver: NATIVE_DRIVER,
-        }).start();
-      }
-    });
-  }, [hxBeamProgress, hxBeamOpacity]);
+    }).start();
+  }, [nodePanoAnim, reducedMotion]);
+
+  const triggerNodeTapMicroTransition = useCallback(() => {
+    nodePanoAnim.stopAnimation();
+    if (reducedMotion) {
+      nodePanoAnim.setValue(1);
+      return;
+    }
+    nodePanoAnim.setValue(0.84);
+    Animated.timing(nodePanoAnim, {
+      toValue: 1,
+      duration: 140,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: NATIVE_DRIVER,
+    }).start();
+  }, [nodePanoAnim, reducedMotion]);
 
   // ─── Backend API Hook Entegrasyonu ───
   const {
@@ -599,6 +670,11 @@ export default function ProgressScreen() {
     [period, parsedChartSummaries]
   );
 
+  const displayPerformanceSeries = useMemo(
+    () => buildPerformanceSeries(displayChartPoints),
+    [displayChartPoints]
+  );
+
   const hasChartPoints = displayChartPoints.length > 0;
   const isImprovementsLoading = showProgressLoading && allImprovements.length === 0;
   const isAnalysisLoading =
@@ -624,12 +700,11 @@ export default function ProgressScreen() {
     return () => anim.stop();
   }, [isAnyShimmerActive, sharedShimmerAnim]);
 
-  // Tek temiz grafik hüzme animasyonu tetikleyicisi
+  // Grafik değişimlerinde alttaki seans detay panosu için yumuşak geçiş
   useEffect(() => {
-    if (hasChartPoints) {
-      playHxBeamReveal();
-    }
-  }, [selectedExercise, period, metric, hasChartPoints, playHxBeamReveal]);
+    if (!hasChartPoints) return;
+    triggerSoftPanoTransition();
+  }, [selectedExercise, period, metric, hasChartPoints, triggerSoftPanoTransition]);
 
   const activePointIndex = useMemo(() => {
     if (displayChartPoints.length === 0) return null;
@@ -643,131 +718,24 @@ export default function ProgressScreen() {
     return displayChartPoints.length - 1;
   }, [displayChartPoints.length, selectedPointIndex]);
 
-  // Grafik Alanı Boyutları
-  const chartHeight = 180;
-  const plotTop = 18;
-  const plotBottom = chartHeight - 26;
-  const plotHeight = plotBottom - plotTop;
-
-  const leftColWidth = 38;
-  const rightColWidth = metric === 'weight-reps' ? 22 : 0;
-  const cardPadding = 24;
-  const availablePlotWidth = Math.max(
-    200,
-    contentWidth - cardPadding - leftColWidth - rightColWidth
-  );
-
-  const isScrollable = displayChartPoints.length > 4;
-  const pointSpacing = 76;
-  const svgWidth = isScrollable
-    ? Math.max(availablePlotWidth, (displayChartPoints.length - 1) * pointSpacing + 64)
-    : availablePlotWidth;
-
-  const initialScrollX = useMemo(
-    () => (isScrollable ? Math.max(0, svgWidth - availablePlotWidth) : 0),
-    [isScrollable, svgWidth, availablePlotWidth]
-  );
-
-  useEffect(() => {
-    chartScrollRef.current?.scrollTo({ x: initialScrollX, animated: false });
-  }, [initialScrollX, period, selectedExercise]);
-
-  const plotLeft = 32;
-  const plotRight = svgWidth - 28;
-  const plotWidth = plotRight - plotLeft;
-
-  const {
-    weightPoints,
-    repsPoints,
-    yTicks,
-    yRepsTicks,
-    smoothWeightPath,
-    areaWeightPath,
-    smoothRepsPath,
-  } = useMemo(() => {
-    if (displayChartPoints.length === 0) {
-      return {
-        weightPoints: [],
-        repsPoints: [],
-        yTicks: [],
-        yRepsTicks: [],
-        smoothWeightPath: '',
-        areaWeightPath: '',
-        smoothRepsPath: '',
-      };
-    }
-
-    const n = displayChartPoints.length;
-    const weights = displayChartPoints.map((p) => p.maxWeight);
-
-    const {
-      minWeight: yWeightMin,
-      maxWeight: yWeightMax,
-      ticks,
-    } = buildWeightAxisTicks(weights, plotTop, plotHeight);
-
-    const tickCount = 5;
-    const repsArr = displayChartPoints.map((p) => p.repsAtMaxWeight);
-    const minReps = Math.max(1, Math.min(...repsArr));
-    const maxReps = Math.max(minReps + 1, Math.max(...repsArr));
-    const rTicks: { val: number; y: number }[] = [];
-    for (let i = 0; i < tickCount; i++) {
-      const val = maxReps - (i * (maxReps - minReps)) / (tickCount - 1);
-      const y = plotTop + (i * plotHeight) / (tickCount - 1);
-      rTicks.push({ val: Math.round(val), y });
-    }
-
-    const wPoints = displayChartPoints.map((item, idx) => {
-      const x = n === 1 ? plotLeft + plotWidth / 2 : plotLeft + (idx / (n - 1)) * plotWidth;
-      const y = weightToChartY(item.maxWeight, yWeightMin, yWeightMax, plotTop, plotHeight);
-      return {
-        x,
-        y,
-        weight: item.maxWeight,
-        reps: item.repsAtMaxWeight,
-        label: item.label,
-        rawDateStr: item.rawDateStr,
-        dateStr: item.dateStr,
-        dateObj: item.dateObj,
-        sets: item.sets,
-      };
-    });
-
-    const wCurve = generateSmoothPath(wPoints);
-    const wArea = generateAreaPath(wPoints, plotBottom);
-
-    const rPoints = displayChartPoints.map((item, idx) => {
-      const x = n === 1 ? plotLeft + plotWidth / 2 : plotLeft + (idx / (n - 1)) * plotWidth;
-      const ratio = (item.repsAtMaxWeight - minReps) / (maxReps - minReps || 1);
-      const y = plotBottom - Math.max(0, Math.min(1, ratio)) * plotHeight;
-      return { x, y, reps: item.repsAtMaxWeight };
-    });
-
-    const rCurve = generateSmoothPath(rPoints);
-
-    return {
-      weightPoints: wPoints,
-      repsPoints: rPoints,
-      yTicks: ticks,
-      yRepsTicks: rTicks,
-      smoothWeightPath: wCurve,
-      areaWeightPath: wArea,
-      smoothRepsPath: rCurve,
-    };
-  }, [displayChartPoints, plotLeft, plotTop, plotBottom, plotWidth, plotHeight]);
-
   const selectedPointDetails = useMemo(() => {
-    if (activePointIndex !== null && weightPoints[activePointIndex]) {
-      return weightPoints[activePointIndex];
+    if (activePointIndex !== null && displayChartPoints[activePointIndex]) {
+      return displayChartPoints[activePointIndex];
     }
     return null;
-  }, [activePointIndex, weightPoints]);
+  }, [activePointIndex, displayChartPoints]);
+
+  const selectedPerformance = useMemo(() => {
+    if (activePointIndex !== null && displayPerformanceSeries.metrics[activePointIndex]) {
+      return displayPerformanceSeries.metrics[activePointIndex];
+    }
+    return null;
+  }, [activePointIndex, displayPerformanceSeries.metrics]);
 
   const handlePeriodChange = (p: ProgressPeriod) => {
     if (p === period) return;
     setPeriod(p);
     setSelectedPointIndex(null);
-    chartScrollRef.current?.scrollTo({ x: 0, animated: false });
   };
 
   const handleSelectExercise = useCallback(
@@ -958,15 +926,20 @@ export default function ProgressScreen() {
                 styles.analysisCard,
                 {
                   marginTop: 22,
-                  zIndex: menuMounted || isExerciseDropdownOpen ? 200 : 1,
-                  elevation: menuMounted || isExerciseDropdownOpen ? 10 : 0,
+                  zIndex:
+                    menuMounted || chartTypeMenuMounted || isExerciseDropdownOpen ? 200 : 1,
+                  elevation:
+                    menuMounted || chartTypeMenuMounted || isExerciseDropdownOpen ? 10 : 0,
                 },
               ]}
             >
-              {menuMounted && (
+              {(menuMounted || chartTypeMenuMounted) && (
                 <Pressable
                   style={styles.periodMenuBackdrop}
-                  onPress={() => closePeriodMenu()}
+                  onPress={() => {
+                    if (menuMounted) closePeriodMenu();
+                    if (chartTypeMenuMounted) closeChartTypeMenu();
+                  }}
                 />
               )}
 
@@ -980,93 +953,222 @@ export default function ProgressScreen() {
                   </Text>
                 </View>
 
-                <View style={{ position: 'relative', zIndex: 210 }}>
-                  <Pressable
-                    style={[
-                      styles.periodSelectBtn,
-                      menuMounted && styles.periodSelectBtnActive,
-                    ]}
-                    onPress={togglePeriodMenu}
-                    hitSlop={8}
-                    accessibilityLabel="Dönem Seçimi Menüsü"
-                  >
-                    <Text style={styles.periodSelectBtnText}>{periodBadgeLabel}</Text>
-                    <Animated.Text
+                <View style={styles.chartControlsMeta}>
+                    <View
                       style={[
-                        styles.periodSelectChevron,
-                        {
-                          transform: [
-                            {
-                              rotate: menuAnim.interpolate({
-                                inputRange: [0, 1],
-                                outputRange: ['0deg', '180deg'],
-                              }),
-                            },
-                          ],
-                        },
+                        styles.legendDot,
+                        { backgroundColor: metric === 'performance' ? '#38BDF8' : '#818CF8' },
                       ]}
-                    >
-                      ▾
-                    </Animated.Text>
-                  </Pressable>
-
-                  {menuMounted && (
-                    <Animated.View
-                      style={[
-                        styles.periodDropdownMenu,
-                        {
-                          opacity: menuAnim,
-                          transform: [
-                            {
-                              scale: menuAnim.interpolate({
-                                inputRange: [0, 1],
-                                outputRange: [0.88, 1],
-                              }),
-                            },
-                            {
-                              translateY: menuAnim.interpolate({
-                                inputRange: [0, 1],
-                                outputRange: [-6, 0],
-                              }),
-                            },
-                          ],
-                        },
-                      ]}
-                    >
-                      {PROGRESS_PERIOD_OPTIONS.map(({ value: p, label }) => {
-                        const isSelected = period === p;
-                        return (
-                          <Pressable
-                            key={p}
-                            style={[
-                              styles.periodDropdownItem,
-                              isSelected && styles.periodDropdownItemActive,
-                            ]}
-                            onPress={() => {
-                              handlePeriodChange(p);
-                              closePeriodMenu();
-                            }}
-                          >
-                            <Text
-                              style={[
-                                styles.periodDropdownItemText,
-                                isSelected && styles.periodDropdownItemTextActive,
-                              ]}
-                            >
-                              {label}
-                            </Text>
-                            {isSelected && <View style={styles.periodDropdownDot} />}
-                          </Pressable>
-                        );
-                      })}
-                    </Animated.View>
-                  )}
+                    />
+                    {metric === 'weight-reps' && (
+                      <View style={[styles.legendDot, { backgroundColor: '#22C55E' }]} />
+                    )}
+                    <Text numberOfLines={1} style={styles.chartControlsCountText}>
+                      {metric === 'performance'
+                        ? `${displayChartPoints.length} kayıt · ${
+                            displayPerformanceSeries.mode === 'e1rm' ? 'e1RM' : 'Tekrar'
+                          }`
+                        : `${displayChartPoints.length} kayıt`}
+                    </Text>
                 </View>
               </View>
 
               <View
+                  style={[
+                    styles.chartFilterRow,
+                    (menuMounted || chartTypeMenuMounted) && { zIndex: 220, elevation: 25 },
+                  ]}
+                >
+                  <View
+                    style={{
+                      flex: 1,
+                      position: 'relative',
+                      zIndex: chartTypeMenuMounted ? 225 : 205,
+                    }}
+                  >
+                    <Pressable
+                      style={[
+                        styles.periodSelectBtn,
+                        styles.filterPillBtnWide,
+                        chartTypeMenuMounted && styles.periodSelectBtnActive,
+                      ]}
+                      onPress={toggleChartTypeMenu}
+                      hitSlop={6}
+                      accessibilityLabel="Grafik Tipi Seçimi Menüsü"
+                    >
+                      <Text numberOfLines={1} style={styles.periodSelectBtnText}>
+                        {chartTypeBadgeLabel}
+                      </Text>
+                      <Animated.Text
+                        style={[
+                          styles.periodSelectChevron,
+                          {
+                            transform: [
+                              {
+                                rotate: chartTypeMenuAnim.interpolate({
+                                  inputRange: [0, 1],
+                                  outputRange: ['0deg', '180deg'],
+                                }),
+                              },
+                            ],
+                          },
+                        ]}
+                      >
+                        ▾
+                      </Animated.Text>
+                    </Pressable>
+
+                    {chartTypeMenuMounted && (
+                      <Animated.View
+                        style={[
+                          styles.periodDropdownMenu,
+                          styles.chartTypeDropdownMenuLeft,
+                          {
+                            opacity: chartTypeMenuAnim,
+                            transform: [
+                              {
+                                scale: chartTypeMenuAnim.interpolate({
+                                  inputRange: [0, 1],
+                                  outputRange: [0.88, 1],
+                                }),
+                              },
+                              {
+                                translateY: chartTypeMenuAnim.interpolate({
+                                  inputRange: [0, 1],
+                                  outputRange: [-6, 0],
+                                }),
+                              },
+                            ],
+                          },
+                        ]}
+                      >
+                        {PROGRESS_CHART_TYPE_OPTIONS.map(({ value: t, label }) => {
+                          const isSelected = metric === t;
+                          return (
+                            <Pressable
+                              key={t}
+                              style={[
+                                styles.periodDropdownItem,
+                                isSelected && styles.periodDropdownItemActive,
+                              ]}
+                              onPress={() => {
+                                setMetric(t);
+                                setSelectedPointIndex(null);
+                                closeChartTypeMenu();
+                              }}
+                            >
+                              <Text
+                                style={[
+                                  styles.periodDropdownItemText,
+                                  isSelected && styles.periodDropdownItemTextActive,
+                                ]}
+                              >
+                                {label}
+                              </Text>
+                              {isSelected && <View style={styles.periodDropdownDot} />}
+                            </Pressable>
+                          );
+                        })}
+                      </Animated.View>
+                    )}
+                  </View>
+
+                  <View style={{ position: 'relative', zIndex: menuMounted ? 225 : 205 }}>
+                    <Pressable
+                      style={[
+                        styles.periodSelectBtn,
+                        styles.filterPillBtn,
+                        menuMounted && styles.periodSelectBtnActive,
+                      ]}
+                      onPress={togglePeriodMenu}
+                      hitSlop={6}
+                      accessibilityLabel="Dönem Seçimi Menüsü"
+                    >
+                      <Text style={styles.periodSelectBtnText}>{periodBadgeLabel}</Text>
+                      <Animated.Text
+                        style={[
+                          styles.periodSelectChevron,
+                          {
+                            transform: [
+                              {
+                                rotate: menuAnim.interpolate({
+                                  inputRange: [0, 1],
+                                  outputRange: ['0deg', '180deg'],
+                                }),
+                              },
+                            ],
+                          },
+                        ]}
+                      >
+                        ▾
+                      </Animated.Text>
+                    </Pressable>
+
+                    {menuMounted && (
+                      <Animated.View
+                        style={[
+                          styles.periodDropdownMenu,
+                          styles.periodDropdownMenuRight,
+                          {
+                            opacity: menuAnim,
+                            transform: [
+                              {
+                                scale: menuAnim.interpolate({
+                                  inputRange: [0, 1],
+                                  outputRange: [0.88, 1],
+                                }),
+                              },
+                              {
+                                translateY: menuAnim.interpolate({
+                                  inputRange: [0, 1],
+                                  outputRange: [-6, 0],
+                                }),
+                              },
+                            ],
+                          },
+                        ]}
+                      >
+                        {PROGRESS_SINGLE_SCREEN_PERIOD_OPTIONS.map(({ value: p, label }) => {
+                          const isSelected = period === p;
+                          return (
+                            <Pressable
+                              key={p}
+                              style={[
+                                styles.periodDropdownItem,
+                                isSelected && styles.periodDropdownItemActive,
+                              ]}
+                              onPress={() => {
+                                handlePeriodChange(p);
+                                closePeriodMenu();
+                              }}
+                            >
+                              <Text
+                                style={[
+                                  styles.periodDropdownItemText,
+                                  isSelected && styles.periodDropdownItemTextActive,
+                                ]}
+                              >
+                                {label}
+                              </Text>
+                              {isSelected && <View style={styles.periodDropdownDot} />}
+                            </Pressable>
+                          );
+                        })}
+                      </Animated.View>
+                    )}
+                  </View>
+                </View>
+
+              <View
                 style={styles.exerciseSelectorSection}
-                pointerEvents={menuMounted ? 'none' : 'auto'}
+                pointerEvents={menuMounted || chartTypeMenuMounted ? 'none' : 'auto'}
+                onLayout={(e) => {
+                  const { y, height } = e.nativeEvent.layout;
+                  const nextTop = Math.round(y + height + 6);
+                  setExerciseDropdownTop((prev) =>
+                    Math.abs(prev - nextTop) > 1 ? nextTop : prev
+                  );
+                }}
               >
                 <Pressable
                   style={[
@@ -1151,22 +1253,8 @@ export default function ProgressScreen() {
                   selectedExerciseId={selectedExerciseId}
                   onSelectExercise={handleSelectExercise}
                   onRetry={handleGlobalRetry}
+                  topOffset={exerciseDropdownTop}
                 />
-              )}
-
-              {!isAnalysisLoading && displayChartPoints.length > 0 && (
-                <View style={styles.chartLegendRow}>
-                  <View style={styles.legendItem}>
-                    <View style={[styles.legendDot, { backgroundColor: '#6C63FF' }]} />
-                    <Text style={styles.legendText}>En ağır set — Ağırlık (kg)</Text>
-                  </View>
-                  {metric === 'weight-reps' && (
-                    <View style={styles.legendItem}>
-                      <View style={[styles.legendDot, { backgroundColor: '#22C55E' }]} />
-                      <Text style={styles.legendText}>Bu ağırlıktaki tekrar</Text>
-                    </View>
-                  )}
-                </View>
               )}
 
               {isAnalysisLoading ? (
@@ -1204,376 +1292,25 @@ export default function ProgressScreen() {
                 </View>
               ) : (
                 <>
-                  <View style={styles.chartWrapperContainer}>
-                    <View style={styles.fixedYAxisLeft}>
-                      {yTicks.map((tick, idx) => (
-                        <View
-                          key={`ytick-left-${idx}`}
-                          style={[styles.fixedTickLeftWrapper, { top: tick.y - 7 }]}
-                        >
-                          <Text numberOfLines={1} style={styles.fixedTickLeftText}>
-                            {tick.label} kg
-                          </Text>
-                        </View>
-                      ))}
+                  <View
+                      pointerEvents={
+                        menuMounted || chartTypeMenuMounted || exerciseDropdownMounted
+                          ? 'none'
+                          : 'auto'
+                      }
+                    >
+                      <SingleScreenProgressChart
+                        points={displayChartPoints}
+                        metric={metric}
+                        activeIndex={
+                          activePointIndex ?? Math.max(0, displayChartPoints.length - 1)
+                        }
+                        width={Math.max(240, contentWidth - 24)}
+                        onSelectIndex={(idx) => setSelectedPointIndex(idx)}
+                        revealKey={`${selectedExercise}|${period}|${metric}`}
+                        onTapSelect={triggerNodeTapMicroTransition}
+                      />
                     </View>
-
-                    <View style={[styles.chartHorizontalScrollView, { overflow: 'hidden' }]}>
-                      <ScrollView
-                        ref={chartScrollRef}
-                        horizontal
-                        showsHorizontalScrollIndicator={isScrollable}
-                        contentOffset={{ x: initialScrollX, y: 0 }}
-                        contentContainerStyle={[
-                          styles.chartHorizontalScrollContent,
-                          !isScrollable && { width: availablePlotWidth },
-                        ]}
-                        style={{ flex: 1, height: 180 }}
-                      >
-                        <View
-                          style={{
-                            width: svgWidth,
-                            height: chartHeight,
-                            position: 'relative',
-                          }}
-                        >
-                          <Svg width={svgWidth} height={chartHeight} style={StyleSheet.absoluteFill}>
-                            <Defs>
-                              <LinearGradient id="purpleAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                                <Stop offset="0%" stopColor="#6C63FF" stopOpacity="0.38" />
-                                <Stop offset="70%" stopColor="#6C63FF" stopOpacity="0.06" />
-                                <Stop offset="100%" stopColor="#6C63FF" stopOpacity="0.0" />
-                              </LinearGradient>
-                            </Defs>
-
-                            {areaWeightPath ? (
-                              <Path d={areaWeightPath} fill="url(#purpleAreaGrad)" />
-                            ) : null}
-
-                            {smoothWeightPath ? (
-                              <Path
-                                d={smoothWeightPath}
-                                stroke="#6C63FF"
-                                strokeWidth={3}
-                                fill="none"
-                                strokeLinecap="round"
-                              />
-                            ) : null}
-
-                            {metric === 'weight-reps' && smoothRepsPath ? (
-                              <Path
-                                d={smoothRepsPath}
-                                stroke="#22C55E"
-                                strokeWidth={2.6}
-                                fill="none"
-                                strokeLinecap="round"
-                              />
-                            ) : null}
-
-                            {weightPoints.map((pt, idx) => {
-                              const isSelected = activePointIndex === idx;
-                              const rPt = repsPoints[idx];
-
-                              return (
-                                <React.Fragment key={`node-group-${idx}`}>
-                                  {metric === 'weight-reps' && rPt && (
-                                    <Circle
-                                      cx={rPt.x}
-                                      cy={rPt.y}
-                                      r={isSelected ? 6 : 4}
-                                      fill="#22C55E"
-                                      stroke="#FFFFFF"
-                                      strokeWidth={isSelected ? 2.5 : 1.8}
-                                    />
-                                  )}
-
-                                  <Circle
-                                    cx={pt.x}
-                                    cy={pt.y}
-                                    r={isSelected ? 6 : 4.5}
-                                    fill={
-                                      isSelected
-                                        ? '#C084FC'
-                                        : metric === 'weight-reps'
-                                        ? '#6C63FF'
-                                        : '#22C55E'
-                                    }
-                                    stroke="#FFFFFF"
-                                    strokeWidth={isSelected ? 2.5 : 1.8}
-                                  />
-                                </React.Fragment>
-                              );
-                            })}
-                          </Svg>
-
-                          <Animated.View
-                            pointerEvents="none"
-                            style={{
-                              position: 'absolute',
-                              left: 0,
-                              top: 0,
-                              width: svgWidth,
-                              height: plotBottom + 2,
-                              backgroundColor: '#101524',
-                              transform: [
-                                {
-                                  translateY: hxBeamProgress.interpolate({
-                                    inputRange: [0, 1],
-                                    outputRange: [0, -(plotBottom + 2)],
-                                  }),
-                                },
-                              ],
-                              opacity: hxBeamProgress.interpolate({
-                                inputRange: [0, 0.98, 1],
-                                outputRange: [1, 1, 0],
-                              }),
-                              zIndex: 6,
-                            }}
-                          />
-
-                          <Svg
-                            width={svgWidth}
-                            height={chartHeight}
-                            pointerEvents="none"
-                            style={[StyleSheet.absoluteFill, { zIndex: 7 }]}
-                          >
-                            {yTicks.map((tick, idx) => (
-                              <Line
-                                key={`grid-${idx}`}
-                                x1={0}
-                                y1={tick.y}
-                                x2={svgWidth}
-                                y2={tick.y}
-                                stroke="rgba(255, 255, 255, 0.05)"
-                                strokeWidth={1}
-                                strokeDasharray="4 4"
-                              />
-                            ))}
-
-                            <Line
-                              x1={0}
-                              y1={plotTop}
-                              x2={0}
-                              y2={plotBottom}
-                              stroke="rgba(255, 255, 255, 0.12)"
-                              strokeWidth={1}
-                            />
-
-                            {weightPoints.map((pt, idx) => (
-                              <SvgText
-                                key={`x-label-${idx}`}
-                                x={pt.x}
-                                y={chartHeight - 8}
-                                fill={activePointIndex === idx ? '#FFFFFF' : '#8E8E93'}
-                                fontSize="10"
-                                fontWeight={activePointIndex === idx ? '700' : '500'}
-                                textAnchor="middle"
-                              >
-                                {pt.label}
-                              </SvgText>
-                            ))}
-                          </Svg>
-
-                          <Animated.View
-                            pointerEvents="none"
-                            style={{
-                              position: 'absolute',
-                              left: 0,
-                              top: 0,
-                              width: svgWidth,
-                              height: 92,
-                              transform: [
-                                {
-                                  translateY: hxBeamProgress.interpolate({
-                                    inputRange: [0, 1],
-                                    outputRange: [plotBottom - 46, -46],
-                                  }),
-                                },
-                              ],
-                              opacity: hxBeamOpacity,
-                              zIndex: 15,
-                            }}
-                          >
-                            <Svg width={svgWidth} height={92}>
-                              <Defs>
-                                <LinearGradient id="hxBeamGlowGrad" x1="0" y1="0" x2="0" y2="1">
-                                  <Stop offset="0%" stopColor="#6C63FF" stopOpacity="0" />
-                                  <Stop offset="36%" stopColor="#6C63FF" stopOpacity="0.06" />
-                                  <Stop offset="48%" stopColor="#8B5CF6" stopOpacity="0.25" />
-                                  <Stop offset="50%" stopColor="#C084FC" stopOpacity="0.45" />
-                                  <Stop offset="52%" stopColor="#8B5CF6" stopOpacity="0.25" />
-                                  <Stop offset="64%" stopColor="#6C63FF" stopOpacity="0.08" />
-                                  <Stop offset="100%" stopColor="#6C63FF" stopOpacity="0" />
-                                </LinearGradient>
-                              </Defs>
-                              <Rect
-                                x={0}
-                                y={0}
-                                width={svgWidth}
-                                height={92}
-                                fill="url(#hxBeamGlowGrad)"
-                              />
-                              <Line
-                                x1={0}
-                                y1={46}
-                                x2={svgWidth}
-                                y2={46}
-                                stroke="#F3E8FF"
-                                strokeWidth={1.5}
-                                strokeOpacity={0.85}
-                              />
-                              <Line
-                                x1={0}
-                                y1={46}
-                                x2={svgWidth}
-                                y2={46}
-                                stroke="#C084FC"
-                                strokeWidth={4}
-                                strokeOpacity={0.35}
-                              />
-                            </Svg>
-                          </Animated.View>
-
-                          {activePointIndex !== null &&
-                            weightPoints[activePointIndex] &&
-                            (() => {
-                              const curPt = weightPoints[activePointIndex];
-                              const curRPt = repsPoints[activePointIndex];
-                              const lineTopY =
-                                metric === 'weight-reps' && curRPt
-                                  ? Math.min(curRPt.y, curPt.y)
-                                  : curPt.y;
-                              const lineHeight = Math.max(0, plotBottom - lineTopY);
-
-                              return (
-                                <View
-                                  pointerEvents="none"
-                                  style={{
-                                    position: 'absolute',
-                                    left: 0,
-                                    top: 0,
-                                    width: svgWidth,
-                                    height: chartHeight,
-                                    zIndex: 10,
-                                  }}
-                                >
-                                  <Animated.View
-                                    style={{
-                                      position: 'absolute',
-                                      left: curPt.x - 0.75,
-                                      top: lineTopY,
-                                      width: 1.5,
-                                      height: lineHeight,
-                                      borderStyle: 'dashed',
-                                      borderLeftWidth: 1.5,
-                                      borderLeftColor: 'rgba(192, 132, 252, 0.55)',
-                                      opacity: nodePanoAnim,
-                                    }}
-                                  />
-
-                                  <Animated.View
-                                    style={{
-                                      position: 'absolute',
-                                      left: curPt.x - 14,
-                                      top: curPt.y - 14,
-                                      width: 28,
-                                      height: 28,
-                                      borderRadius: 14,
-                                      backgroundColor: 'rgba(192, 132, 252, 0.22)',
-                                      borderWidth: 2,
-                                      borderColor: '#C084FC',
-                                      transform: [{ scale: nodePulseAnim }],
-                                      opacity: nodePanoAnim,
-                                      alignItems: 'center',
-                                      justifyContent: 'center',
-                                    }}
-                                  >
-                                    <View
-                                      style={{
-                                        width: 8,
-                                        height: 8,
-                                        borderRadius: 4,
-                                        backgroundColor: '#FFFFFF',
-                                        shadowColor: '#C084FC',
-                                        shadowOffset: { width: 0, height: 0 },
-                                        shadowOpacity: 0.9,
-                                        shadowRadius: 5,
-                                      }}
-                                    />
-                                  </Animated.View>
-
-                                  {metric === 'weight-reps' && curRPt && (
-                                    <Animated.View
-                                      style={{
-                                        position: 'absolute',
-                                        left: curRPt.x - 14,
-                                        top: curRPt.y - 14,
-                                        width: 28,
-                                        height: 28,
-                                        borderRadius: 14,
-                                        backgroundColor: 'rgba(34, 197, 94, 0.22)',
-                                        borderWidth: 2,
-                                        borderColor: '#22C55E',
-                                        transform: [{ scale: nodePulseAnim }],
-                                        opacity: nodePanoAnim,
-                                        alignItems: 'center',
-                                        justifyContent: 'center',
-                                      }}
-                                    >
-                                      <View
-                                        style={{
-                                          width: 8,
-                                          height: 8,
-                                          borderRadius: 4,
-                                          backgroundColor: '#FFFFFF',
-                                          shadowColor: '#22C55E',
-                                          shadowOffset: { width: 0, height: 0 },
-                                          shadowOpacity: 0.9,
-                                          shadowRadius: 5,
-                                        }}
-                                      />
-                                    </Animated.View>
-                                  )}
-                                </View>
-                              );
-                            })()}
-
-                          {weightPoints.map((pt, idx) => (
-                            <Pressable
-                              key={`touch-col-${idx}`}
-                              style={{
-                                position: 'absolute',
-                                left: Math.max(0, pt.x - 24),
-                                top: 0,
-                                width: 48,
-                                height: chartHeight,
-                                zIndex: 20,
-                              }}
-                              hitSlop={6}
-                              onPress={() => {
-                                setSelectedPointIndex(idx);
-                                triggerNodeSelectAnimation();
-                              }}
-                            />
-                          ))}
-                        </View>
-                      </ScrollView>
-                    </View>
-
-                    {metric === 'weight-reps' && (
-                      <View style={styles.fixedYAxisRight}>
-                        {yRepsTicks.map((tick, idx) => (
-                          <View
-                            key={`ytick-right-${idx}`}
-                            style={[styles.fixedTickRightWrapper, { top: tick.y - 7 }]}
-                          >
-                            <Text style={styles.fixedTickRightText}>{tick.val}</Text>
-                          </View>
-                        ))}
-                      </View>
-                    )}
-                  </View>
-
                   {selectedPointDetails && (
                     <Animated.View
                       style={[
@@ -1584,13 +1321,13 @@ export default function ProgressScreen() {
                             {
                               translateY: nodePanoAnim.interpolate({
                                 inputRange: [0, 1],
-                                outputRange: [28, 0],
+                                outputRange: [10, 0],
                               }),
                             },
                             {
                               scale: nodePanoAnim.interpolate({
                                 inputRange: [0, 1],
-                                outputRange: [0.94, 1],
+                                outputRange: [0.985, 1],
                               }),
                             },
                           ],
@@ -1611,45 +1348,96 @@ export default function ProgressScreen() {
                         </View>
                       </View>
 
-                      <View style={styles.panoStatsRow}>
-                        <View style={[styles.panoStatCard, styles.panoStatCardPurple]}>
-                          <View style={styles.panoStatIconWrapPurple}>
-                            <DumbbellIcon size={20} color="#C084FC" />
+                      {metric === 'performance' && selectedPerformance ? (
+                        <View style={styles.panoStatsRow}>
+                          <View style={[styles.panoStatCard, styles.panoStatCardCyan]}>
+                            <View style={styles.panoStatIconWrapCyan}>
+                              <BarChartIcon size={20} color="#38BDF8" />
+                            </View>
+                            <View style={styles.panoStatTextCol}>
+                              <Text numberOfLines={1} style={styles.panoStatLabel}>
+                                {displayPerformanceSeries.mode === 'e1rm'
+                                  ? 'Tahmini 1RM'
+                                  : 'Performans'}
+                              </Text>
+                              <Text numberOfLines={1} style={styles.panoStatValueCyan}>
+                                {selectedPerformance.score}{' '}
+                                <Text style={styles.panoStatUnitCyan}>
+                                  {displayPerformanceSeries.unitLabel}
+                                </Text>
+                              </Text>
+                            </View>
                           </View>
-                          <View style={styles.panoStatTextCol}>
-                            <Text numberOfLines={1} style={styles.panoStatLabel}>
-                              En Ağır Set
-                            </Text>
-                            <Text numberOfLines={1} style={styles.panoStatValuePurple}>
-                              {selectedPointDetails.weight}{' '}
-                              <Text style={styles.panoStatUnitPurple}>kg</Text>
-                            </Text>
-                          </View>
-                        </View>
 
-                        <View style={[styles.panoStatCard, styles.panoStatCardGreen]}>
-                          <View style={styles.panoStatIconWrapGreen}>
-                            <RepeatIcon size={20} color="#34D399" />
-                          </View>
-                          <View style={styles.panoStatTextCol}>
-                            <Text numberOfLines={1} style={styles.panoStatLabel}>
-                              Max Tekrar
-                            </Text>
-                            <Text numberOfLines={1} style={styles.panoStatValueGreen}>
-                              {selectedPointDetails.reps}{' '}
-                              <Text style={styles.panoStatUnitGreen}>tekrar</Text>
-                            </Text>
+                          <View style={[styles.panoStatCard, styles.panoStatCardPurple]}>
+                            <View style={styles.panoStatIconWrapPurple}>
+                              {displayPerformanceSeries.mode === 'e1rm' ? (
+                                <DumbbellIcon size={20} color="#C084FC" />
+                              ) : (
+                                <RepeatIcon size={20} color="#C084FC" />
+                              )}
+                            </View>
+                            <View style={styles.panoStatTextCol}>
+                              <Text numberOfLines={1} style={styles.panoStatLabel}>
+                                {displayPerformanceSeries.mode === 'e1rm'
+                                  ? 'Toplam Hacim'
+                                  : 'En İyi Set'}
+                              </Text>
+                              <Text numberOfLines={1} style={styles.panoStatValuePurple}>
+                                {displayPerformanceSeries.mode === 'e1rm'
+                                  ? selectedPerformance.totalVolume.toLocaleString('tr-TR')
+                                  : selectedPointDetails.repsAtMaxWeight}{' '}
+                                <Text style={styles.panoStatUnitPurple}>
+                                  {displayPerformanceSeries.mode === 'e1rm' ? 'kg' : 'tekrar'}
+                                </Text>
+                              </Text>
+                            </View>
                           </View>
                         </View>
-                      </View>
+                      ) : (
+                        <View style={styles.panoStatsRow}>
+                          <View style={[styles.panoStatCard, styles.panoStatCardPurple]}>
+                            <View style={styles.panoStatIconWrapPurple}>
+                              <DumbbellIcon size={20} color="#C084FC" />
+                            </View>
+                            <View style={styles.panoStatTextCol}>
+                              <Text numberOfLines={1} style={styles.panoStatLabel}>
+                                En Ağır Set
+                              </Text>
+                              <Text numberOfLines={1} style={styles.panoStatValuePurple}>
+                                {selectedPointDetails.maxWeight}{' '}
+                                <Text style={styles.panoStatUnitPurple}>kg</Text>
+                              </Text>
+                            </View>
+                          </View>
+
+                          <View style={[styles.panoStatCard, styles.panoStatCardGreen]}>
+                            <View style={styles.panoStatIconWrapGreen}>
+                              <RepeatIcon size={20} color="#34D399" />
+                            </View>
+                            <View style={styles.panoStatTextCol}>
+                              <Text numberOfLines={1} style={styles.panoStatLabel}>
+                                Max Tekrar
+                              </Text>
+                              <Text numberOfLines={1} style={styles.panoStatValueGreen}>
+                                {selectedPointDetails.repsAtMaxWeight}{' '}
+                                <Text style={styles.panoStatUnitGreen}>tekrar</Text>
+                              </Text>
+                            </View>
+                          </View>
+                        </View>
+                      )}
 
                       <View style={styles.panoSetsSection}>
                         <Text style={styles.panoSetsSectionTitle}>Setler</Text>
                         <View style={styles.panoSetsList}>
-                          {selectedPointDetails.sets.map((s) => {
-                            const isPr =
-                              s.weight === selectedPointDetails.weight &&
-                              s.reps === selectedPointDetails.reps;
+                          {selectedPointDetails.sets.map((s, setIdx) => {
+                            const isPerfMode =
+                              metric === 'performance' && selectedPerformance !== null;
+                            const isPr = isPerfMode
+                              ? setIdx === selectedPerformance.bestSetIndex
+                              : s.weight === selectedPointDetails.maxWeight &&
+                                s.reps === selectedPointDetails.repsAtMaxWeight;
                             return (
                               <View
                                 key={s.set}
@@ -1674,7 +1462,9 @@ export default function ProgressScreen() {
                                 </View>
                                 {isPr && (
                                   <View style={styles.panoPrTag}>
-                                    <Text style={styles.panoPrTagText}>PR</Text>
+                                    <Text style={styles.panoPrTagText}>
+                                      {isPerfMode ? 'EN İYİ' : 'PR'}
+                                    </Text>
                                   </View>
                                 )}
                               </View>
@@ -1687,48 +1477,6 @@ export default function ProgressScreen() {
                 </>
               )}
 
-              {displayChartPoints.length > 0 && (
-                <View style={styles.analysisBottomRow}>
-                  <Pressable
-                    onPress={() =>
-                      setMetric((prev) => (prev === 'weight' ? 'weight-reps' : 'weight'))
-                    }
-                    style={styles.weightRepsBtnWrapper}
-                    hitSlop={6}
-                  >
-                    {metric === 'weight-reps' && (
-                      <View style={styles.weightRepsBtnBacklight} pointerEvents="none" />
-                    )}
-                    <View
-                      style={[
-                        styles.weightRepsBtn,
-                        metric === 'weight-reps'
-                          ? styles.weightRepsBtnActive
-                          : styles.weightRepsBtnInactive,
-                      ]}
-                    >
-                      <BarChartIcon
-                        size={18}
-                        color={metric === 'weight-reps' ? '#34D399' : '#8E8E93'}
-                      />
-                      <Text
-                        style={[
-                          styles.weightRepsBtnText,
-                          metric === 'weight-reps'
-                            ? styles.weightRepsBtnTextActive
-                            : styles.weightRepsBtnTextInactive,
-                        ]}
-                      >
-                        Ağırlık + Tekrar
-                      </Text>
-                      <ChevronRightIcon
-                        size={15}
-                        color={metric === 'weight-reps' ? '#34D399' : '#8E8E93'}
-                      />
-                    </View>
-                  </Pressable>
-                </View>
-              )}
             </View>
           </ScrollView>
 
@@ -2089,28 +1837,10 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     backgroundColor: '#C084FC',
   },
-  chartLegendRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    marginBottom: 4,
-    marginTop: 2,
-    paddingLeft: 4,
-  },
-  legendItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
   legendDot: {
     width: 7,
     height: 7,
     borderRadius: 3.5,
-  },
-  legendText: {
-    color: '#9CA3AF',
-    fontSize: 11,
-    fontWeight: '600',
   },
   chartEmptyContainer: {
     paddingVertical: 28,
@@ -2142,53 +1872,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 18,
     maxWidth: 290,
-  },
-  chartWrapperContainer: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
-    marginVertical: 6,
-    height: 180,
-  },
-  fixedYAxisLeft: {
-    width: 38,
-    height: 180,
-    position: 'relative',
-    justifyContent: 'flex-start',
-  },
-  fixedTickLeftWrapper: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-  },
-  fixedTickLeftText: {
-    fontSize: 9,
-    fontWeight: '600',
-    color: '#8995B2',
-    textAlign: 'left',
-  },
-  chartHorizontalScrollView: {
-    flex: 1,
-    height: 180,
-  },
-  chartHorizontalScrollContent: {
-    alignItems: 'center',
-  },
-  fixedYAxisRight: {
-    width: 22,
-    height: 180,
-    position: 'relative',
-    justifyContent: 'flex-start',
-  },
-  fixedTickRightWrapper: {
-    position: 'absolute',
-    left: 2,
-    right: 0,
-  },
-  fixedTickRightText: {
-    fontSize: 9,
-    fontWeight: '700',
-    color: '#34D399',
-    textAlign: 'left',
   },
   nodeDetailPano: {
     marginTop: 12,
@@ -2252,6 +1935,10 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(34, 197, 94, 0.08)',
     borderColor: 'rgba(34, 197, 94, 0.22)',
   },
+  panoStatCardCyan: {
+    backgroundColor: 'rgba(56, 189, 248, 0.08)',
+    borderColor: 'rgba(56, 189, 248, 0.25)',
+  },
   panoStatIconWrapPurple: {
     width: 34,
     height: 34,
@@ -2265,6 +1952,14 @@ const styles = StyleSheet.create({
     height: 34,
     borderRadius: 9,
     backgroundColor: 'rgba(34, 197, 94, 0.15)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  panoStatIconWrapCyan: {
+    width: 34,
+    height: 34,
+    borderRadius: 9,
+    backgroundColor: 'rgba(56, 189, 248, 0.15)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2298,6 +1993,16 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: '#34D399',
+  },
+  panoStatValueCyan: {
+    fontSize: 16,
+    fontWeight: '900',
+    color: '#38BDF8',
+  },
+  panoStatUnitCyan: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#38BDF8',
   },
   panoSetsSection: {
     paddingTop: 4,
@@ -2381,60 +2086,6 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontWeight: '900',
   },
-  analysisBottomRow: {
-    width: '100%',
-    alignItems: 'center',
-    marginTop: 14,
-  },
-  weightRepsBtnWrapper: {
-    width: '100%',
-    position: 'relative',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  weightRepsBtnBacklight: {
-    position: 'absolute',
-    top: -2,
-    bottom: -2,
-    left: -2,
-    right: -2,
-    borderRadius: 18,
-    backgroundColor: 'rgba(16, 185, 129, 0.22)',
-    shadowColor: '#10B981',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.55,
-    shadowRadius: 12,
-  },
-  weightRepsBtn: {
-    width: '100%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingHorizontal: 18,
-    paddingVertical: 13,
-    borderRadius: 16,
-    borderWidth: 1.2,
-  },
-  weightRepsBtnInactive: {
-    backgroundColor: '#161E33',
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-  },
-  weightRepsBtnActive: {
-    backgroundColor: '#132A20',
-    borderColor: 'rgba(52, 211, 153, 0.50)',
-  },
-  weightRepsBtnText: {
-    fontSize: 13.5,
-    fontWeight: '700',
-    letterSpacing: 0.2,
-  },
-  weightRepsBtnTextInactive: {
-    color: '#8E8E93',
-  },
-  weightRepsBtnTextActive: {
-    color: '#34D399',
-  },
   errorNoticeIconWrap: {
     width: 38,
     height: 38,
@@ -2457,5 +2108,48 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '700',
+  },
+  chartFilterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 10,
+    position: 'relative',
+    zIndex: 20,
+  },
+  filterPillBtn: {
+    minWidth: 104,
+    minHeight: 36,
+    borderRadius: 14,
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+  },
+  filterPillBtnWide: {
+    width: '100%',
+    minHeight: 36,
+    borderRadius: 14,
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+  },
+  periodDropdownMenuRight: {
+    right: 0,
+    left: undefined,
+    minWidth: 132,
+  },
+  chartControlsMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  chartControlsCountText: {
+    color: '#94A3B8',
+    fontSize: 11.5,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  chartTypeDropdownMenuLeft: {
+    left: 0,
+    right: undefined,
+    minWidth: 185,
   },
 });

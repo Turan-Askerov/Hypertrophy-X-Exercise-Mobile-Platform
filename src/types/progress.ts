@@ -1,5 +1,5 @@
-export type ProgressMetric = "weight" | "weight-reps";
-export type ProgressPeriod = "3months" | "yearly" | "all";
+export type ProgressMetric = "weight" | "weight-reps" | "performance";
+export type ProgressPeriod = "3months" | "6months" | "yearly" | "all";
 
 export type TopProgressItem = {
   exercise_id: string;

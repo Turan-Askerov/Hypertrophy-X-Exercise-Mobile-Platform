@@ -1,4 +1,4 @@
-import type { ProgressChartResponse, ProgressPeriod } from '../types/progress.ts';
+import type { ProgressChartResponse, ProgressMetric, ProgressPeriod } from '../types/progress.ts';
 import type { Workout } from '../types/workout.ts';
 import { formatWeight } from './number.ts';
 import { fastLowerTR } from './tr-text.ts';
@@ -12,8 +12,33 @@ export const PROGRESS_PERIOD_OPTIONS: readonly {
   { value: 'all', label: 'Genel' },
 ] as const;
 
+export const PROGRESS_SINGLE_SCREEN_PERIOD_OPTIONS: readonly {
+  value: Exclude<ProgressPeriod, 'all'>;
+  label: string;
+}[] = [
+  { value: '3months', label: '3 Aylık' },
+  { value: '6months', label: '6 Aylık' },
+  { value: 'yearly', label: 'Yıllık' },
+] as const;
+
+export const PROGRESS_CHART_TYPE_OPTIONS: readonly {
+  value: ProgressMetric;
+  label: string;
+}[] = [
+  { value: 'weight', label: 'Ağırlık – Zaman' },
+  { value: 'weight-reps', label: 'Ağırlık + Tekrar' },
+  { value: 'performance', label: 'Performans – Zaman' },
+] as const;
+
+export function getProgressChartTypeLabel(metric: ProgressMetric): string {
+  if (metric === 'weight-reps') return 'Ağırlık + Tekrar';
+  if (metric === 'performance') return 'Performans – Zaman';
+  return 'Ağırlık – Zaman';
+}
+
 export function getProgressPeriodLabel(period: ProgressPeriod): string {
   if (period === '3months') return '3 Aylık';
+  if (period === '6months') return '6 Aylık';
   if (period === 'yearly') return 'Yıllık';
   return 'Genel';
 }
@@ -52,6 +77,12 @@ export function filterChartPointsByPeriod<T extends { dateObj: Date }>(
 
   if (period === '3months') {
     const cutoffTime = subtractCalendarMonths(latestDate, 3).getTime();
+    const filtered = points.filter((p) => p.dateObj.getTime() >= cutoffTime);
+    return filtered.length > 0 ? filtered : points;
+  }
+
+  if (period === '6months') {
+    const cutoffTime = subtractCalendarMonths(latestDate, 6).getTime();
     const filtered = points.filter((p) => p.dateObj.getTime() >= cutoffTime);
     return filtered.length > 0 ? filtered : points;
   }
@@ -795,4 +826,249 @@ export function generateAreaPath(points: { x: number; y: number }[], bottomY: nu
   const first = points[0];
   const last = points[points.length - 1];
   return `${curve} L ${last.x.toFixed(1)} ${bottomY.toFixed(1)} L ${first.x.toFixed(1)} ${bottomY.toFixed(1)} Z`;
+}
+
+export type IntegerAxisTick = {
+  val: number;
+  label: string;
+  y: number;
+};
+
+export type IntegerAxisScale = {
+  minVal: number;
+  maxVal: number;
+  ticks: IntegerAxisTick[];
+};
+
+const INTEGER_AXIS_STEPS = [1, 2, 5, 10, 15, 20, 25, 50, 100, 200, 500, 1000] as const;
+
+/**
+ * Tek ekranlı grafikler için en yüksek ve en düşük değerleri kapsayan,
+ * yalnızca tam sayılardan oluşan Y ekseni ölçeği üretir (virgüllü değer üretmez).
+ */
+export function buildIntegerAxisTicks(
+  values: readonly number[],
+  plotTop: number,
+  plotHeight: number,
+  options?: { maxTicks?: number; minGapPx?: number; minFloor?: number }
+): IntegerAxisScale {
+  const maxTicks = Math.max(2, options?.maxTicks ?? 5);
+  const minGapPx = Math.max(12, options?.minGapPx ?? 22);
+  const minFloor = options?.minFloor ?? 0;
+
+  const cleaned = values.filter((v) => Number.isFinite(v) && v >= 0);
+  if (cleaned.length === 0) {
+    return { minVal: 0, maxVal: 0, ticks: [] };
+  }
+
+  const rawMin = Math.min(...cleaned);
+  const rawMax = Math.max(...cleaned);
+  const floorMin = Math.max(minFloor, Math.floor(rawMin));
+  const ceilMax = Math.ceil(rawMax);
+
+  if (ceilMax <= floorMin) {
+    const center = ceilMax;
+    const step = center >= 30 ? 5 : center >= 10 ? 2 : 1;
+    const axisMin = Math.max(minFloor, center - step);
+    const axisMax = axisMin + step * 2;
+    const vals = [axisMax, Math.round((axisMax + axisMin) / 2), axisMin];
+    return {
+      minVal: axisMin,
+      maxVal: axisMax,
+      ticks: vals.map((val) => ({
+        val,
+        label: String(val),
+        y: weightToChartY(val, axisMin, axisMax, plotTop, plotHeight),
+      })),
+    };
+  }
+
+  const gapCap = Math.max(2, Math.floor(plotHeight / minGapPx) + 1);
+  const effectiveMaxTicks = Math.min(maxTicks, gapCap);
+  const maxIntervals = Math.max(1, effectiveMaxTicks - 1);
+
+  for (const step of INTEGER_AXIS_STEPS) {
+    const axisMin = Math.max(minFloor, Math.floor(floorMin / step) * step);
+    const axisMax = Math.ceil(ceilMax / step) * step;
+    if (axisMax <= axisMin) continue;
+
+    const intervals = Math.round((axisMax - axisMin) / step);
+    if (intervals >= 1 && intervals <= maxIntervals) {
+      const ticks: IntegerAxisTick[] = [];
+      for (let v = axisMax; v >= axisMin; v -= step) {
+        ticks.push({
+          val: v,
+          label: String(v),
+          y: weightToChartY(v, axisMin, axisMax, plotTop, plotHeight),
+        });
+      }
+      return { minVal: axisMin, maxVal: axisMax, ticks };
+    }
+  }
+
+  const span = ceilMax - floorMin;
+  const fallbackStep = Math.ceil(span / maxIntervals);
+  const axisMin = floorMin;
+  const axisMax = axisMin + fallbackStep * maxIntervals;
+  const ticks: IntegerAxisTick[] = [];
+  for (let i = maxIntervals; i >= 0; i--) {
+    const v = axisMin + i * fallbackStep;
+    ticks.push({
+      val: v,
+      label: String(v),
+      y: weightToChartY(v, axisMin, axisMax, plotTop, plotHeight),
+    });
+  }
+  return { minVal: axisMin, maxVal: axisMax, ticks };
+}
+
+/**
+ * X ekseni tarih etiketlerinin birbirine binmeden dağılması için indeksleri seçer.
+ */
+export function pickChartXAxisIndices(count: number, maxTicks = 4): number[] {
+  if (count <= 0) return [];
+  const cap = Math.max(1, maxTicks);
+  if (count <= cap) {
+    return Array.from({ length: count }, (_, i) => i);
+  }
+  if (cap === 1) return [0];
+  const picked = new Set<number>([0, count - 1]);
+  for (let k = 1; k < cap - 1; k++) {
+    picked.add(Math.round((k / (cap - 1)) * (count - 1)));
+  }
+  return Array.from(picked).sort((a, b) => a - b);
+}
+
+/**
+ * Bir set için Epley formülü ile tahmini 1RM değerini hesaplar (tekrar üst sınırı: 30).
+ */
+export function calculateSetEstimated1RM(weight: number, reps: number): number {
+  if (!Number.isFinite(weight) || !Number.isFinite(reps) || weight <= 0 || reps <= 0) {
+    return 0;
+  }
+  if (reps <= 1) {
+    return weight;
+  }
+  return weight * (1 + Math.min(reps, 30) / 30);
+}
+
+export type PerformanceSeriesMode = 'e1rm' | 'bodyweight-reps';
+
+export type SessionPerformanceMetrics = {
+  score: number;
+  bestE1rm: number;
+  totalVolume: number;
+  totalReps: number;
+  bestSetIndex: number;
+  mode: PerformanceSeriesMode;
+};
+
+export type PerformanceSeriesResult = {
+  mode: PerformanceSeriesMode;
+  unitLabel: 'kg' | 'tekrar';
+  metrics: SessionPerformanceMetrics[];
+};
+
+export function calculateSessionPerformance(
+  point: {
+    maxWeight: number;
+    repsAtMaxWeight: number;
+    sets?: readonly SetDetailItem[];
+  },
+  forceBodyweight = false
+): SessionPerformanceMetrics {
+  const effectiveSets: readonly SetDetailItem[] =
+    point.sets && point.sets.length > 0
+      ? point.sets
+      : [{ set: 1, weight: point.maxWeight, reps: point.repsAtMaxWeight }];
+
+  let totalVolumeRaw = 0;
+  let totalRepsRaw = 0;
+  let hasWeightedSet = false;
+
+  for (const s of effectiveSets) {
+    const w = Number.isFinite(s.weight) && s.weight > 0 ? s.weight : 0;
+    const r = Number.isFinite(s.reps) && s.reps > 0 ? s.reps : 0;
+    totalVolumeRaw += w * r;
+    totalRepsRaw += r;
+    if (w > 0 && r > 0) {
+      hasWeightedSet = true;
+    }
+  }
+
+  const totalVolume = Math.round(totalVolumeRaw);
+  const totalReps = Math.round(totalRepsRaw);
+  const hasMaxWeight = Number.isFinite(point.maxWeight) && point.maxWeight > 0;
+
+  if (!forceBodyweight && (hasWeightedSet || hasMaxWeight)) {
+    let bestE1rm = 0;
+    let bestSetIndex = 0;
+
+    if (hasWeightedSet) {
+      for (let i = 0; i < effectiveSets.length; i++) {
+        const s = effectiveSets[i];
+        const e1rm = calculateSetEstimated1RM(s.weight, s.reps);
+        if (e1rm > bestE1rm) {
+          bestE1rm = e1rm;
+          bestSetIndex = i;
+        }
+      }
+    } else {
+      bestE1rm = calculateSetEstimated1RM(point.maxWeight, point.repsAtMaxWeight);
+      bestSetIndex = 0;
+    }
+
+    return {
+      score: Math.round(bestE1rm),
+      bestE1rm,
+      totalVolume,
+      totalReps,
+      bestSetIndex,
+      mode: 'e1rm',
+    };
+  }
+
+  let bestReps = -1;
+  let bestSetIndex = 0;
+  for (let i = 0; i < effectiveSets.length; i++) {
+    const r = Number.isFinite(effectiveSets[i].reps) ? effectiveSets[i].reps : 0;
+    if (r > bestReps) {
+      bestReps = r;
+      bestSetIndex = i;
+    }
+  }
+
+  const fallbackReps =
+    Number.isFinite(point.repsAtMaxWeight) && point.repsAtMaxWeight > 0
+      ? Math.round(point.repsAtMaxWeight)
+      : 0;
+
+  return {
+    score: totalReps > 0 ? totalReps : fallbackReps,
+    bestE1rm: 0,
+    totalVolume,
+    totalReps,
+    bestSetIndex,
+    mode: 'bodyweight-reps',
+  };
+}
+
+export function buildPerformanceSeries(
+  points: readonly {
+    maxWeight: number;
+    repsAtMaxWeight: number;
+    sets?: readonly SetDetailItem[];
+  }[]
+): PerformanceSeriesResult {
+  const hasAnyWeight = points.some((p) => {
+    if (Number.isFinite(p.maxWeight) && p.maxWeight > 0) return true;
+    return Boolean(p.sets?.some((s) => Number.isFinite(s.weight) && s.weight > 0));
+  });
+
+  const mode: PerformanceSeriesMode = hasAnyWeight ? 'e1rm' : 'bodyweight-reps';
+  return {
+    mode,
+    unitLabel: mode === 'e1rm' ? 'kg' : 'tekrar',
+    metrics: points.map((p) => calculateSessionPerformance(p, mode === 'bodyweight-reps')),
+  };
 }

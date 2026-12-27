@@ -91,6 +91,7 @@ export const ExerciseDropdown = React.memo(function ExerciseDropdown({
   selectedExerciseId,
   onSelectExercise,
   onRetry,
+  topOffset,
 }: {
   anim: Animated.Value;
   groupedExercises: GroupedExerciseSection[];
@@ -103,6 +104,7 @@ export const ExerciseDropdown = React.memo(function ExerciseDropdown({
   selectedExerciseId: string;
   onSelectExercise: (item: ProgressExerciseOption) => void;
   onRetry: () => void;
+  topOffset?: number;
 }) {
   const flatRows = useMemo<DropdownFlatRow[]>(() => {
     const rows: DropdownFlatRow[] = [];
@@ -158,6 +160,7 @@ export const ExerciseDropdown = React.memo(function ExerciseDropdown({
     <Animated.View
       style={[
         styles.exerciseDropdownContainer,
+        topOffset !== undefined ? { top: topOffset } : null,
         {
           opacity: anim.interpolate({
             inputRange: [0, 0.35, 1],
