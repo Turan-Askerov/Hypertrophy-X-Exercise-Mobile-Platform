@@ -40,7 +40,17 @@ export type ExerciseMediaId =
   | 'preacher-curl-dumbbell'
   | 'preacher-curl-z-bar'
   | 'preacher-curl-machine'
-  | 'barbell-row';
+  | 'barbell-row'
+  | 'pull-ups-bw'
+  | 'weighted-pull-up'
+  | 'chin-ups-bw'
+  | 'chin-ups-weighted'
+  | 'scapular-pull-ups-bw'
+  | 'dumbbell-row'
+  | 'barbell-shrugs'
+  | 'dumbbell-shrugs'
+  | 'chest-supported-dumbbell-scapular-retraction'
+  | 'inverted-row-bw';
 
 const MUSCLE_TR_MAP: Record<string, string> = {
   chest: 'Göğüs (Pectoralis Major)',
@@ -388,6 +398,56 @@ const FORM_TIPS_TR_MAP: Partial<Record<string, string[]>> = {
     'Barı omuz genişliğinde üstten kavrayıp dirsekleri geriye çekerek alt göğse/üst karna getir.',
     'Üst noktada kanat ve orta sırtı sıkıp barı kontrollü şekilde diz altına indir.',
   ],
+  'pull-ups-bw': [
+    'Barı omuz genişliğinden biraz geniş üstten tutuşla kavrayıp tam sarkma pozisyonunda başla.',
+    'Kürek kemiklerini aşağı bastırarak göğsünü bara doğru çek; dirsekleri yan-aşağı yönlendir.',
+    'Çene barı geçtiğinde kısa süre sıkıp kolları kontrollü şekilde başlangıca uzat.',
+  ],
+  'weighted-pull-up': [
+    'Ağırlık kemerini bele sabitleyip plakanın bacak arasında sallanmadan durmasını sağla.',
+    'Geniş üstten tutuşla gövdeyi dik tutarak göğsünü bara doğru güçlü biçimde çek.',
+    'Ek yükte omuzları korumak için iniş fazını yavaş ve tam kontrollü tamamla.',
+  ],
+  'chin-ups-bw': [
+    'Barı omuz genişliğinde alttan (supine) tutuşla kavrayıp tam sarkmadan başlat.',
+    'Dirsekleri gövde önüne ve aşağıya çekerek çeneni bar seviyesinin üstüne çıkar.',
+    'Hem kanat hem biceps gerilimini korumak için kontrollü şekilde aşağı in.',
+  ],
+  'chin-ups-weighted': [
+    'Ağırlık kemerindeki plakayı sabitleyip barı omuz genişliğinde alttan kavra.',
+    'Core kaslarını sıkarak sallanmadan çeneni bar üstüne çek; dirsekleri gövdeye yakın tut.',
+    'Alt noktada omuzları gevşek bırakmadan akıcı tempoyla tekrara geç.',
+  ],
+  'scapular-pull-ups-bw': [
+    'Barı üstten kavrayıp dirseklerini hareket boyunca tamamen düz (kilitli) tut.',
+    'Omuzları kulaklardan uzağa aşağı bastırarak kürek kemiklerini birbirine yaklaştır.',
+    'Üst noktada 1 saniye bekleyip kontrollü şekilde pasif sarkma pozisyonuna dön.',
+  ],
+  'dumbbell-row': [
+    'Boş dizini ve elini düz sehpaya yerleştirip sırtını yere paralel ve düz sabitle.',
+    'Çalışan kolundaki dambılı savurmadan dirseğini kalçaya doğru geriye ve yukarı çek.',
+    'Üstte kanat kasını sıkıp kolu kontrollü şekilde aşağı uzatarak esnet.',
+  ],
+  'barbell-shrugs': [
+    'Barı omuz genişliğinde üstten kavrayıp kollar tamamen düz şekilde dik dur.',
+    'Dirsekleri bükmeden omuzlarını doğrudan kulaklarına doğru dikey yukarı kaldır.',
+    'Tepe noktada üst trapezi 1 saniye sıkıp ağırlığı yavaşça aşağı bırak.',
+  ],
+  'dumbbell-shrugs': [
+    'Dambılları gövde yanlarında tutup kollar düz şekilde omuzları gevşek bırakarak başla.',
+    'Omuzları öne veya arkaya yuvarlamadan dikey hatta yukarı kulaklara doğru çek.',
+    'Üstte kısa süre sıkıştırıp kontrollü inişle başlangıç seviyesine dön.',
+  ],
+  'chest-supported-dumbbell-scapular-retraction': [
+    'Göğsünü yaklaşık 30° eğimli sehpaya yasla; kollarını dambıllarla yere dik sarkıt.',
+    'Dirsekleri tamamen düz tutarak sadece kürek kemiklerini omurgaya doğru sıkıştır.',
+    'Üstte 1 saniye tutup kontrollü şekilde omuzların aşağı esnemesine izin ver.',
+  ],
+  'inverted-row-bw': [
+    'Alçak barın altında topuklar yerde, gövde baştan ayağa düz çizgide asılarak başla.',
+    'Dirsekleri geriye ve aşağı çekerek göğsünü bara doğru yaklaştır; kalçayı düşürme.',
+    'Üst sırtı sıkıp kolları kontrollü şekilde başlangıç pozisyonuna uzat.',
+  ],
 };
 
 const EXACT_NAME_TO_MEDIA_ID: Record<string, ExerciseMediaId> = {
@@ -433,6 +493,27 @@ const EXACT_NAME_TO_MEDIA_ID: Record<string, ExerciseMediaId> = {
   'preacher curl z bar': 'preacher-curl-z-bar',
   'preacher curl machine': 'preacher-curl-machine',
   'barbell row': 'barbell-row',
+  'pull ups': 'pull-ups-bw',
+  'pull ups (barfiks)': 'pull-ups-bw',
+  'pull ups barfiks': 'pull-ups-bw',
+  'pull up': 'pull-ups-bw',
+  'weighted pull up': 'weighted-pull-up',
+  'weighted pull up (barfiks)': 'weighted-pull-up',
+  'weighted pull up barfiks': 'weighted-pull-up',
+  'weighted pull ups': 'weighted-pull-up',
+  'chin ups': 'chin-ups-bw',
+  'chin up': 'chin-ups-bw',
+  'weighted chin ups': 'chin-ups-weighted',
+  'weighted chin up': 'chin-ups-weighted',
+  'scapular pull ups': 'scapular-pull-ups-bw',
+  'scapular pull up': 'scapular-pull-ups-bw',
+  'dumbbell row': 'dumbbell-row',
+  'barbell shrugs': 'barbell-shrugs',
+  'barbell shrug': 'barbell-shrugs',
+  'dumbbell shrugs': 'dumbbell-shrugs',
+  'dumbbell shrug': 'dumbbell-shrugs',
+  'chest supported dumbbell scapular retraction': 'chest-supported-dumbbell-scapular-retraction',
+  'inverted row': 'inverted-row-bw',
 };
 
 const EXACT_ID_TO_MEDIA_ID: Record<string, ExerciseMediaId> = {
@@ -510,6 +591,26 @@ const EXACT_ID_TO_MEDIA_ID: Record<string, ExerciseMediaId> = {
   preacher_curl_machine: 'preacher-curl-machine',
   'barbell-row': 'barbell-row',
   barbell_row: 'barbell-row',
+  'pull-ups-bw': 'pull-ups-bw',
+  pull_ups_bw: 'pull-ups-bw',
+  'weighted-pull-up': 'weighted-pull-up',
+  weighted_pull_up: 'weighted-pull-up',
+  'chin-ups-bw': 'chin-ups-bw',
+  chin_ups_bw: 'chin-ups-bw',
+  'chin-ups-weighted': 'chin-ups-weighted',
+  chin_ups_weighted: 'chin-ups-weighted',
+  'scapular-pull-ups-bw': 'scapular-pull-ups-bw',
+  scapular_pull_ups_bw: 'scapular-pull-ups-bw',
+  'dumbbell-row': 'dumbbell-row',
+  dumbbell_row: 'dumbbell-row',
+  'barbell-shrugs': 'barbell-shrugs',
+  barbell_shrugs: 'barbell-shrugs',
+  'dumbbell-shrugs': 'dumbbell-shrugs',
+  dumbbell_shrugs: 'dumbbell-shrugs',
+  'chest-supported-dumbbell-scapular-retraction': 'chest-supported-dumbbell-scapular-retraction',
+  chest_supported_dumbbell_scapular_retraction: 'chest-supported-dumbbell-scapular-retraction',
+  'inverted-row-bw': 'inverted-row-bw',
+  inverted_row_bw: 'inverted-row-bw',
 };
 
 export function normalizeExerciseKey(value?: string | null): string {

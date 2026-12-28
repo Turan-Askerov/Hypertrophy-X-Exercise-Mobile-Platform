@@ -194,6 +194,56 @@ const LOCAL_EXERCISE_MEDIA: Record<ExerciseMediaId, ExerciseMediaAsset> = {
     thumb: require('../../assets/exercises/barbell-row-thumb.webp'),
     preview: require('../../assets/exercises/barbell-row-preview.webp'),
   },
+  'pull-ups-bw': {
+    id: 'pull-ups-bw',
+    thumb: require('../../assets/exercises/pull-ups-bw-thumb.webp'),
+    preview: require('../../assets/exercises/pull-ups-bw-preview.webp'),
+  },
+  'weighted-pull-up': {
+    id: 'weighted-pull-up',
+    thumb: require('../../assets/exercises/weighted-pull-up-thumb.webp'),
+    preview: require('../../assets/exercises/weighted-pull-up-preview.webp'),
+  },
+  'chin-ups-bw': {
+    id: 'chin-ups-bw',
+    thumb: require('../../assets/exercises/chin-ups-bw-thumb.webp'),
+    preview: require('../../assets/exercises/chin-ups-bw-preview.webp'),
+  },
+  'chin-ups-weighted': {
+    id: 'chin-ups-weighted',
+    thumb: require('../../assets/exercises/chin-ups-weighted-thumb.webp'),
+    preview: require('../../assets/exercises/chin-ups-weighted-preview.webp'),
+  },
+  'scapular-pull-ups-bw': {
+    id: 'scapular-pull-ups-bw',
+    thumb: require('../../assets/exercises/scapular-pull-ups-bw-thumb.webp'),
+    preview: require('../../assets/exercises/scapular-pull-ups-bw-preview.webp'),
+  },
+  'dumbbell-row': {
+    id: 'dumbbell-row',
+    thumb: require('../../assets/exercises/dumbbell-row-thumb.webp'),
+    preview: require('../../assets/exercises/dumbbell-row-preview.webp'),
+  },
+  'barbell-shrugs': {
+    id: 'barbell-shrugs',
+    thumb: require('../../assets/exercises/barbell-shrugs-thumb.webp'),
+    preview: require('../../assets/exercises/barbell-shrugs-preview.webp'),
+  },
+  'dumbbell-shrugs': {
+    id: 'dumbbell-shrugs',
+    thumb: require('../../assets/exercises/dumbbell-shrugs-thumb.webp'),
+    preview: require('../../assets/exercises/dumbbell-shrugs-preview.webp'),
+  },
+  'chest-supported-dumbbell-scapular-retraction': {
+    id: 'chest-supported-dumbbell-scapular-retraction',
+    thumb: require('../../assets/exercises/chest-supported-dumbbell-scapular-retraction-thumb.webp'),
+    preview: require('../../assets/exercises/chest-supported-dumbbell-scapular-retraction-preview.webp'),
+  },
+  'inverted-row-bw': {
+    id: 'inverted-row-bw',
+    thumb: require('../../assets/exercises/inverted-row-bw-thumb.webp'),
+    preview: require('../../assets/exercises/inverted-row-bw-preview.webp'),
+  },
 };
 
 export function getExerciseMedia(
