@@ -219,6 +219,11 @@ const LOCAL_EXERCISE_MEDIA: Record<ExerciseMediaId, ExerciseMediaAsset> = {
     thumb: require('../../assets/exercises/scapular-pull-ups-bw-thumb.webp'),
     preview: require('../../assets/exercises/scapular-pull-ups-bw-preview.webp'),
   },
+  'scapular-pull-ups-weighted': {
+    id: 'scapular-pull-ups-weighted',
+    thumb: require('../../assets/exercises/scapular-pull-ups-weighted-thumb.webp'),
+    preview: require('../../assets/exercises/scapular-pull-ups-weighted-preview.webp'),
+  },
   'dumbbell-row': {
     id: 'dumbbell-row',
     thumb: require('../../assets/exercises/dumbbell-row-thumb.webp'),
@@ -243,6 +248,31 @@ const LOCAL_EXERCISE_MEDIA: Record<ExerciseMediaId, ExerciseMediaAsset> = {
     id: 'inverted-row-bw',
     thumb: require('../../assets/exercises/inverted-row-bw-thumb.webp'),
     preview: require('../../assets/exercises/inverted-row-bw-preview.webp'),
+  },
+  'hyperextension-bw': {
+    id: 'hyperextension-bw',
+    thumb: require('../../assets/exercises/hyperextension-bw-thumb.webp'),
+    preview: require('../../assets/exercises/hyperextension-bw-preview.webp'),
+  },
+  'hyperextension-weighted': {
+    id: 'hyperextension-weighted',
+    thumb: require('../../assets/exercises/hyperextension-weighted-thumb.webp'),
+    preview: require('../../assets/exercises/hyperextension-weighted-preview.webp'),
+  },
+  'bent-over-row': {
+    id: 'bent-over-row',
+    thumb: require('../../assets/exercises/bent-over-row-thumb.webp'),
+    preview: require('../../assets/exercises/bent-over-row-preview.webp'),
+  },
+  'scapular-push-ups-bw': {
+    id: 'scapular-push-ups-bw',
+    thumb: require('../../assets/exercises/scapular-push-ups-bw-thumb.webp'),
+    preview: require('../../assets/exercises/scapular-push-ups-bw-preview.webp'),
+  },
+  'scapular-push-ups-weighted': {
+    id: 'scapular-push-ups-weighted',
+    thumb: require('../../assets/exercises/scapular-push-ups-weighted-thumb.webp'),
+    preview: require('../../assets/exercises/scapular-push-ups-weighted-preview.webp'),
   },
 };
 

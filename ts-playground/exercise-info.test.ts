@@ -73,7 +73,7 @@ assert.equal(hasExerciseMediaId("preacher-curl-machine", "Preacher Curl Machine"
 assert.equal(hasExerciseMediaId(undefined, "Preacher Curl Machine"), "preacher-curl-machine");
 assert.equal(hasExerciseMediaId("reverse-curl", "Reverse Curl (Barbell / EZ Bar)"), null);
 
-// Back (11/30 verified — stopped at HTTP 429 during Group 3)
+// Back (17/30 verified — deadlift pending after HTTP 429 quota reset)
 assert.equal(hasExerciseMediaId("barbell-row", "Barbell Row"), "barbell-row");
 assert.equal(hasExerciseMediaId(undefined, "Barbell Row"), "barbell-row");
 assert.equal(hasExerciseMediaId("pull-ups-bw", "Pull Ups (Barfiks)"), "pull-ups-bw");
@@ -96,6 +96,18 @@ assert.equal(
 );
 assert.equal(hasExerciseMediaId("inverted-row-bw", "Inverted Row"), "inverted-row-bw");
 assert.equal(hasExerciseMediaId(undefined, "Inverted Row"), "inverted-row-bw");
+assert.equal(hasExerciseMediaId("hyperextension-bw", "Hyperextension"), "hyperextension-bw");
+assert.equal(hasExerciseMediaId(undefined, "Hyperextension"), "hyperextension-bw");
+assert.equal(hasExerciseMediaId("hyperextension-weighted", "Hyperextension"), "hyperextension-weighted");
+assert.equal(hasExerciseMediaId(undefined, "Weighted Hyperextension"), "hyperextension-weighted");
+assert.equal(hasExerciseMediaId("scapular-pull-ups-weighted", "Scapular Pull Ups"), "scapular-pull-ups-weighted");
+assert.equal(hasExerciseMediaId(undefined, "Weighted Scapular Pull Ups"), "scapular-pull-ups-weighted");
+assert.equal(hasExerciseMediaId("scapular-push-ups-bw", "Scapular Push Ups"), "scapular-push-ups-bw");
+assert.equal(hasExerciseMediaId(undefined, "Scapular Push Ups"), "scapular-push-ups-bw");
+assert.equal(hasExerciseMediaId("scapular-push-ups-weighted", "Scapular Push Ups"), "scapular-push-ups-weighted");
+assert.equal(hasExerciseMediaId(undefined, "Weighted Scapular Push Ups"), "scapular-push-ups-weighted");
+assert.equal(hasExerciseMediaId("bent-over-row", "Bent-over Row"), "bent-over-row");
+assert.equal(hasExerciseMediaId(undefined, "Bent-over Row"), "bent-over-row");
 
 assert.equal(hasExerciseMediaId("squat", "Squat"), null);
 assert.equal(hasExerciseMediaId(null, null), null);
@@ -167,6 +179,12 @@ assert.equal(getExerciseFormTips("barbell-shrugs").length, 3);
 assert.equal(getExerciseFormTips("dumbbell-shrugs").length, 3);
 assert.equal(getExerciseFormTips("chest-supported-dumbbell-scapular-retraction").length, 3);
 assert.equal(getExerciseFormTips("inverted-row-bw").length, 3);
+assert.equal(getExerciseFormTips("hyperextension-bw").length, 3);
+assert.equal(getExerciseFormTips("hyperextension-weighted").length, 3);
+assert.equal(getExerciseFormTips("scapular-pull-ups-weighted").length, 3);
+assert.equal(getExerciseFormTips("scapular-push-ups-bw").length, 3);
+assert.equal(getExerciseFormTips("scapular-push-ups-weighted").length, 3);
+assert.equal(getExerciseFormTips("bent-over-row").length, 3);
 assert.equal(getExerciseFormTips("unknown-exercise").length, 0);
 
 console.log("exercise-info testleri geçti ✅");

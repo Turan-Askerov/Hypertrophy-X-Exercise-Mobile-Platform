@@ -46,11 +46,17 @@ export type ExerciseMediaId =
   | 'chin-ups-bw'
   | 'chin-ups-weighted'
   | 'scapular-pull-ups-bw'
+  | 'scapular-pull-ups-weighted'
   | 'dumbbell-row'
   | 'barbell-shrugs'
   | 'dumbbell-shrugs'
   | 'chest-supported-dumbbell-scapular-retraction'
-  | 'inverted-row-bw';
+  | 'inverted-row-bw'
+  | 'hyperextension-bw'
+  | 'hyperextension-weighted'
+  | 'bent-over-row'
+  | 'scapular-push-ups-bw'
+  | 'scapular-push-ups-weighted';
 
 const MUSCLE_TR_MAP: Record<string, string> = {
   chest: 'Göğüs (Pectoralis Major)',
@@ -423,6 +429,11 @@ const FORM_TIPS_TR_MAP: Partial<Record<string, string[]>> = {
     'Omuzları kulaklardan uzağa aşağı bastırarak kürek kemiklerini birbirine yaklaştır.',
     'Üst noktada 1 saniye bekleyip kontrollü şekilde pasif sarkma pozisyonuna dön.',
   ],
+  'scapular-pull-ups-weighted': [
+    'Ağırlık kemeriyle bara asılıp dirseklerini hareket boyunca tamamen düz (kilitli) tut.',
+    'Ağırlığı sallamadan omuzlarını aşağı ve geriye bastırarak kürek kemiklerini sıkıştır.',
+    'Üst noktada kısa süre bekleyip kontrollü şekilde pasif sarkma pozisyonuna in.',
+  ],
   'dumbbell-row': [
     'Boş dizini ve elini düz sehpaya yerleştirip sırtını yere paralel ve düz sabitle.',
     'Çalışan kolundaki dambılı savurmadan dirseğini kalçaya doğru geriye ve yukarı çek.',
@@ -447,6 +458,31 @@ const FORM_TIPS_TR_MAP: Partial<Record<string, string[]>> = {
     'Alçak barın altında topuklar yerde, gövde baştan ayağa düz çizgide asılarak başla.',
     'Dirsekleri geriye ve aşağı çekerek göğsünü bara doğru yaklaştır; kalçayı düşürme.',
     'Üst sırtı sıkıp kolları kontrollü şekilde başlangıç pozisyonuna uzat.',
+  ],
+  'hyperextension-bw': [
+    'Kalça pedini kasık hizasının hemen altına ayarla ve kollarını göğsünde X şeklinde çaprazla.',
+    'Belini yuvarlamadan ve düz tutarak kalçadan öne kontrollü şekilde eğil.',
+    'Üst noktada gövdeni bacaklarla aynı düz çizgiye kadar kaldır; beli geriye fazla bükme.',
+  ],
+  'hyperextension-weighted': [
+    'Ağırlık plakasını kollarınla göğsüne sıkıca sar ve kalçanı pedin üzerine sabitle.',
+    'Omurganı nötr ve düz tutarak plakayla birlikte kalçadan öne kontrollü in.',
+    'Belini aşırı geriye bükmeden gövdeni bacaklarla aynı hizaya kadar yukarı kaldır.',
+  ],
+  'bent-over-row': [
+    'İki dambılı kavrayıp dizleri hafif bük ve düz sırtla kalçadan yaklaşık 45° öne eğil.',
+    'Dambılları savurmadan dirsekleri gövdeye yakın tutup kalçaya doğru geriye ve yukarı çek.',
+    'Üstte kürek kemiklerini sıkıp kolları kontrollü şekilde aşağı uzat.',
+  ],
+  'scapular-push-ups-bw': [
+    'Şınav plank pozisyonunda elleri omuz hizasına koy ve dirsekleri tamamen düz (kilitli) tut.',
+    'Dirsekleri bükmeden göğsü yere yaklaştırarak kürek kemiklerini birbirine yaklaştır.',
+    'Üst sırtı yukarı itip kürek kemiklerini dışa açarak serratus kasını güçlü şekilde sık.',
+  ],
+  'scapular-push-ups-weighted': [
+    'Ağırlık plakasını üst sırtına dengeli yerleştir ve dirsekleri hareket boyunca kilitli tut.',
+    'Plakayı kontrol ederek göğsü hafifçe aşağı bırakıp kürek kemiklerini yaklaştır.',
+    'Dirsekleri bükmeden üst sırtı yukarı iterek plakayı kaldır ve serratus kasını aktive et.',
   ],
 };
 
@@ -507,6 +543,9 @@ const EXACT_NAME_TO_MEDIA_ID: Record<string, ExerciseMediaId> = {
   'weighted chin up': 'chin-ups-weighted',
   'scapular pull ups': 'scapular-pull-ups-bw',
   'scapular pull up': 'scapular-pull-ups-bw',
+  'weighted scapular pull ups': 'scapular-pull-ups-weighted',
+  'weighted scapular pull up': 'scapular-pull-ups-weighted',
+  'scapular pull ups weighted': 'scapular-pull-ups-weighted',
   'dumbbell row': 'dumbbell-row',
   'barbell shrugs': 'barbell-shrugs',
   'barbell shrug': 'barbell-shrugs',
@@ -514,6 +553,16 @@ const EXACT_NAME_TO_MEDIA_ID: Record<string, ExerciseMediaId> = {
   'dumbbell shrug': 'dumbbell-shrugs',
   'chest supported dumbbell scapular retraction': 'chest-supported-dumbbell-scapular-retraction',
   'inverted row': 'inverted-row-bw',
+  hyperextension: 'hyperextension-bw',
+  'back extension': 'hyperextension-bw',
+  'weighted hyperextension': 'hyperextension-weighted',
+  'hyperextension weighted': 'hyperextension-weighted',
+  'bent over row': 'bent-over-row',
+  'bent-over row': 'bent-over-row',
+  'scapular push ups': 'scapular-push-ups-bw',
+  'scapular push up': 'scapular-push-ups-bw',
+  'weighted scapular push ups': 'scapular-push-ups-weighted',
+  'weighted scapular push up': 'scapular-push-ups-weighted',
 };
 
 const EXACT_ID_TO_MEDIA_ID: Record<string, ExerciseMediaId> = {
@@ -601,6 +650,8 @@ const EXACT_ID_TO_MEDIA_ID: Record<string, ExerciseMediaId> = {
   chin_ups_weighted: 'chin-ups-weighted',
   'scapular-pull-ups-bw': 'scapular-pull-ups-bw',
   scapular_pull_ups_bw: 'scapular-pull-ups-bw',
+  'scapular-pull-ups-weighted': 'scapular-pull-ups-weighted',
+  scapular_pull_ups_weighted: 'scapular-pull-ups-weighted',
   'dumbbell-row': 'dumbbell-row',
   dumbbell_row: 'dumbbell-row',
   'barbell-shrugs': 'barbell-shrugs',
@@ -611,6 +662,16 @@ const EXACT_ID_TO_MEDIA_ID: Record<string, ExerciseMediaId> = {
   chest_supported_dumbbell_scapular_retraction: 'chest-supported-dumbbell-scapular-retraction',
   'inverted-row-bw': 'inverted-row-bw',
   inverted_row_bw: 'inverted-row-bw',
+  'hyperextension-bw': 'hyperextension-bw',
+  hyperextension_bw: 'hyperextension-bw',
+  'hyperextension-weighted': 'hyperextension-weighted',
+  hyperextension_weighted: 'hyperextension-weighted',
+  'bent-over-row': 'bent-over-row',
+  bent_over_row: 'bent-over-row',
+  'scapular-push-ups-bw': 'scapular-push-ups-bw',
+  scapular_push_ups_bw: 'scapular-push-ups-bw',
+  'scapular-push-ups-weighted': 'scapular-push-ups-weighted',
+  scapular_push_ups_weighted: 'scapular-push-ups-weighted',
 };
 
 export function normalizeExerciseKey(value?: string | null): string {
