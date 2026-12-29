@@ -29,12 +29,10 @@ import {
   ChartAnalysisShimmer,
   InstagramShimmerCards,
 } from '@/components/progress/progress-shimmers';
-import { SingleScreenProgressChart } from '@/components/progress/single-screen-progress-chart';
+import { ProgressChartSection } from '@/components/progress/progress-chart-section';
 import {
   AlertCircleIcon,
-  BarChartIcon,
   C,
-  CalendarIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   ConnectionErrorNotice,
@@ -44,7 +42,6 @@ import {
   MultiBarChartIcon,
   PROGRESS_GROUP_ORDER,
   type ProgressExerciseOption,
-  RepeatIcon,
   SearchIcon,
   getProgressMuscleGroup,
 } from '@/components/progress/progress-theme';
@@ -58,6 +55,7 @@ import {
   PROGRESS_CHART_TYPE_OPTIONS,
   PROGRESS_SINGLE_SCREEN_PERIOD_OPTIONS,
   buildPerformanceSeries,
+  enrichChartSummariesWithWorkoutRir,
   filterChartPointsByPeriod,
   formatCompactDateRange,
   formatFullDateStr,
@@ -282,7 +280,6 @@ export default function ProgressScreen() {
     }
   }, [chartTypeMenuMounted, closeChartTypeMenu, openChartTypeMenu]);
 
-  const [selectedPointIndex, setSelectedPointIndex] = useState<number | null>(null);
   const periodBadgeLabel = getProgressPeriodLabel(period);
   const chartTypeBadgeLabel = getProgressChartTypeLabel(metric);
 
@@ -377,39 +374,6 @@ export default function ProgressScreen() {
       [groupId]: !prev[groupId],
     }));
   }, []);
-
-  // Seans Detay Panosu Geçiş Animasyonu
-  const [nodePanoAnim] = useState(() => new Animated.Value(1));
-
-  const triggerSoftPanoTransition = useCallback(() => {
-    nodePanoAnim.stopAnimation();
-    if (reducedMotion) {
-      nodePanoAnim.setValue(1);
-      return;
-    }
-    nodePanoAnim.setValue(0.32);
-    Animated.timing(nodePanoAnim, {
-      toValue: 1,
-      duration: 280,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: NATIVE_DRIVER,
-    }).start();
-  }, [nodePanoAnim, reducedMotion]);
-
-  const triggerNodeTapMicroTransition = useCallback(() => {
-    nodePanoAnim.stopAnimation();
-    if (reducedMotion) {
-      nodePanoAnim.setValue(1);
-      return;
-    }
-    nodePanoAnim.setValue(0.84);
-    Animated.timing(nodePanoAnim, {
-      toValue: 1,
-      duration: 140,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: NATIVE_DRIVER,
-    }).start();
-  }, [nodePanoAnim, reducedMotion]);
 
   // ─── Backend API Hook Entegrasyonu ───
   const {
@@ -650,19 +614,20 @@ export default function ProgressScreen() {
     [groupedExercises]
   );
 
-  // Anlık Grafik Verisi: API yanıtı varsa onu kullan, yoksa bellekteki workouts üzerinden 0ms üret
+  // Anlık Grafik Verisi: API yanıtı varsa onu kullan ve bellekteki RIR değerleriyle zenginleştir; yoksa workouts üzerinden 0ms üret
   const parsedChartSummaries = useMemo<DayChartSummary[]>(() => {
     const fromApi = parseChartDataFromApi(rawChartData);
-    if (fromApi.length > 0) return fromApi;
-
     const fromWorkouts = parseChartDataFromWorkouts(
       workouts,
       selectedExercise,
       selectedExerciseId
     );
-    if (fromWorkouts.length > 0) return fromWorkouts;
-
-    return [];
+    if (fromApi.length > 0) {
+      return fromWorkouts.length > 0
+        ? enrichChartSummariesWithWorkoutRir(fromApi, fromWorkouts)
+        : fromApi;
+    }
+    return fromWorkouts;
   }, [rawChartData, workouts, selectedExercise, selectedExerciseId]);
 
   const displayChartPoints = useMemo<DayChartSummary[]>(
@@ -675,7 +640,6 @@ export default function ProgressScreen() {
     [displayChartPoints]
   );
 
-  const hasChartPoints = displayChartPoints.length > 0;
   const isImprovementsLoading = showProgressLoading && allImprovements.length === 0;
   const isAnalysisLoading =
     parsedChartSummaries.length === 0 && (isWorkoutsLoading || showChartLoading);
@@ -700,42 +664,9 @@ export default function ProgressScreen() {
     return () => anim.stop();
   }, [isAnyShimmerActive, sharedShimmerAnim]);
 
-  // Grafik değişimlerinde alttaki seans detay panosu için yumuşak geçiş
-  useEffect(() => {
-    if (!hasChartPoints) return;
-    triggerSoftPanoTransition();
-  }, [selectedExercise, period, metric, hasChartPoints, triggerSoftPanoTransition]);
-
-  const activePointIndex = useMemo(() => {
-    if (displayChartPoints.length === 0) return null;
-    if (
-      selectedPointIndex !== null &&
-      selectedPointIndex >= 0 &&
-      selectedPointIndex < displayChartPoints.length
-    ) {
-      return selectedPointIndex;
-    }
-    return displayChartPoints.length - 1;
-  }, [displayChartPoints.length, selectedPointIndex]);
-
-  const selectedPointDetails = useMemo(() => {
-    if (activePointIndex !== null && displayChartPoints[activePointIndex]) {
-      return displayChartPoints[activePointIndex];
-    }
-    return null;
-  }, [activePointIndex, displayChartPoints]);
-
-  const selectedPerformance = useMemo(() => {
-    if (activePointIndex !== null && displayPerformanceSeries.metrics[activePointIndex]) {
-      return displayPerformanceSeries.metrics[activePointIndex];
-    }
-    return null;
-  }, [activePointIndex, displayPerformanceSeries.metrics]);
-
   const handlePeriodChange = (p: ProgressPeriod) => {
     if (p === period) return;
     setPeriod(p);
-    setSelectedPointIndex(null);
   };
 
   const handleSelectExercise = useCallback(
@@ -750,7 +681,6 @@ export default function ProgressScreen() {
 
       setUserSelectedExercise({ id: exId, name: cleanName });
       closeExerciseDropdown();
-      setSelectedPointIndex(null);
     },
     [selectableExercises, closeExerciseDropdown]
   );
@@ -763,7 +693,6 @@ export default function ProgressScreen() {
         (e) => e.nameLower === cleanLower || e.id === cleanLower
       );
       setUserSelectedExercise({ id: matched?.id, name: cleanName });
-      setSelectedPointIndex(null);
       setShowAllModal(false);
       switchMainTab('progress');
       progressScrollRef.current?.scrollTo({ y: 0, animated: true });
@@ -1053,7 +982,6 @@ export default function ProgressScreen() {
                               ]}
                               onPress={() => {
                                 setMetric(t);
-                                setSelectedPointIndex(null);
                                 closeChartTypeMenu();
                               }}
                             >
@@ -1291,190 +1219,16 @@ export default function ProgressScreen() {
                   </Text>
                 </View>
               ) : (
-                <>
-                  <View
-                      pointerEvents={
-                        menuMounted || chartTypeMenuMounted || exerciseDropdownMounted
-                          ? 'none'
-                          : 'auto'
-                      }
-                    >
-                      <SingleScreenProgressChart
-                        points={displayChartPoints}
-                        metric={metric}
-                        activeIndex={
-                          activePointIndex ?? Math.max(0, displayChartPoints.length - 1)
-                        }
-                        width={Math.max(240, contentWidth - 24)}
-                        onSelectIndex={(idx) => setSelectedPointIndex(idx)}
-                        revealKey={`${selectedExercise}|${period}|${metric}`}
-                        onTapSelect={triggerNodeTapMicroTransition}
-                      />
-                    </View>
-                  {selectedPointDetails && (
-                    <Animated.View
-                      style={[
-                        styles.nodeDetailPano,
-                        {
-                          opacity: nodePanoAnim,
-                          transform: [
-                            {
-                              translateY: nodePanoAnim.interpolate({
-                                inputRange: [0, 1],
-                                outputRange: [10, 0],
-                              }),
-                            },
-                            {
-                              scale: nodePanoAnim.interpolate({
-                                inputRange: [0, 1],
-                                outputRange: [0.985, 1],
-                              }),
-                            },
-                          ],
-                        },
-                      ]}
-                    >
-                      <View style={styles.panoHeaderRow}>
-                        <View style={styles.panoDateWrapper}>
-                          <CalendarIcon size={16} color={C.violet} />
-                          <Text style={styles.panoDateText}>
-                            {selectedPointDetails.dateStr}
-                          </Text>
-                        </View>
-                        <View style={styles.panoSetsBadge}>
-                          <Text style={styles.panoSetsBadgeText}>
-                            {parsedChartSummaries.length} Seans
-                          </Text>
-                        </View>
-                      </View>
-
-                      {metric === 'performance' && selectedPerformance ? (
-                        <View style={styles.panoStatsRow}>
-                          <View style={[styles.panoStatCard, styles.panoStatCardCyan]}>
-                            <View style={styles.panoStatIconWrapCyan}>
-                              <BarChartIcon size={20} color="#38BDF8" />
-                            </View>
-                            <View style={styles.panoStatTextCol}>
-                              <Text numberOfLines={1} style={styles.panoStatLabel}>
-                                {displayPerformanceSeries.mode === 'e1rm'
-                                  ? 'Tahmini 1RM'
-                                  : 'Performans'}
-                              </Text>
-                              <Text numberOfLines={1} style={styles.panoStatValueCyan}>
-                                {selectedPerformance.score}{' '}
-                                <Text style={styles.panoStatUnitCyan}>
-                                  {displayPerformanceSeries.unitLabel}
-                                </Text>
-                              </Text>
-                            </View>
-                          </View>
-
-                          <View style={[styles.panoStatCard, styles.panoStatCardPurple]}>
-                            <View style={styles.panoStatIconWrapPurple}>
-                              {displayPerformanceSeries.mode === 'e1rm' ? (
-                                <DumbbellIcon size={20} color="#C084FC" />
-                              ) : (
-                                <RepeatIcon size={20} color="#C084FC" />
-                              )}
-                            </View>
-                            <View style={styles.panoStatTextCol}>
-                              <Text numberOfLines={1} style={styles.panoStatLabel}>
-                                {displayPerformanceSeries.mode === 'e1rm'
-                                  ? 'Toplam Hacim'
-                                  : 'En İyi Set'}
-                              </Text>
-                              <Text numberOfLines={1} style={styles.panoStatValuePurple}>
-                                {displayPerformanceSeries.mode === 'e1rm'
-                                  ? selectedPerformance.totalVolume.toLocaleString('tr-TR')
-                                  : selectedPointDetails.repsAtMaxWeight}{' '}
-                                <Text style={styles.panoStatUnitPurple}>
-                                  {displayPerformanceSeries.mode === 'e1rm' ? 'kg' : 'tekrar'}
-                                </Text>
-                              </Text>
-                            </View>
-                          </View>
-                        </View>
-                      ) : (
-                        <View style={styles.panoStatsRow}>
-                          <View style={[styles.panoStatCard, styles.panoStatCardPurple]}>
-                            <View style={styles.panoStatIconWrapPurple}>
-                              <DumbbellIcon size={20} color="#C084FC" />
-                            </View>
-                            <View style={styles.panoStatTextCol}>
-                              <Text numberOfLines={1} style={styles.panoStatLabel}>
-                                En Ağır Set
-                              </Text>
-                              <Text numberOfLines={1} style={styles.panoStatValuePurple}>
-                                {selectedPointDetails.maxWeight}{' '}
-                                <Text style={styles.panoStatUnitPurple}>kg</Text>
-                              </Text>
-                            </View>
-                          </View>
-
-                          <View style={[styles.panoStatCard, styles.panoStatCardGreen]}>
-                            <View style={styles.panoStatIconWrapGreen}>
-                              <RepeatIcon size={20} color="#34D399" />
-                            </View>
-                            <View style={styles.panoStatTextCol}>
-                              <Text numberOfLines={1} style={styles.panoStatLabel}>
-                                Max Tekrar
-                              </Text>
-                              <Text numberOfLines={1} style={styles.panoStatValueGreen}>
-                                {selectedPointDetails.repsAtMaxWeight}{' '}
-                                <Text style={styles.panoStatUnitGreen}>tekrar</Text>
-                              </Text>
-                            </View>
-                          </View>
-                        </View>
-                      )}
-
-                      <View style={styles.panoSetsSection}>
-                        <Text style={styles.panoSetsSectionTitle}>Setler</Text>
-                        <View style={styles.panoSetsList}>
-                          {selectedPointDetails.sets.map((s, setIdx) => {
-                            const isPerfMode =
-                              metric === 'performance' && selectedPerformance !== null;
-                            const isPr = isPerfMode
-                              ? setIdx === selectedPerformance.bestSetIndex
-                              : s.weight === selectedPointDetails.maxWeight &&
-                                s.reps === selectedPointDetails.repsAtMaxWeight;
-                            return (
-                              <View
-                                key={s.set}
-                                style={[styles.panoSetRow, isPr && styles.panoSetRowPr]}
-                              >
-                                <View
-                                  style={[styles.panoSetCircle, isPr && styles.panoSetCirclePr]}
-                                >
-                                  <Text
-                                    style={[
-                                      styles.panoSetCircleText,
-                                      isPr && styles.panoSetCircleTextPr,
-                                    ]}
-                                  >
-                                    {s.set}
-                                  </Text>
-                                </View>
-                                <View style={styles.panoSetValuesRow}>
-                                  <Text style={styles.panoSetWeightText}>{s.weight} kg</Text>
-                                  <Text style={styles.panoSetMultiplyText}> × </Text>
-                                  <Text style={styles.panoSetRepsText}>{s.reps} tekrar</Text>
-                                </View>
-                                {isPr && (
-                                  <View style={styles.panoPrTag}>
-                                    <Text style={styles.panoPrTagText}>
-                                      {isPerfMode ? 'EN İYİ' : 'PR'}
-                                    </Text>
-                                  </View>
-                                )}
-                              </View>
-                            );
-                          })}
-                        </View>
-                      </View>
-                    </Animated.View>
-                  )}
-                </>
+                <ProgressChartSection
+                  points={displayChartPoints}
+                  metric={metric}
+                  performanceSeries={displayPerformanceSeries}
+                  width={Math.max(240, contentWidth - 24)}
+                  revealKey={`${selectedExercise}|${period}|${metric}`}
+                  pointerEventsDisabled={
+                    menuMounted || chartTypeMenuMounted || exerciseDropdownMounted
+                  }
+                />
               )}
 
             </View>
@@ -1872,219 +1626,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 18,
     maxWidth: 290,
-  },
-  nodeDetailPano: {
-    marginTop: 12,
-    marginBottom: 6,
-    padding: 14,
-    borderRadius: 18,
-    backgroundColor: '#0F1528',
-    borderWidth: 1,
-    borderColor: 'rgba(139, 92, 246, 0.28)',
-  },
-  panoHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  panoDateWrapper: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  panoDateText: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '800',
-    letterSpacing: 0.2,
-  },
-  panoSetsBadge: {
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 10,
-    backgroundColor: 'rgba(108, 99, 255, 0.18)',
-    borderWidth: 1,
-    borderColor: 'rgba(108, 99, 255, 0.35)',
-  },
-  panoSetsBadgeText: {
-    color: '#C4B5FD',
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  panoStatsRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 14,
-  },
-  panoStatCard: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: 10,
-    paddingHorizontal: 10,
-    borderRadius: 14,
-    borderWidth: 1,
-  },
-  panoStatCardPurple: {
-    backgroundColor: 'rgba(108, 99, 255, 0.08)',
-    borderColor: 'rgba(108, 99, 255, 0.25)',
-  },
-  panoStatCardGreen: {
-    backgroundColor: 'rgba(34, 197, 94, 0.08)',
-    borderColor: 'rgba(34, 197, 94, 0.22)',
-  },
-  panoStatCardCyan: {
-    backgroundColor: 'rgba(56, 189, 248, 0.08)',
-    borderColor: 'rgba(56, 189, 248, 0.25)',
-  },
-  panoStatIconWrapPurple: {
-    width: 34,
-    height: 34,
-    borderRadius: 9,
-    backgroundColor: 'rgba(108, 99, 255, 0.15)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  panoStatIconWrapGreen: {
-    width: 34,
-    height: 34,
-    borderRadius: 9,
-    backgroundColor: 'rgba(34, 197, 94, 0.15)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  panoStatIconWrapCyan: {
-    width: 34,
-    height: 34,
-    borderRadius: 9,
-    backgroundColor: 'rgba(56, 189, 248, 0.15)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  panoStatTextCol: {
-    flex: 1,
-    gap: 1,
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  panoStatLabel: {
-    fontSize: 10.5,
-    fontWeight: '600',
-    color: '#9CA3AF',
-  },
-  panoStatValuePurple: {
-    fontSize: 16,
-    fontWeight: '900',
-    color: '#C084FC',
-  },
-  panoStatUnitPurple: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#C084FC',
-  },
-  panoStatValueGreen: {
-    fontSize: 16,
-    fontWeight: '900',
-    color: '#34D399',
-  },
-  panoStatUnitGreen: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#34D399',
-  },
-  panoStatValueCyan: {
-    fontSize: 16,
-    fontWeight: '900',
-    color: '#38BDF8',
-  },
-  panoStatUnitCyan: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#38BDF8',
-  },
-  panoSetsSection: {
-    paddingTop: 4,
-  },
-  panoSetsSectionTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#94A3B8',
-    marginBottom: 8,
-  },
-  panoSetsList: {
-    gap: 8,
-  },
-  panoSetRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.03)',
-    borderRadius: 14,
-    paddingVertical: 11,
-    paddingHorizontal: 14,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.06)',
-    gap: 12,
-  },
-  panoSetRowPr: {
-    backgroundColor: 'rgba(108, 99, 255, 0.08)',
-    borderColor: 'rgba(108, 99, 255, 0.25)',
-  },
-  panoSetCircle: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: 'rgba(108, 99, 255, 0.2)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(108, 99, 255, 0.35)',
-  },
-  panoSetCirclePr: {
-    backgroundColor: '#6C63FF',
-    borderColor: '#6C63FF',
-  },
-  panoSetCircleText: {
-    color: '#C4B5FD',
-    fontSize: 12.5,
-    fontWeight: '800',
-  },
-  panoSetCircleTextPr: {
-    color: '#FFFFFF',
-    fontWeight: '900',
-  },
-  panoSetValuesRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-  },
-  panoSetWeightText: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
-  panoSetMultiplyText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#64748B',
-    marginHorizontal: 10,
-  },
-  panoSetRepsText: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: '#34D399',
-  },
-  panoPrTag: {
-    backgroundColor: '#6C63FF',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
-  panoPrTagText: {
-    color: '#FFFFFF',
-    fontSize: 9,
-    fontWeight: '900',
   },
   errorNoticeIconWrap: {
     width: 38,

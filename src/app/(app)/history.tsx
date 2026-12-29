@@ -1,11 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Animated as RNAnimated,
   BackHandler,
   KeyboardAvoidingView,
   Modal,
-  PanResponder,
   Platform,
   Pressable,
   RefreshControl,
@@ -28,10 +26,22 @@ import { BlurView } from 'expo-blur';
 import { useFocusEffect, useRouter } from 'expo-router';
 import Svg, { Path, Rect } from 'react-native-svg';
 
+import {
+  CalendarMonthPager,
+  type CalendarMonthPagerHandle,
+} from '@/components/ui/calendar-month-pager';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SmoothAccordion } from '@/components/ui/smooth-accordion';
 import { TopNeonToast } from '@/components/ui/top-neon-toast';
+import { Radius } from '@/constants/theme';
+import { useUser } from '@/hooks/use-user';
 import { useWorkouts } from '@/hooks/use-workouts';
+import {
+  buildMonthRange,
+  buildMonthSlots42,
+  chunkIntoWeeks,
+  resolveNutritionMinDateIso,
+} from '@/lib/calendar-months';
 import { useFeedback } from '@/providers/feedback-provider';
 import { buildWorkoutHierarchy, extractWorkoutDateIso, formatWeekdayShortTR, MONTHS_TR } from '@/lib/history-groups';
 import { editWorkoutDraft } from '@/lib/workout-draft';
@@ -252,20 +262,6 @@ const TrashIcon = React.memo(function TrashIcon({
   );
 });
 
-function CloseIcon({ size = 16, color = colors.textMuted }: { size?: number; color?: string }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Path
-        d="M18 6L6 18M6 6l12 12"
-        stroke={color}
-        strokeWidth={2.2}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </Svg>
-  );
-}
-
 function CautionTriangleIcon({ size = 18, color = '#F87171' }: { size?: number; color?: string }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
@@ -316,11 +312,16 @@ function formatMonthTR(yearMonth: string): string {
   return `${MONTHS_TR[m - 1]} ${y}`;
 }
 
-// ─── Web Tarzı Tarih Seçim Panosu (Modal) ───
+// ─── Tarih Seçim Panosu (NutriCalendarModal ile Birebir Tasarım & CalendarMonthPager) ───
+
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const CALENDAR_WEEKDAYS = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'] as const;
 
 type CalendarModalProps = {
   visible: boolean;
   selectedDate: string | null;
+  todayIso: string;
+  minDateIso?: string;
   searchQuery?: string;
   workoutDatesSet: Set<string>;
   onSelect: (dateIso: string) => void;
@@ -328,364 +329,270 @@ type CalendarModalProps = {
   onClose: () => void;
 };
 
-// Ay geçiş animasyon kilidi
-let isCalendarMonthAnimating = false;
+function getYesterdayIso(todayIso: string): string {
+  const [y, m, d] = todayIso.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  dt.setDate(dt.getDate() - 1);
+  const yy = dt.getFullYear();
+  const mm = String(dt.getMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getDate()).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
+}
+
+function resolveInitialCalendarMonth(
+  selectedDate: string | null,
+  todayMonth: string,
+  minMonth: string
+): string {
+  const clamp = (m: string) => {
+    if (m > todayMonth) return todayMonth;
+    if (m < minMonth) return minMonth;
+    return m;
+  };
+  if (selectedDate && ISO_DATE_PATTERN.test(selectedDate)) {
+    return clamp(selectedDate.slice(0, 7));
+  }
+  return todayMonth;
+}
 
 function WorkoutCalendarModal({
   visible,
   selectedDate,
+  todayIso,
+  minDateIso,
   searchQuery,
   workoutDatesSet,
   onSelect,
   onClear,
   onClose,
 }: CalendarModalProps) {
-  const todayIso = useMemo(() => {
-    const d = new Date();
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
-  }, []);
+  const reducedMotion = useReducedMotion();
+  const pagerRef = useRef<CalendarMonthPagerHandle>(null);
 
-  const [viewMonth, setViewMonth] = useState<string>(() =>
-    selectedDate ? selectedDate.slice(0, 7) : todayIso.slice(0, 7)
+  const todayMonth = todayIso.slice(0, 7);
+  const minMonth = useMemo(() => {
+    if (minDateIso && ISO_DATE_PATTERN.test(minDateIso)) {
+      const m = minDateIso.slice(0, 7);
+      return m > todayMonth ? todayMonth : m;
+    }
+    return todayMonth;
+  }, [minDateIso, todayMonth]);
+
+  const months = useMemo(() => {
+    let earliest = minMonth;
+    if (selectedDate && ISO_DATE_PATTERN.test(selectedDate)) {
+      const selMonth = selectedDate.slice(0, 7);
+      if (selMonth < earliest) earliest = selMonth;
+    }
+    return buildMonthRange(earliest, todayMonth);
+  }, [minMonth, selectedDate, todayMonth]);
+
+  const resolveIndexForMonth = useCallback(
+    (month: string) => {
+      const idx = months.indexOf(month);
+      if (idx >= 0) return idx;
+      if (month < months[0]) return 0;
+      return Math.max(0, months.length - 1);
+    },
+    [months]
   );
 
-  // Ay geçişinde yumuşak kayma (slide) ve opasite animasyonları
-  const [slideAnim] = useState(() => new RNAnimated.Value(0));
-  const [opacityAnim] = useState(() => new RNAnimated.Value(1));
-
-  // Modal her açıldığında ilgili aya odaklan ve animasyon değerlerini sıfırla
+  const [activeMonthIndex, setActiveMonthIndex] = useState<number>(() =>
+    resolveIndexForMonth(resolveInitialCalendarMonth(selectedDate, todayMonth, minMonth))
+  );
   const [prevVisible, setPrevVisible] = useState(visible);
+
   if (visible !== prevVisible) {
     setPrevVisible(visible);
     if (visible) {
-      let targetMonth = todayIso.slice(0, 7);
-      if (selectedDate) {
-        targetMonth = selectedDate.slice(0, 7);
-      } else if (workoutDatesSet.size > 0) {
-        const dates = Array.from(workoutDatesSet).sort();
-        targetMonth = dates[dates.length - 1].slice(0, 7);
-      }
-      setViewMonth(targetMonth);
-      slideAnim.setValue(0);
-      opacityAnim.setValue(1);
+      const targetMonth = resolveInitialCalendarMonth(selectedDate, todayMonth, minMonth);
+      setActiveMonthIndex(resolveIndexForMonth(targetMonth));
     }
   }
 
-  // Ay değiştirme fonksiyonu (direction: 1 = sonraki, -1 = önceki)
-  const changeMonth = (direction: 1 | -1) => {
-    if (isCalendarMonthAnimating) return;
-    isCalendarMonthAnimating = true;
+  const safeIndex = Math.max(0, Math.min(months.length - 1, activeMonthIndex));
+  const viewMonth = months[safeIndex] ?? todayMonth;
+  const canGoPrev = safeIndex > 0;
+  const canGoNext = safeIndex < months.length - 1;
 
-    // 1. Mevcut ayı yumuşakça dışarı kaydır
-    RNAnimated.parallel([
-      RNAnimated.timing(slideAnim, {
-        toValue: direction === 1 ? -65 : 65,
-        duration: 120,
-        useNativeDriver: Platform.OS !== 'web',
-      }),
-      RNAnimated.timing(opacityAnim, {
-        toValue: 0.1,
-        duration: 120,
-        useNativeDriver: Platform.OS !== 'web',
-      }),
-    ]).start(() => {
-      // 2. Ayı güncelle
-      setViewMonth((cur) => {
-        const [y, m] = cur.split('-').map(Number);
-        const target = new Date(y, m - 1 + direction, 1);
-        const tY = target.getFullYear();
-        const tM = String(target.getMonth() + 1).padStart(2, '0');
-        return `${tY}-${tM}`;
-      });
+  const yesterdayIso = useMemo(() => getYesterdayIso(todayIso), [todayIso]);
 
-      // 3. Karşı tarafa hazırla
-      slideAnim.setValue(direction === 1 ? 65 : -65);
+  const badgeLabel = useMemo(() => {
+    if (!selectedDate) return 'Tümü';
+    if (selectedDate === todayIso) return 'Bugün';
+    if (selectedDate === yesterdayIso) return 'Dün';
+    return formatDateTR(selectedDate);
+  }, [selectedDate, todayIso, yesterdayIso]);
 
-      // 4. Yeni ayı merkeze yumuşakça süzdür
-      RNAnimated.parallel([
-        RNAnimated.timing(slideAnim, {
-          toValue: 0,
-          duration: 180,
-          useNativeDriver: Platform.OS !== 'web',
-        }),
-        RNAnimated.timing(opacityAnim, {
-          toValue: 1,
-          duration: 180,
-          useNativeDriver: Platform.OS !== 'web',
-        }),
-      ]).start(() => {
-        isCalendarMonthAnimating = false;
-      });
-    });
-  };
+  const handlePrev = useCallback(() => {
+    const nextIdx = Math.max(0, safeIndex - 1);
+    if (nextIdx === safeIndex) return;
+    setActiveMonthIndex(nextIdx);
+    pagerRef.current?.scrollToIndex(nextIdx);
+  }, [safeIndex]);
 
-  const handlePrev = () => changeMonth(-1);
-  const handleNext = () => changeMonth(1);
+  const handleNext = useCallback(() => {
+    const nextIdx = Math.min(months.length - 1, safeIndex + 1);
+    if (nextIdx === safeIndex) return;
+    setActiveMonthIndex(nextIdx);
+    pagerRef.current?.scrollToIndex(nextIdx);
+  }, [months.length, safeIndex]);
 
-  // Parmakla Kaydırma (Horizontal Swipe PanResponder)
-  const [panResponder] = useState(() =>
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_, gestureState) => {
-        return (
-          Math.abs(gestureState.dx) > 12 &&
-          Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.5
-        );
-      },
-      onPanResponderMove: (_, gestureState) => {
-        if (isCalendarMonthAnimating) return;
-        slideAnim.setValue(gestureState.dx * 0.7);
-        const op = Math.max(0.3, 1 - Math.abs(gestureState.dx) / 250);
-        opacityAnim.setValue(op);
-      },
-      onPanResponderRelease: (_, gestureState) => {
-        if (isCalendarMonthAnimating) return;
-        const { dx, vx } = gestureState;
+  const renderMonth = useCallback(
+    (yearMonth: string) => {
+      const weeks = chunkIntoWeeks(buildMonthSlots42(yearMonth));
+      return (
+        <View style={styles.calGrid}>
+          {weeks.map((week, weekIdx) => (
+            <View key={`week-${yearMonth}-${weekIdx}`} style={styles.calWeekRow}>
+              {week.map((dayNum, dayIdx) => {
+                if (dayNum === null) {
+                  return (
+                    <View key={`blank-${weekIdx}-${dayIdx}`} style={styles.calCellCol}>
+                      <View style={styles.calCellBtn} />
+                    </View>
+                  );
+                }
 
-        // Sola kaydırıldı -> Sonraki Ay
-        if (dx < -35 || vx < -0.3) {
-          isCalendarMonthAnimating = true;
-          RNAnimated.parallel([
-            RNAnimated.timing(slideAnim, {
-              toValue: -80,
-              duration: 110,
-              useNativeDriver: Platform.OS !== 'web',
-            }),
-            RNAnimated.timing(opacityAnim, {
-              toValue: 0.1,
-              duration: 110,
-              useNativeDriver: Platform.OS !== 'web',
-            }),
-          ]).start(() => {
-            setViewMonth((cur) => {
-              const [y, m] = cur.split('-').map(Number);
-              const target = new Date(y, m, 1);
-              const tY = target.getFullYear();
-              const tM = String(target.getMonth() + 1).padStart(2, '0');
-              return `${tY}-${tM}`;
-            });
-            slideAnim.setValue(80);
-            RNAnimated.parallel([
-              RNAnimated.timing(slideAnim, {
-                toValue: 0,
-                duration: 180,
-                useNativeDriver: Platform.OS !== 'web',
-              }),
-              RNAnimated.timing(opacityAnim, {
-                toValue: 1,
-                duration: 180,
-                useNativeDriver: Platform.OS !== 'web',
-              }),
-            ]).start(() => {
-              isCalendarMonthAnimating = false;
-            });
-          });
-        }
-        // Sağa kaydırıldı -> Önceki Ay
-        else if (dx > 35 || vx > 0.3) {
-          isCalendarMonthAnimating = true;
-          RNAnimated.parallel([
-            RNAnimated.timing(slideAnim, {
-              toValue: 80,
-              duration: 110,
-              useNativeDriver: Platform.OS !== 'web',
-            }),
-            RNAnimated.timing(opacityAnim, {
-              toValue: 0.1,
-              duration: 110,
-              useNativeDriver: Platform.OS !== 'web',
-            }),
-          ]).start(() => {
-            setViewMonth((cur) => {
-              const [y, m] = cur.split('-').map(Number);
-              const target = new Date(y, m - 2, 1);
-              const tY = target.getFullYear();
-              const tM = String(target.getMonth() + 1).padStart(2, '0');
-              return `${tY}-${tM}`;
-            });
-            slideAnim.setValue(-80);
-            RNAnimated.parallel([
-              RNAnimated.timing(slideAnim, {
-                toValue: 0,
-                duration: 180,
-                useNativeDriver: Platform.OS !== 'web',
-              }),
-              RNAnimated.timing(opacityAnim, {
-                toValue: 1,
-                duration: 180,
-                useNativeDriver: Platform.OS !== 'web',
-              }),
-            ]).start(() => {
-              isCalendarMonthAnimating = false;
-            });
-          });
-        }
-        // Yetersiz çekme -> Geri merkeze yaylan
-        else {
-          RNAnimated.parallel([
-            RNAnimated.timing(slideAnim, {
-              toValue: 0,
-              duration: 140,
-              useNativeDriver: Platform.OS !== 'web',
-            }),
-            RNAnimated.timing(opacityAnim, {
-              toValue: 1,
-              duration: 140,
-              useNativeDriver: Platform.OS !== 'web',
-            }),
-          ]).start();
-        }
-      },
-    })
+                const dStr = String(dayNum).padStart(2, '0');
+                const dateIso = `${yearMonth}-${dStr}`;
+                const isToday = dateIso === todayIso;
+                const isFuture = dateIso > todayIso;
+                const hasWorkout = workoutDatesSet.has(dateIso);
+                const isSelected = dateIso === selectedDate;
+                const showDots = (hasWorkout || isToday) && !isSelected;
+
+                return (
+                  <View key={dateIso} style={styles.calCellCol}>
+                    <Pressable
+                      disabled={isFuture}
+                      style={({ pressed }) => [
+                        styles.calCellBtn,
+                        isSelected && styles.calCellSelected,
+                        pressed && !isFuture && { opacity: 0.72 },
+                      ]}
+                      android_disableSound={true}
+                      onPress={() => {
+                        onSelect(dateIso);
+                        onClose();
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.calCellText,
+                          isToday && styles.calCellTextToday,
+                          isFuture && styles.calCellTextFuture,
+                          isSelected && styles.calCellTextSelected,
+                        ]}
+                      >
+                        {dayNum}
+                      </Text>
+
+                      {showDots && (
+                        <View style={styles.calDotsContainer}>
+                          {hasWorkout && <View style={styles.calWorkoutDot} />}
+                          {isToday && <View style={styles.calTodayDot} />}
+                        </View>
+                      )}
+                    </Pressable>
+                  </View>
+                );
+              })}
+            </View>
+          ))}
+        </View>
+      );
+    },
+    [onClose, onSelect, selectedDate, todayIso, workoutDatesSet]
   );
 
-  const calendarCells = useMemo(() => {
-    const [y, m] = viewMonth.split('-').map(Number);
-    const firstDayIndex = (new Date(y, m - 1, 1).getDay() + 6) % 7;
-    const daysInMonth = new Date(y, m, 0).getDate();
-
-    const cells: ({
-      dateIso: string;
-      dayNum: number;
-      isToday: boolean;
-      hasWorkout: boolean;
-    } | null)[] = [];
-
-    for (let i = 0; i < firstDayIndex; i++) {
-      cells.push(null);
-    }
-
-    for (let d = 1; d <= daysInMonth; d++) {
-      const dStr = String(d).padStart(2, '0');
-      const mStr = String(m).padStart(2, '0');
-      const dateIso = `${y}-${mStr}-${dStr}`;
-      cells.push({
-        dateIso,
-        dayNum: d,
-        isToday: dateIso === todayIso,
-        hasWorkout: workoutDatesSet.has(dateIso),
-      });
-    }
-
-    while (cells.length % 7 !== 0) {
-      cells.push(null);
-    }
-
-    return cells;
-  }, [viewMonth, todayIso, workoutDatesSet]);
+  const trimmedSearch = searchQuery?.trim() ?? '';
 
   return (
     <Modal
       visible={visible}
       transparent
-      animationType="fade"
+      statusBarTranslucent
+      animationType={reducedMotion ? 'none' : 'fade'}
       onRequestClose={onClose}
     >
       <Pressable style={styles.modalBackdrop} onPress={onClose}>
         <Pressable style={styles.calendarCard} onPress={(e) => e.stopPropagation()}>
-          {/* Header */}
-          <View style={styles.calHeader}>
-            <View style={styles.calHeaderTitleBox}>
+          {/* Başlık Satırı */}
+          <View style={styles.calHeaderRow}>
+            <View style={styles.calTitleWithIcon}>
               <View style={styles.calIconBox}>
-                <CalendarIcon size={18} color={colors.purple} />
+                <CalendarIcon size={16} color="#C084FC" />
               </View>
               <View style={styles.calHeaderTextWrap}>
-                <Text style={styles.calTitle} numberOfLines={1}>Tarihe Göre Filtrele</Text>
-                <Text style={styles.calSubtitle} numberOfLines={1} ellipsizeMode="tail">
-                  {searchQuery && searchQuery.trim()
-                    ? `"${searchQuery.trim()}" için ${workoutDatesSet.size} gün işaretlendi`
-                    : 'Seans geçmişinde tarih seç'}
+                <Text style={styles.calTitleText} numberOfLines={1}>
+                  Tarih Seçimi
                 </Text>
+                {trimmedSearch.length > 0 ? (
+                  <Text style={styles.calSubtitleText} numberOfLines={1} ellipsizeMode="tail">
+                    {`"${trimmedSearch}" · ${workoutDatesSet.size} gün`}
+                  </Text>
+                ) : null}
               </View>
             </View>
-            <PressableScale
-              style={styles.calCloseBtn}
-              onPress={onClose}
-              activeScale={0.88}
-              hitSlop={8}
+
+            <View style={styles.calSelectedBadge}>
+              <Text style={styles.calSelectedBadgeText}>{badgeLabel}</Text>
+            </View>
+          </View>
+
+          {/* Ay Değiştirme Çubuğu */}
+          <View style={styles.calNavRow}>
+            <Pressable
+              style={({ pressed }) => [
+                styles.calNavBtn,
+                !canGoPrev && styles.calNavBtnDisabled,
+                pressed && canGoPrev && { opacity: 0.72 },
+              ]}
+              disabled={!canGoPrev}
+              onPress={handlePrev}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
-              <CloseIcon size={14} color={colors.danger} />
-            </PressableScale>
-          </View>
-
-          {/* Ay Gezintisi (< > Butonları) */}
-          <View style={styles.calNav}>
-            <PressableScale style={styles.calNavBtn} onPress={handlePrev} activeScale={0.85} hitSlop={8}>
-              <Text style={styles.calNavArrow}>‹</Text>
-            </PressableScale>
-            <Text style={styles.calMonthLabel}>{formatMonthTR(viewMonth)}</Text>
-            <PressableScale style={styles.calNavBtn} onPress={handleNext} activeScale={0.85} hitSlop={8}>
-              <Text style={styles.calNavArrow}>›</Text>
-            </PressableScale>
-          </View>
-
-          {/* Hafta Günleri */}
-          <View style={styles.calWeekdaysRow}>
-            {['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'].map((wName) => (
-              <Text key={wName} style={styles.calWeekdayName}>
-                {wName}
+              <Text style={[styles.calNavArrow, !canGoPrev && styles.calNavArrowDisabled]}>
+                ‹
               </Text>
+            </Pressable>
+            <Text style={styles.calMonthLabel}>{formatMonthTR(viewMonth)}</Text>
+            <Pressable
+              style={({ pressed }) => [
+                styles.calNavBtn,
+                !canGoNext && styles.calNavBtnDisabled,
+                pressed && canGoNext && { opacity: 0.72 },
+              ]}
+              disabled={!canGoNext}
+              onPress={handleNext}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Text style={[styles.calNavArrow, !canGoNext && styles.calNavArrowDisabled]}>
+                ›
+              </Text>
+            </Pressable>
+          </View>
+
+          {/* Hafta Günleri Başlıkları (7 eşit flex sütun) */}
+          <View style={styles.calWeekdaysRow}>
+            {CALENDAR_WEEKDAYS.map((wName) => (
+              <View key={wName} style={styles.calColumnCell}>
+                <Text style={styles.calWeekdayName}>{wName}</Text>
+              </View>
             ))}
           </View>
 
-          {/* Günler Grid (Yumuşak Kayma Animasyonu ve Parmakla Kaydırma Alanı) */}
-          <View style={styles.calGridContainer}>
-            <RNAnimated.View
-              {...panResponder.panHandlers}
-              style={[
-                styles.calGrid,
-                {
-                  transform: [{ translateX: slideAnim }],
-                  opacity: opacityAnim,
-                },
-              ]}
-            >
-              {calendarCells.map((cell, idx) => {
-                if (!cell) {
-                  return <View key={`blank-${idx}`} style={styles.calCell} />;
-                }
-
-                const isSelected = cell.dateIso === selectedDate;
-
-                return (
-                  <PressableScale
-                    key={cell.dateIso}
-                    style={[
-                      styles.calCell,
-                      isSelected && styles.calCellSelected,
-                    ]}
-                    activeScale={0.88}
-                    onPress={() => {
-                      onSelect(cell.dateIso);
-                      onClose();
-                    }}
-                  >
-                    <Text
-                      style={[
-                        styles.calCellText,
-                        isSelected && styles.calCellTextSelected,
-                        cell.isToday && !isSelected && styles.calCellTextToday,
-                      ]}
-                    >
-                      {cell.dayNum}
-                    </Text>
-
-                    {/* Antrenman Yapılan Günler: YEŞİL nokta. Bugün: MOR nokta */}
-                    <View style={styles.calDotsContainer}>
-                      {cell.hasWorkout && !isSelected && (
-                        <View style={styles.calWorkoutDot} />
-                      )}
-                      {cell.isToday && !isSelected && (
-                        <View style={styles.calTodayDot} />
-                      )}
-                    </View>
-                  </PressableScale>
-                );
-              })}
-            </RNAnimated.View>
-          </View>
+          {/* Sabit 6 satır / 42 hücre yatay paging FlatList */}
+          {visible ? (
+            <CalendarMonthPager
+              ref={pagerRef}
+              months={months}
+              initialIndex={safeIndex}
+              onIndexChange={setActiveMonthIndex}
+              renderMonth={renderMonth}
+            />
+          ) : null}
 
           {/* Alt Buton: Filtreleri Temizle */}
           <View style={styles.calFooter}>
@@ -1145,7 +1052,25 @@ const RestDayStripCard = React.memo(function RestDayStripCard({
 export default function HistoryScreen() {
   const router = useRouter();
   const { showErrorToast } = useFeedback();
+  const { user } = useUser();
   const { workouts, loading, refetch, deleteWorkout } = useWorkouts();
+
+  const todayIso = useMemo(() => {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }, []);
+
+  const historyMinDateIso = useMemo(() => {
+    const allDates: string[] = [];
+    for (const w of workouts) {
+      const iso = extractWorkoutDateIso(w.date);
+      if (iso) allDates.push(iso);
+    }
+    return resolveNutritionMinDateIso(user?.created_at, allDates, todayIso);
+  }, [user?.created_at, workouts, todayIso]);
 
   // Sayfaya her girildiğinde kartların webdeki gibi yukardan aşağı sıralı süzülmesini tetikleyen anahtar
   const [animKey, setAnimKey] = useState(0);
@@ -1707,6 +1632,8 @@ export default function HistoryScreen() {
       <WorkoutCalendarModal
         visible={showCalendarModal}
         selectedDate={selectedDate}
+        todayIso={todayIso}
+        minDateIso={historyMinDateIso}
         searchQuery={searchQuery}
         workoutDatesSet={workoutDatesSet}
         onSelect={(newDate) => setSelectedDate(newDate)}
@@ -2411,41 +2338,38 @@ const styles = StyleSheet.create({
     color: colors.purple,
   },
 
-  /* ─── 4. Web Tarzı Tarih Seçim Modal Stilleri ─── */
+  /* ─── 4. Birleşik Tarih Seçim Panosu Stilleri (NutriCalendarModal ile uyumlu) ─── */
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.72)',
+    backgroundColor: 'rgba(0, 0, 0, 0.75)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 16,
+    paddingHorizontal: 20,
   },
   calendarCard: {
     width: '100%',
     maxWidth: 360,
-    backgroundColor: '#0F1528',
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: 'rgba(139, 92, 246, 0.35)',
-    padding: 18,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.5,
-    shadowRadius: 16,
-    elevation: 10,
+    backgroundColor: '#0D111E',
+    borderRadius: Radius.xl,
+    borderWidth: 1.8,
+    borderColor: 'rgba(168, 85, 247, 0.4)',
+    padding: 14,
   },
-  calHeader: {
+  calHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 14,
-    width: '100%',
+    marginBottom: 10,
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.08)',
   },
-  calHeaderTitleBox: {
+  calTitleWithIcon: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    marginRight: 10,
+    gap: 8,
+    marginRight: 8,
     minWidth: 0,
   },
   calHeaderTextWrap: {
@@ -2453,157 +2377,181 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   calIconBox: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: colors.purpleBg,
-    borderWidth: 1,
-    borderColor: colors.purpleBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  calTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: colors.text,
-  },
-  calSubtitle: {
-    fontSize: 11,
-    color: colors.textMuted,
-    marginTop: 2,
-  },
-  calCloseBtn: {
-    width: 32,
-    height: 32,
+    width: 28,
+    height: 28,
     borderRadius: 8,
-    borderWidth: 1,
-    backgroundColor: colors.dangerBg,
-    borderColor: colors.dangerBorder,
+    backgroundColor: 'rgba(168, 85, 247, 0.15)',
+    borderWidth: 1.5,
+    borderColor: '#C084FC',
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
-  calNav: {
+  calTitleText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#F8FAFC',
+  },
+  calSubtitleText: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: '#94A3B8',
+    marginTop: 1,
+  },
+  calSelectedBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 3.5,
+    borderRadius: 8,
+    backgroundColor: 'rgba(168, 85, 247, 0.16)',
+    borderWidth: 1.5,
+    borderColor: '#C084FC',
+    flexShrink: 0,
+  },
+  calSelectedBadgeText: {
+    fontSize: 11.5,
+    fontWeight: '900',
+    color: '#E9D5FF',
+  },
+  calNavRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
     borderRadius: 10,
     paddingVertical: 6,
-    paddingHorizontal: 8,
-    marginBottom: 10,
+    paddingHorizontal: 10,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.06)',
   },
   calNavBtn: {
     width: 28,
     height: 28,
-    borderRadius: 6,
+    borderRadius: 7,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    backgroundColor: 'rgba(168, 85, 247, 0.12)',
+    borderWidth: 1.2,
+    borderColor: 'rgba(168, 85, 247, 0.35)',
+  },
+  calNavBtnDisabled: {
+    opacity: 0.3,
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    borderColor: 'rgba(255, 255, 255, 0.08)',
   },
   calNavArrow: {
     fontSize: 16,
-    color: colors.text,
-    fontWeight: '800',
+    color: '#E9D5FF',
+    fontWeight: '900',
+  },
+  calNavArrowDisabled: {
+    color: '#64748B',
   },
   calMonthLabel: {
     fontSize: 13,
-    fontWeight: '700',
-    color: colors.text,
+    fontWeight: '800',
+    color: '#FFFFFF',
   },
   calWeekdaysRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    width: '100%',
     marginBottom: 6,
-    paddingHorizontal: 4,
   },
-  calWeekdayName: {
-    width: 38,
-    textAlign: 'center',
-    fontSize: 11,
-    fontWeight: '600',
-    color: colors.textDim,
-  },
-  calGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-  },
-  calCell: {
-    width: 38,
-    height: 38,
-    borderRadius: 9,
+  calColumnCell: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    marginVertical: 2,
+  },
+  calWeekdayName: {
+    textAlign: 'center',
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#94A3B8',
+  },
+  calGrid: {
+    width: '100%',
+  },
+  calWeekRow: {
+    flexDirection: 'row',
+    width: '100%',
+  },
+  calCellCol: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginVertical: 3,
+  },
+  calCellBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
     position: 'relative',
+    borderWidth: 1,
+    borderColor: 'transparent',
   },
   calCellSelected: {
-    backgroundColor: colors.purple,
-    shadowColor: colors.purple,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.5,
-    shadowRadius: 4,
-    elevation: 3,
+    backgroundColor: 'rgba(168, 85, 247, 0.35)',
+    borderWidth: 2,
+    borderColor: '#C084FC',
   },
   calCellText: {
     fontSize: 12.5,
-    fontWeight: '600',
-    color: colors.text,
+    fontWeight: '700',
+    color: '#F8FAFC',
+  },
+  calCellTextToday: {
+    color: '#C084FC',
+    fontWeight: '900',
+  },
+  calCellTextFuture: {
+    color: '#64748B',
   },
   calCellTextSelected: {
     color: '#FFFFFF',
-    fontWeight: '800',
-  },
-  calCellTextToday: {
-    color: colors.purple,
-    fontWeight: '800',
-  },
-  calGridContainer: {
-    overflow: 'hidden',
-    width: '100%',
+    fontWeight: '900',
   },
   calDotsContainer: {
     position: 'absolute',
-    bottom: 3.5,
+    bottom: 2,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 3,
+    gap: 2.5,
   },
   calWorkoutDot: {
     width: 4.5,
     height: 4.5,
     borderRadius: 2.5,
-    backgroundColor: '#10B981', // Yeşil (Antrenman yapılan gün)
+    backgroundColor: '#10B981',
   },
   calTodayDot: {
     width: 4.5,
     height: 4.5,
     borderRadius: 2.5,
-    backgroundColor: colors.purple, // Mor (Bugün)
+    backgroundColor: '#C084FC',
   },
   calFooter: {
-    marginTop: 14,
-    paddingTop: 12,
+    marginTop: 10,
+    paddingTop: 10,
     borderTopWidth: 1,
     borderTopColor: 'rgba(255, 255, 255, 0.08)',
   },
   calClearBtn: {
     width: '100%',
-    backgroundColor: 'rgba(139, 92, 246, 0.14)',
-    borderWidth: 1,
-    borderColor: 'rgba(139, 92, 246, 0.4)',
-    borderRadius: 12,
-    paddingVertical: 12,
+    backgroundColor: 'rgba(168, 85, 247, 0.14)',
+    borderWidth: 1.2,
+    borderColor: 'rgba(168, 85, 247, 0.4)',
+    borderRadius: 10,
+    paddingVertical: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
   calClearBtnText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: colors.purple,
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#E9D5FF',
     letterSpacing: 0.2,
   },
 

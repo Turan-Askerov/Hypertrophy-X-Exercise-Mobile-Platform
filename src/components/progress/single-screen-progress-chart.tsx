@@ -1,20 +1,18 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   Animated,
   Easing,
-  PanResponder,
   Platform,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Reanimated, {
-  Easing as ReanimatedEasing,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
   withSpring,
-  withTiming,
 } from 'react-native-reanimated';
 import Svg, {
   Circle,
@@ -26,6 +24,7 @@ import Svg, {
   Stop,
   Text as SvgText,
 } from 'react-native-svg';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import {
   type PerformanceSeriesResult,
@@ -52,7 +51,7 @@ export type SingleScreenProgressChartProps = {
   metric: ProgressMetric;
   activeIndex: number;
   width: number;
-  onSelectIndex: (index: number) => void;
+  onSelectIndex: (index: number, source?: 'tap' | 'scrub') => void;
   revealKey?: string;
   onTapSelect?: () => void;
 };
@@ -82,9 +81,10 @@ const BOT_PLOT_TOP = 136;
 const BOT_PLOT_HEIGHT = 68;
 const BOT_PLOT_BOTTOM = BOT_PLOT_TOP + BOT_PLOT_HEIGHT;
 
-const TAP_SPRING = { duration: 260, dampingRatio: 0.9 };
-const HALO_SPRING = { duration: 240, dampingRatio: 0.78 };
-const SCRUB_EASING = ReanimatedEasing.bezier(0.23, 1, 0.32, 1);
+const TAP_SPRING = { duration: 240, dampingRatio: 0.9 };
+const SNAP_SPRING = { duration: 200, dampingRatio: 0.9 };
+const HALO_SPRING = { duration: 220, dampingRatio: 0.78 };
+const SCRUB_HALO_SPRING = { duration: 150, dampingRatio: 0.85 };
 
 function getNodeRadius(count: number): number {
   if (count <= 8) return 4.2;
@@ -340,7 +340,8 @@ const StaticChartAxisLayer = React.memo(function StaticChartAxisLayer({
 /**
  * Tek ekrana (yatay scroll olmadan) tüm seans node'larını birebir çizen grafik bileşeni:
  * - Statik SVG veri ve eksen katmanları activeIndex'ten bağımsız memoized (node seçiminde 0 SVG re-render).
- * - Aktif imleç ve nokta haleleri Reanimated 4 UI thread'de spring/timing ile 60 FPS süzülür.
+ * - Dokunma ve parmakla sürükleme tamamen 120Hz UI thread worklet'inde (Gesture Handler + Reanimated 4) çalışır.
+ * - Sürükleme sırasında imleç parmağın altında çizgi üzerinde ara-değerle kesintisiz kayar, bırakınca node'a manyetik oturur.
  * - Tüm modlarda sabit 232px yükseklik + yukarıdan aşağı ışın hüzmesi animasyonu (reducedMotion uyumlu).
  */
 export const SingleScreenProgressChart = React.memo(function SingleScreenProgressChart({
@@ -364,14 +365,19 @@ export const SingleScreenProgressChart = React.memo(function SingleScreenProgres
     return Math.max(0, Math.min(count - 1, activeIndex));
   }, [activeIndex, count]);
 
-  const startLocalXRef = useRef(0);
-  const interactionModeRef = useRef<'init' | 'tap' | 'scrub'>('init');
   const prevRevealKeyRef = useRef<string | undefined>(undefined);
 
+  // 120Hz UI-thread shared values
   const cursorX = useSharedValue(0);
   const primaryY = useSharedValue(0);
   const secondaryY = useSharedValue(0);
   const haloScale = useSharedValue(1);
+  const xsSV = useSharedValue<number[]>([]);
+  const ysSV = useSharedValue<number[]>([]);
+  const repsYsSV = useSharedValue<number[]>([]);
+  const lastNotifiedIdxSV = useSharedValue(safeActiveIndex);
+  const uiDrivenIdxSV = useSharedValue(-1);
+  const isScrubbingSV = useSharedValue(false);
 
   const beamProgress = useRef(new Animated.Value(1)).current;
   const beamOpacity = useRef(new Animated.Value(0)).current;
@@ -416,64 +422,20 @@ export const SingleScreenProgressChart = React.memo(function SingleScreenProgres
     };
   }, [beamOpacity, beamProgress, count, reducedMotion, revealKey]);
 
-  const scrubStateRef = useRef({
-    count,
-    plotLeft,
-    plotWidth,
-    lastIndex: safeActiveIndex,
-    onSelectIndex,
-    onTapSelect,
-  });
+  const handleTapIndex = useCallback(
+    (idx: number) => {
+      onSelectIndex(idx, 'tap');
+      onTapSelect?.();
+    },
+    [onSelectIndex, onTapSelect]
+  );
 
-  scrubStateRef.current = {
-    count,
-    plotLeft,
-    plotWidth,
-    lastIndex: safeActiveIndex,
-    onSelectIndex,
-    onTapSelect,
-  };
-
-  const panResponder = useMemo(() => {
-    const pickFromX = (locationX: number, isTap: boolean) => {
-      const s = scrubStateRef.current;
-      if (s.count <= 0) return;
-      if (s.count === 1) {
-        if (s.lastIndex !== 0) {
-          s.lastIndex = 0;
-          s.onSelectIndex(0);
-          if (isTap) s.onTapSelect?.();
-        }
-        return;
-      }
-      const rel = Math.max(0, Math.min(s.plotWidth, locationX - s.plotLeft));
-      const idx = Math.max(
-        0,
-        Math.min(s.count - 1, Math.round((rel / s.plotWidth) * (s.count - 1)))
-      );
-      if (idx !== s.lastIndex) {
-        s.lastIndex = idx;
-        s.onSelectIndex(idx);
-        if (isTap) s.onTapSelect?.();
-      }
-    };
-
-    return PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: (_, gs) =>
-        Math.abs(gs.dx) > 4 && Math.abs(gs.dx) > Math.abs(gs.dy) * 0.7,
-      onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: (e) => {
-        interactionModeRef.current = 'tap';
-        startLocalXRef.current = e.nativeEvent.locationX;
-        pickFromX(e.nativeEvent.locationX, true);
-      },
-      onPanResponderMove: (_, gs) => {
-        interactionModeRef.current = 'scrub';
-        pickFromX(startLocalXRef.current + gs.dx, false);
-      },
-    });
-  }, []);
+  const handleScrubIndex = useCallback(
+    (idx: number) => {
+      onSelectIndex(idx, 'scrub');
+    },
+    [onSelectIndex]
+  );
 
   const geometry = useMemo<ChartGeometry | null>(() => {
     if (count === 0) {
@@ -609,50 +571,196 @@ export const SingleScreenProgressChart = React.memo(function SingleScreenProgres
     };
   }, [count, metric, plotLeft, plotWidth, points]);
 
+  // Geometri koordinatlarını UI thread worklet'ine senkronla
+  useEffect(() => {
+    if (!geometry) {
+      xsSV.set([]);
+      ysSV.set([]);
+      repsYsSV.set([]);
+      return;
+    }
+    xsSV.set(geometry.weightPts.map((pt) => pt.x));
+    ysSV.set(geometry.weightPts.map((pt) => pt.y));
+    repsYsSV.set(geometry.isDual ? geometry.repsPts.map((pt) => pt.y) : []);
+  }, [geometry, repsYsSV, xsSV, ysSV]);
+
   const activeWeightPt = geometry?.weightPts[safeActiveIndex] ?? null;
   const activeRepsPt = geometry?.isDual ? geometry.repsPts[safeActiveIndex] ?? null : null;
+  const isDual = geometry?.isDual ?? false;
 
+  // İlk açılış veya dönem/hareket/mod değişiminde imleci güncelle (UI sürüklemesiyle çakışmaz)
   useEffect(() => {
     if (!activeWeightPt) return;
 
     const isChartChange = prevRevealKeyRef.current !== revealKey;
     prevRevealKeyRef.current = revealKey;
 
-    if (reducedMotion || isChartChange || interactionModeRef.current === 'init') {
-      cursorX.set(activeWeightPt.x);
-      primaryY.set(activeWeightPt.y);
-      if (activeRepsPt) {
-        secondaryY.set(activeRepsPt.y);
-      }
-      haloScale.set(1);
+    if (isScrubbingSV.get()) {
+      return;
+    }
+    if (!isChartChange && uiDrivenIdxSV.get() === safeActiveIndex) {
       return;
     }
 
-    if (interactionModeRef.current === 'scrub') {
-      cursorX.set(withTiming(activeWeightPt.x, { duration: 80, easing: SCRUB_EASING }));
-      primaryY.set(withTiming(activeWeightPt.y, { duration: 80, easing: SCRUB_EASING }));
-      if (activeRepsPt) {
-        secondaryY.set(withTiming(activeRepsPt.y, { duration: 80, easing: SCRUB_EASING }));
-      }
-      return;
-    }
-
-    cursorX.set(withSpring(activeWeightPt.x, TAP_SPRING));
-    primaryY.set(withSpring(activeWeightPt.y, TAP_SPRING));
+    cursorX.set(activeWeightPt.x);
+    primaryY.set(activeWeightPt.y);
     if (activeRepsPt) {
-      secondaryY.set(withSpring(activeRepsPt.y, TAP_SPRING));
+      secondaryY.set(activeRepsPt.y);
     }
-    haloScale.set(0.78);
-    haloScale.set(withSpring(1, HALO_SPRING));
+    haloScale.set(1);
+    lastNotifiedIdxSV.set(safeActiveIndex);
+    uiDrivenIdxSV.set(safeActiveIndex);
   }, [
     activeRepsPt,
     activeWeightPt,
     cursorX,
     haloScale,
+    isScrubbingSV,
+    lastNotifiedIdxSV,
+    primaryY,
+    revealKey,
+    safeActiveIndex,
+    secondaryY,
+    uiDrivenIdxSV,
+  ]);
+
+  const composedGesture = useMemo(() => {
+    const panGesture = Gesture.Pan()
+      .activeOffsetX([-3, 3])
+      .failOffsetY([-16, 16])
+      .onBegin(() => {
+        'worklet';
+        isScrubbingSV.set(true);
+        if (!reducedMotion) {
+          haloScale.set(withSpring(1.16, SCRUB_HALO_SPRING));
+        }
+      })
+      .onUpdate((e) => {
+        'worklet';
+        const xs = xsSV.get();
+        const ys = ysSV.get();
+        const repsYs = repsYsSV.get();
+        const n = xs.length;
+        if (n <= 0 || ys.length !== n) return;
+
+        if (n === 1) {
+          cursorX.set(xs[0]);
+          primaryY.set(ys[0]);
+          if (isDual && repsYs.length > 0) {
+            secondaryY.set(repsYs[0]);
+          }
+          if (lastNotifiedIdxSV.get() !== 0) {
+            lastNotifiedIdxSV.set(0);
+            uiDrivenIdxSV.set(0);
+            scheduleOnRN(handleScrubIndex, 0);
+          }
+          return;
+        }
+
+        const clampedX = Math.max(plotLeft, Math.min(plotLeft + plotWidth, e.x));
+        const t = ((clampedX - plotLeft) / plotWidth) * (n - 1);
+        const i0 = Math.max(0, Math.min(n - 1, Math.floor(t)));
+        const i1 = Math.max(0, Math.min(n - 1, Math.ceil(t)));
+        const frac = t - i0;
+        const interpY = ys[i0] + (ys[i1] - ys[i0]) * frac;
+
+        cursorX.set(clampedX);
+        primaryY.set(interpY);
+        if (isDual && repsYs.length === n) {
+          secondaryY.set(repsYs[i0] + (repsYs[i1] - repsYs[i0]) * frac);
+        }
+
+        const nearest = Math.max(0, Math.min(n - 1, Math.round(t)));
+        if (nearest !== lastNotifiedIdxSV.get()) {
+          lastNotifiedIdxSV.set(nearest);
+          uiDrivenIdxSV.set(nearest);
+          scheduleOnRN(handleScrubIndex, nearest);
+        }
+      })
+      .onFinalize(() => {
+        'worklet';
+        isScrubbingSV.set(false);
+        const xs = xsSV.get();
+        const ys = ysSV.get();
+        const repsYs = repsYsSV.get();
+        const n = xs.length;
+        if (n > 0 && ys.length === n) {
+          const idx = Math.max(0, Math.min(n - 1, lastNotifiedIdxSV.get()));
+          if (reducedMotion) {
+            cursorX.set(xs[idx]);
+            primaryY.set(ys[idx]);
+            if (isDual && repsYs.length === n) {
+              secondaryY.set(repsYs[idx]);
+            }
+            haloScale.set(1);
+          } else {
+            cursorX.set(withSpring(xs[idx], SNAP_SPRING));
+            primaryY.set(withSpring(ys[idx], SNAP_SPRING));
+            if (isDual && repsYs.length === n) {
+              secondaryY.set(withSpring(repsYs[idx], SNAP_SPRING));
+            }
+            haloScale.set(withSpring(1, HALO_SPRING));
+          }
+        }
+      });
+
+    const tapGesture = Gesture.Tap()
+      .maxDistance(12)
+      .onEnd((e, success) => {
+        'worklet';
+        if (!success) return;
+        const xs = xsSV.get();
+        const ys = ysSV.get();
+        const repsYs = repsYsSV.get();
+        const n = xs.length;
+        if (n <= 0 || ys.length !== n) return;
+
+        const rel = Math.max(0, Math.min(plotWidth, e.x - plotLeft));
+        const nearest =
+          n === 1 ? 0 : Math.max(0, Math.min(n - 1, Math.round((rel / plotWidth) * (n - 1))));
+
+        if (reducedMotion) {
+          cursorX.set(xs[nearest]);
+          primaryY.set(ys[nearest]);
+          if (isDual && repsYs.length === n) {
+            secondaryY.set(repsYs[nearest]);
+          }
+          haloScale.set(1);
+        } else {
+          cursorX.set(withSpring(xs[nearest], TAP_SPRING));
+          primaryY.set(withSpring(ys[nearest], TAP_SPRING));
+          if (isDual && repsYs.length === n) {
+            secondaryY.set(withSpring(repsYs[nearest], TAP_SPRING));
+          }
+          haloScale.set(0.8);
+          haloScale.set(withSpring(1, HALO_SPRING));
+        }
+
+        if (nearest !== lastNotifiedIdxSV.get()) {
+          lastNotifiedIdxSV.set(nearest);
+          uiDrivenIdxSV.set(nearest);
+          scheduleOnRN(handleTapIndex, nearest);
+        }
+      });
+
+    return Gesture.Race(panGesture, tapGesture);
+  }, [
+    cursorX,
+    haloScale,
+    handleScrubIndex,
+    handleTapIndex,
+    isDual,
+    isScrubbingSV,
+    lastNotifiedIdxSV,
+    plotLeft,
+    plotWidth,
     primaryY,
     reducedMotion,
-    revealKey,
+    repsYsSV,
     secondaryY,
+    uiDrivenIdxSV,
+    xsSV,
+    ysSV,
   ]);
 
   const crosshairStyle = useAnimatedStyle(() => ({
@@ -724,178 +832,186 @@ export const SingleScreenProgressChart = React.memo(function SingleScreenProgres
     : SINGLE_PLOT_BOTTOM - SINGLE_PLOT_TOP;
 
   return (
-    <View style={styles.chartBox} {...panResponder.panHandlers}>
-      <View
-        pointerEvents="none"
-        style={[styles.chartStage, { width: safeWidth, height: CHART_HEIGHT }]}
-      >
-        {/* Katman 1: Statik memoized veri eğrileri ve noktalar (node seçiminde 0 SVG re-render) */}
-        <StaticChartDataLayer
-          geometry={geometry}
-          safeWidth={safeWidth}
-          strokeWidth={strokeWidth}
-          dotStrokeWidth={dotStrokeWidth}
-          primaryLineColor={primaryLineColor}
-          primaryGradId={primaryGradId}
-        />
-
-        {/* Katman 1.5: UI thread'de 60 FPS süzülen dikey imleç ve aktif nokta haleleri */}
-        <View pointerEvents="none" style={styles.cursorLayer}>
-          <Reanimated.View
-            style={[
-              styles.crosshairLine,
-              {
-                top: crosshairTop,
-                height: crosshairHeight,
-                borderLeftColor: primaryCrosshairColor,
-              },
-              crosshairStyle,
-            ]}
+    <GestureDetector gesture={composedGesture}>
+      <View style={styles.chartBox}>
+        <View
+          pointerEvents="none"
+          style={[styles.chartStage, { width: safeWidth, height: CHART_HEIGHT }]}
+        >
+          {/* Katman 1: Statik memoized veri eğrileri ve noktalar (node seçiminde 0 SVG re-render) */}
+          <StaticChartDataLayer
+            geometry={geometry}
+            safeWidth={safeWidth}
+            strokeWidth={strokeWidth}
+            dotStrokeWidth={dotStrokeWidth}
+            primaryLineColor={primaryLineColor}
+            primaryGradId={primaryGradId}
           />
 
-          <Reanimated.View
-            style={[
-              styles.primaryHalo,
-              { backgroundColor: primaryHaloBg },
-              primaryHaloStyle,
-            ]}
-          >
-            <View style={[styles.primaryDotCore, { borderColor: primaryHaloColor }]} />
-          </Reanimated.View>
-
-          {geometry.isDual ? (
-            <Reanimated.View style={[styles.secondaryHalo, secondaryHaloStyle]}>
-              <View style={styles.secondaryDotCore} />
-            </Reanimated.View>
-          ) : null}
-        </View>
-
-        {/* Katman 2: Yukarıdan aşağı kayan perde (sol Y ekseni açık kalır) */}
-        <View
-          style={{
-            position: 'absolute',
-            left: curtainLeft,
-            top: 0,
-            width: curtainWidth,
-            height: REVEAL_BOTTOM,
-            overflow: 'hidden',
-            zIndex: 2,
-          }}
-        >
-          <Animated.View
-            style={{
-              width: '100%',
-              height: REVEAL_BOTTOM,
-              backgroundColor: '#101524',
-              transform: [
+          {/* Katman 1.5: UI thread'de 120Hz süzülen dikey imleç ve aktif nokta haleleri */}
+          <View pointerEvents="none" style={styles.cursorLayer}>
+            <Reanimated.View
+              style={[
+                styles.crosshairLine,
                 {
-                  translateY: beamProgress.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [0, REVEAL_BOTTOM],
-                  }),
+                  top: crosshairTop,
+                  height: crosshairHeight,
+                  borderLeftColor: primaryCrosshairColor,
                 },
-              ],
-              opacity: beamProgress.interpolate({
-                inputRange: [0, 0.98, 1],
-                outputRange: [1, 1, 0],
-              }),
-            }}
-          />
-        </View>
+                crosshairStyle,
+              ]}
+            />
 
-        {/* Katman 3: Statik eksenler, kılavuz çizgileri, başlıklar ve tarihler */}
-        <StaticChartAxisLayer
-          geometry={geometry}
-          safeWidth={safeWidth}
-          plotLeft={plotLeft}
-          plotRight={plotRight}
-          count={count}
-          primaryHeaderLabel={primaryHeaderLabel}
-          primaryHeaderColor={primaryHeaderColor}
-        />
+            <Reanimated.View
+              style={[
+                styles.primaryHalo,
+                { backgroundColor: primaryHaloBg },
+                primaryHaloStyle,
+              ]}
+            >
+              <View style={[styles.primaryDotCore, { borderColor: primaryHaloColor }]} />
+            </Reanimated.View>
 
-        {/* Hafif canlı sağ üst değer etiketleri (SVG dışı) */}
-        {primaryHeaderValue ? (
-          <Text
-            style={[styles.liveTopValue, { color: primaryHeaderValueColor }]}
-            numberOfLines={1}
-          >
-            {primaryHeaderValue}
-          </Text>
-        ) : null}
+            {geometry.isDual ? (
+              <Reanimated.View style={[styles.secondaryHalo, secondaryHaloStyle]}>
+                <View style={styles.secondaryDotCore} />
+              </Reanimated.View>
+            ) : null}
+          </View>
 
-        {geometry.isDual && activePoint ? (
-          <Text style={styles.liveBottomValue} numberOfLines={1}>
-            {`${activePoint.repsAtMaxWeight} tekrar`}
-          </Text>
-        ) : null}
-
-        {/* Katman 4: Parlayan yatay lazer hüzmesi (yukarıdan aşağı tarama) */}
-        <View
-          style={{
-            position: 'absolute',
-            left: beamLeft,
-            top: 0,
-            width: beamWidth,
-            height: REVEAL_BOTTOM,
-            overflow: 'hidden',
-            zIndex: 4,
-          }}
-        >
-          <Animated.View
+          {/* Katman 2: Yukarıdan aşağı kayan perde (sol Y ekseni açık kalır) */}
+          <View
             style={{
               position: 'absolute',
-              left: 0,
+              left: curtainLeft,
               top: 0,
-              width: beamWidth,
-              height: 92,
-              transform: [
-                {
-                  translateY: beamProgress.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [-46, REVEAL_BOTTOM - 46],
-                  }),
-                },
-              ],
-              opacity: beamOpacity,
+              width: curtainWidth,
+              height: REVEAL_BOTTOM,
+              overflow: 'hidden',
+              zIndex: 2,
             }}
           >
-            <Svg width={beamWidth} height={92}>
-              <Defs>
-                <LinearGradient id="singleScreenBeamGlowGrad" x1="0" y1="0" x2="0" y2="1">
-                  <Stop offset="0%" stopColor={beamOuterColor} stopOpacity="0" />
-                  <Stop offset="36%" stopColor={beamOuterColor} stopOpacity="0.06" />
-                  <Stop offset="48%" stopColor={beamMidColor} stopOpacity="0.25" />
-                  <Stop offset="50%" stopColor={beamCoreColor} stopOpacity="0.48" />
-                  <Stop offset="52%" stopColor={beamMidColor} stopOpacity="0.25" />
-                  <Stop offset="64%" stopColor={beamOuterColor} stopOpacity="0.06" />
-                  <Stop offset="100%" stopColor={beamOuterColor} stopOpacity="0" />
-                </LinearGradient>
-              </Defs>
-              <Rect x={0} y={0} width={beamWidth} height={92} fill="url(#singleScreenBeamGlowGrad)" />
-              <Line
-                x1={0}
-                y1={46}
-                x2={beamWidth}
-                y2={46}
-                stroke={beamLineColor}
-                strokeWidth={1.5}
-                strokeOpacity={0.9}
-              />
-              <Line
-                x1={0}
-                y1={46}
-                x2={beamWidth}
-                y2={46}
-                stroke={beamCoreColor}
-                strokeWidth={4}
-                strokeOpacity={0.35}
-              />
-            </Svg>
-          </Animated.View>
+            <Animated.View
+              style={{
+                width: '100%',
+                height: REVEAL_BOTTOM,
+                backgroundColor: '#101524',
+                transform: [
+                  {
+                    translateY: beamProgress.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [0, REVEAL_BOTTOM],
+                    }),
+                  },
+                ],
+                opacity: beamProgress.interpolate({
+                  inputRange: [0, 0.98, 1],
+                  outputRange: [1, 1, 0],
+                }),
+              }}
+            />
+          </View>
+
+          {/* Katman 3: Statik eksenler, kılavuz çizgileri, başlıklar ve tarihler */}
+          <StaticChartAxisLayer
+            geometry={geometry}
+            safeWidth={safeWidth}
+            plotLeft={plotLeft}
+            plotRight={plotRight}
+            count={count}
+            primaryHeaderLabel={primaryHeaderLabel}
+            primaryHeaderColor={primaryHeaderColor}
+          />
+
+          {/* Hafif canlı sağ üst değer etiketleri (SVG dışı) */}
+          {primaryHeaderValue ? (
+            <Text
+              style={[styles.liveTopValue, { color: primaryHeaderValueColor }]}
+              numberOfLines={1}
+            >
+              {primaryHeaderValue}
+            </Text>
+          ) : null}
+
+          {geometry.isDual && activePoint ? (
+            <Text style={styles.liveBottomValue} numberOfLines={1}>
+              {`${activePoint.repsAtMaxWeight} tekrar`}
+            </Text>
+          ) : null}
+
+          {/* Katman 4: Parlayan yatay lazer hüzmesi (yukarıdan aşağı tarama) */}
+          <View
+            style={{
+              position: 'absolute',
+              left: beamLeft,
+              top: 0,
+              width: beamWidth,
+              height: REVEAL_BOTTOM,
+              overflow: 'hidden',
+              zIndex: 4,
+            }}
+          >
+            <Animated.View
+              style={{
+                position: 'absolute',
+                left: 0,
+                top: 0,
+                width: beamWidth,
+                height: 92,
+                transform: [
+                  {
+                    translateY: beamProgress.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [-46, REVEAL_BOTTOM - 46],
+                    }),
+                  },
+                ],
+                opacity: beamOpacity,
+              }}
+            >
+              <Svg width={beamWidth} height={92}>
+                <Defs>
+                  <LinearGradient id="singleScreenBeamGlowGrad" x1="0" y1="0" x2="0" y2="1">
+                    <Stop offset="0%" stopColor={beamOuterColor} stopOpacity="0" />
+                    <Stop offset="36%" stopColor={beamOuterColor} stopOpacity="0.06" />
+                    <Stop offset="48%" stopColor={beamMidColor} stopOpacity="0.25" />
+                    <Stop offset="50%" stopColor={beamCoreColor} stopOpacity="0.48" />
+                    <Stop offset="52%" stopColor={beamMidColor} stopOpacity="0.25" />
+                    <Stop offset="64%" stopColor={beamOuterColor} stopOpacity="0.06" />
+                    <Stop offset="100%" stopColor={beamOuterColor} stopOpacity="0" />
+                  </LinearGradient>
+                </Defs>
+                <Rect
+                  x={0}
+                  y={0}
+                  width={beamWidth}
+                  height={92}
+                  fill="url(#singleScreenBeamGlowGrad)"
+                />
+                <Line
+                  x1={0}
+                  y1={46}
+                  x2={beamWidth}
+                  y2={46}
+                  stroke={beamLineColor}
+                  strokeWidth={1.5}
+                  strokeOpacity={0.9}
+                />
+                <Line
+                  x1={0}
+                  y1={46}
+                  x2={beamWidth}
+                  y2={46}
+                  stroke={beamCoreColor}
+                  strokeWidth={4}
+                  strokeOpacity={0.35}
+                />
+              </Svg>
+            </Animated.View>
+          </View>
         </View>
       </View>
-    </View>
+    </GestureDetector>
   );
 });
 

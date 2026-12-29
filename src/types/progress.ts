@@ -36,6 +36,7 @@ export type ProgressChartDetail = {
   reps: number;
   weight_kg: number;
   value: number;
+  rir?: number | null;
 };
 
 export type ProgressChartResponse = {

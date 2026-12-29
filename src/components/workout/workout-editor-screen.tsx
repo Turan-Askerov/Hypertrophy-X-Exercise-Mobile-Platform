@@ -208,6 +208,7 @@ export function WorkoutEditorScreen({
   const pendingDropdownCloseCbRef = useRef<(() => void) | null>(null);
   const dropdownOpIdRef = useRef(0);
   const dropdownScrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
+  const landingScrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
   const dropdownProgress = useSharedValue(0);
 
   const dropdownOuterStyle = useAnimatedStyle(() => {
@@ -543,9 +544,24 @@ export function WorkoutEditorScreen({
   ]);
 
   const handleStartWorkout = useCallback(() => {
+    if (!hasSelectedSession) {
+      setValidationModal({
+        visible: true,
+        title: 'Seans Türü Seçilmedi',
+        message: 'Antrenmanı başlatabilmek için lütfen önce bir seans türü seçin.',
+        actionLabel: 'Seans Seç',
+        showCancel: true,
+        cancelLabel: 'Vazgeç',
+        onAction: () => {
+          setValidationModal((prev) => ({ ...prev, visible: false }));
+          setSessionPickerOpen(true);
+        },
+      });
+      return;
+    }
     setHasStarted(true);
     setIsTimerRunning(true);
-  }, []);
+  }, [hasSelectedSession]);
 
   const handleToggleTimer = useCallback(() => {
     setIsTimerRunning((prev) => !prev);
@@ -597,6 +613,27 @@ export function WorkoutEditorScreen({
   };
 
   const handleStartFromLanding = () => {
+    if (!hasSelectedSession) {
+      setCustomSessionOpen(false);
+      setSessionDropdownOpen(false);
+      setValidationModal({
+        visible: true,
+        title: 'Seans Türü Seçilmedi',
+        message:
+          entryMode === 'live'
+            ? 'Antrenmanı başlatabilmek için lütfen önce bir seans türü seçin.'
+            : 'Antrenman kaydına başlayabilmek için lütfen önce bir seans türü seçin.',
+        actionLabel: 'Seans Seç',
+        showCancel: true,
+        cancelLabel: 'Vazgeç',
+        onAction: () => {
+          setValidationModal((prev) => ({ ...prev, visible: false }));
+          landingScrollRef.current?.scrollTo({ y: 0, animated: !reducedMotion });
+          openDropdownWithAnimation();
+        },
+      });
+      return;
+    }
     setEditingWorkoutId(null);
     setSessionDropdownOpen(false);
     setCustomSessionOpen(false);
@@ -1093,6 +1130,7 @@ export function WorkoutEditorScreen({
         {isLanding ? (
           <>
             <ScrollView
+              ref={landingScrollRef}
               style={styles.scrollArea}
               contentContainerStyle={styles.landingScrollContent}
               keyboardShouldPersistTaps="handled"

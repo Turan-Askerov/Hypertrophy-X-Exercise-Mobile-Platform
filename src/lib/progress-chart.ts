@@ -544,7 +544,20 @@ export type SetDetailItem = {
   set: number;
   weight: number;
   reps: number;
+  rir?: number | null;
 };
+
+/**
+ * RIR değerini [0, 5] aralığına sıkıştırıp en fazla 1 ondalık basamağa yuvarlar.
+ * Geçersiz veya girilmemiş değerlerde null döndürür (0 geçerli bir değerdir).
+ */
+export function normalizeSetRir(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const num = Number(raw);
+  if (!Number.isFinite(num)) return null;
+  const clamped = Math.min(5, Math.max(0, num));
+  return Math.round(clamped * 10) / 10;
+}
 
 export type DayChartSummary = {
   dateStr: string;
@@ -676,6 +689,7 @@ export function parseChartDataFromApi(
       set: setNum,
       weight: weightVal,
       reps: repsVal,
+      rir: normalizeSetRir(detail?.rir),
     });
   });
 
@@ -764,6 +778,7 @@ export function parseChartDataFromWorkouts(
           set: existingGroup.sets.length + 1,
           weight: Number(s.weight_kg ?? 0),
           reps: Number(s.reps ?? 0),
+          rir: normalizeSetRir(s.rir),
         });
       }
     }
@@ -1070,5 +1085,201 @@ export function buildPerformanceSeries(
     mode,
     unitLabel: mode === 'e1rm' ? 'kg' : 'tekrar',
     metrics: points.map((p) => calculateSessionPerformance(p, mode === 'bodyweight-reps')),
+  };
+}
+
+export type SessionDetailRirTone = 'hard' | 'moderate' | 'easy' | 'none';
+
+export type SessionDetailTableRow = {
+  setNumber: number;
+  weightLabel: string;
+  repsLabel: string;
+  metricValueLabel: string;
+  rirTone: SessionDetailRirTone;
+  barPercent: number; // 0..100
+  isBest: boolean;
+  isBodyweightRow: boolean;
+};
+
+export type SessionDetailTableModel = {
+  isBodyweight: boolean;
+  summaryLabel: string;
+  fourthColumnHeader: 'RIR';
+  rows: SessionDetailTableRow[];
+};
+
+function dateToLocalIsoKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * API'den gelen grafik özetlerinde eksik olan set bazlı RIR değerlerini
+ * bellekteki workouts özetlerinden tarih + (ağırlık, tekrar) eşleşmesiyle tamamlar.
+ * API'de zaten geçerli RIR varsa üzerine yazmaz.
+ */
+export function enrichChartSummariesWithWorkoutRir(
+  apiSummaries: DayChartSummary[],
+  workoutSummaries: DayChartSummary[]
+): DayChartSummary[] {
+  if (apiSummaries.length === 0 || workoutSummaries.length === 0) {
+    return apiSummaries;
+  }
+
+  const byDate = new Map<string, DayChartSummary>();
+  for (const wDay of workoutSummaries) {
+    if (!Number.isNaN(wDay.dateObj.getTime())) {
+      byDate.set(dateToLocalIsoKey(wDay.dateObj), wDay);
+    }
+  }
+
+  return apiSummaries.map((apiDay) => {
+    if (Number.isNaN(apiDay.dateObj.getTime())) return apiDay;
+    const wDay = byDate.get(dateToLocalIsoKey(apiDay.dateObj));
+    if (!wDay || wDay.sets.length === 0) return apiDay;
+
+    const used = new Set<number>();
+    let changed = false;
+
+    const nextSets = apiDay.sets.map((s, idx) => {
+      const existingRir = normalizeSetRir(s.rir);
+      if (existingRir !== null) {
+        return s.rir === existingRir ? s : { ...s, rir: existingRir };
+      }
+
+      let matchIdx = -1;
+      const sameIdxSet = wDay.sets[idx];
+      if (
+        sameIdxSet &&
+        !used.has(idx) &&
+        Math.abs(sameIdxSet.weight - s.weight) < 0.01 &&
+        sameIdxSet.reps === s.reps
+      ) {
+        matchIdx = idx;
+      } else {
+        matchIdx = wDay.sets.findIndex(
+          (w, wIdx) =>
+            !used.has(wIdx) &&
+            Math.abs(w.weight - s.weight) < 0.01 &&
+            w.reps === s.reps
+        );
+      }
+
+      if (matchIdx === -1 && apiDay.sets.length === wDay.sets.length && !used.has(idx)) {
+        matchIdx = idx;
+      }
+
+      if (matchIdx === -1) return s;
+      used.add(matchIdx);
+      const matchedRir = normalizeSetRir(wDay.sets[matchIdx].rir);
+      if (matchedRir === null) return s;
+      changed = true;
+      return { ...s, rir: matchedRir };
+    });
+
+    return changed ? { ...apiDay, sets: nextSets } : apiDay;
+  });
+}
+
+/**
+ * Grafik alt detay panosu (İnce Tablo + Yoğunluk Çubuğu) için
+ * e1RM / tahmini tekrar maks. metni içermeyen sade 4 sütunlu (SET | AĞIRLIK | TEKRAR | RIR)
+ * tablo modelini üretir. Vücut ağırlığı hareketlerinde ağırlık sütununda ve özette yeşil "V.A." gösterilir.
+ */
+export function buildSessionDetailTable(
+  point: DayChartSummary,
+  metric: ProgressMetric,
+  performance: SessionPerformanceMetrics | null
+): SessionDetailTableModel {
+  const sets = point.sets ?? [];
+  const hasAnyWeight =
+    sets.some((s) => Number.isFinite(s.weight) && s.weight > 0) ||
+    (Number.isFinite(point.maxWeight) && point.maxWeight > 0);
+  const isBodyweight = !hasAnyWeight;
+
+  if (sets.length === 0) {
+    return {
+      isBodyweight,
+      summaryLabel: isBodyweight
+        ? 'V.A.'
+        : `En ağır ${formatWeight(Math.max(0, point.maxWeight || 0))} kg`,
+      fourthColumnHeader: 'RIR',
+      rows: [],
+    };
+  }
+
+  let bestIndex = 0;
+  if (
+    metric === 'performance' &&
+    performance !== null &&
+    performance.bestSetIndex >= 0 &&
+    performance.bestSetIndex < sets.length
+  ) {
+    bestIndex = performance.bestSetIndex;
+  } else if (isBodyweight) {
+    for (let i = 1; i < sets.length; i++) {
+      const curReps = Number.isFinite(sets[i].reps) ? sets[i].reps : 0;
+      const bestReps = Number.isFinite(sets[bestIndex].reps) ? sets[bestIndex].reps : 0;
+      if (curReps > bestReps) {
+        bestIndex = i;
+      }
+    }
+  } else {
+    for (let i = 1; i < sets.length; i++) {
+      const curW = Number.isFinite(sets[i].weight) ? sets[i].weight : 0;
+      const bestW = Number.isFinite(sets[bestIndex].weight) ? sets[bestIndex].weight : 0;
+      const curR = Number.isFinite(sets[i].reps) ? sets[i].reps : 0;
+      const bestR = Number.isFinite(sets[bestIndex].reps) ? sets[bestIndex].reps : 0;
+      if (curW > bestW || (curW === bestW && curR > bestR)) {
+        bestIndex = i;
+      }
+    }
+  }
+
+  const summaryLabel = isBodyweight
+    ? 'V.A.'
+    : `En ağır ${formatWeight(Math.max(0, point.maxWeight || 0))} kg`;
+
+  const maxMetric = isBodyweight
+    ? Math.max(...sets.map((s) => Math.max(0, Number.isFinite(s.reps) ? s.reps : 0)), 1)
+    : Math.max(
+        ...sets.map((s) => {
+          const w = Number.isFinite(s.weight) && s.weight > 0 ? s.weight : 0;
+          const r = Number.isFinite(s.reps) && s.reps > 0 ? s.reps : 0;
+          return w * r;
+        }),
+        1
+      );
+
+  const rows: SessionDetailTableRow[] = sets.map((s, idx) => {
+    const safeWeight = Number.isFinite(s.weight) && s.weight > 0 ? s.weight : 0;
+    const safeReps = Number.isFinite(s.reps) && s.reps > 0 ? Math.round(s.reps) : 0;
+    const isBodyweightRow = isBodyweight || safeWeight <= 0;
+    const rawMetric = isBodyweight ? safeReps : safeWeight * safeReps;
+    const rawPct = maxMetric > 0 ? Math.round((rawMetric / maxMetric) * 100) : 0;
+    const barPercent = rawMetric > 0 ? Math.max(8, Math.min(100, rawPct)) : 0;
+    const rir = normalizeSetRir(s.rir);
+    const rirTone: SessionDetailRirTone =
+      rir === null ? 'none' : rir <= 1 ? 'hard' : rir <= 2.5 ? 'moderate' : 'easy';
+
+    return {
+      setNumber: s.set,
+      weightLabel: isBodyweightRow ? 'V.A.' : `${formatWeight(safeWeight)} kg`,
+      repsLabel: `${safeReps} tek`,
+      metricValueLabel: rir === null ? '—' : String(rir),
+      rirTone,
+      barPercent,
+      isBest: idx === bestIndex,
+      isBodyweightRow,
+    };
+  });
+
+  return {
+    isBodyweight,
+    summaryLabel,
+    fourthColumnHeader: 'RIR',
+    rows,
   };
 }

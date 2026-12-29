@@ -104,6 +104,7 @@ export function WorkoutSessionModals({
 }: WorkoutSessionModalsProps) {
   const reducedMotion = useReducedMotion();
   const activeSessionLower = fastLowerTR(selectedSessionType);
+  const hasSelectedSession = Boolean(selectedSessionType.trim());
 
   return (
     <>
@@ -120,9 +121,13 @@ export function WorkoutSessionModals({
             <Pressable style={styles.sessionPickerCard} onPress={(e) => e.stopPropagation()}>
               <View style={styles.sessionPickerHeaderRow}>
                 <View style={styles.sessionPickerHeaderTextCol}>
-                  <Text style={styles.sessionPickerTitle}>Seans Türünü Değiştir</Text>
+                  <Text style={styles.sessionPickerTitle}>
+                    {hasSelectedSession ? 'Seans Türünü Değiştir' : 'Seans Türü Seç'}
+                  </Text>
                   <Text style={styles.sessionPickerSubtitle}>
-                    Hedef kas grubunu güncellemek için listeden seçin
+                    {hasSelectedSession
+                      ? 'Hedef kas grubunu güncellemek için listeden seçin'
+                      : 'Antrenmana başlamak için listeden bir seans türü seçin'}
                   </Text>
                 </View>
 

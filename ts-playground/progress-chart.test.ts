@@ -3,9 +3,11 @@ import {
   buildImprovementGroups,
   buildIntegerAxisTicks,
   buildPerformanceSeries,
+  buildSessionDetailTable,
   buildWeightAxisTicks,
   calculateSessionPerformance,
   calculateSetEstimated1RM,
+  enrichChartSummariesWithWorkoutRir,
   filterChartPointsByPeriod,
   getProgressChartTypeLabel,
   getProgressPeriodLabel,
@@ -353,5 +355,151 @@ const mixedSeries = buildPerformanceSeries([
 ]);
 assert.equal(mixedSeries.mode, "e1rm");
 assert.equal(mixedSeries.unitLabel, "kg");
+
+// buildSessionDetailTable — Alternatif 4 İnce Tablo + Yoğunluk Çubuğu (SET | AĞIRLIK | TEKRAR | RIR, e1RM / ~... kg yok)
+const weightedDay = {
+  dateStr: "28 Aralık 2026",
+  rawDateStr: "2026-12-28",
+  dateObj: new Date(2026, 11, 28),
+  label: "2026-12-28",
+  maxWeight: 90,
+  repsAtMaxWeight: 5,
+  sets: [
+    { set: 1, weight: 90, reps: 5, rir: 0 },
+    { set: 2, weight: 90, reps: 4, rir: 2 },
+    { set: 3, weight: 80, reps: 6, rir: 3 },
+  ],
+};
+const weightedPerf = calculateSessionPerformance(weightedDay);
+
+for (const mode of ["weight", "weight-reps", "performance"] as const) {
+  const table = buildSessionDetailTable(weightedDay, mode, weightedPerf);
+  assert.equal(table.isBodyweight, false);
+  assert.equal(table.summaryLabel, "En ağır 90 kg");
+  assert.equal(table.fourthColumnHeader, "RIR");
+  assert.deepEqual(
+    table.rows.map((r) => r.barPercent),
+    [94, 75, 100]
+  );
+  assert.deepEqual(
+    table.rows.map((r) => r.isBest),
+    [true, false, false]
+  );
+  assert.deepEqual(
+    table.rows.map((r) => r.weightLabel),
+    ["90 kg", "90 kg", "80 kg"]
+  );
+  assert.deepEqual(
+    table.rows.map((r) => r.repsLabel),
+    ["5 tek", "4 tek", "6 tek"]
+  );
+  assert.deepEqual(
+    table.rows.map((r) => r.metricValueLabel),
+    ["0", "2", "3"]
+  );
+  assert.deepEqual(
+    table.rows.map((r) => r.rirTone),
+    ["hard", "moderate", "easy"]
+  );
+  const serialized = JSON.stringify(table);
+  assert.equal(serialized.includes("e1RM"), false);
+  assert.equal(serialized.includes("~"), false);
+}
+
+// Ondalıklı ağırlık formatlama ve RIR girilmemiş set ("—")
+const decimalDay = {
+  ...weightedDay,
+  maxWeight: 82.5,
+  sets: [{ set: 1, weight: 82.5, reps: 6, rir: null }],
+};
+const decimalTable = buildSessionDetailTable(decimalDay, "weight", null);
+assert.equal(decimalTable.summaryLabel, "En ağır 82.5 kg");
+assert.equal(decimalTable.rows[0].weightLabel, "82.5 kg");
+assert.equal(decimalTable.rows[0].metricValueLabel, "—");
+assert.equal(decimalTable.rows[0].rirTone, "none");
+
+// Vücut ağırlığı seansı — normal 4 sütunlu düzen korunur, ağırlık ve özette yeşil "V.A.", sağda RIR gösterilir
+const bwDay = {
+  dateStr: "12 Aralık 2026",
+  rawDateStr: "2026-12-12",
+  dateObj: new Date(2026, 11, 12),
+  label: "2026-12-12",
+  maxWeight: 0,
+  repsAtMaxWeight: 14,
+  sets: [
+    { set: 1, weight: 0, reps: 14, rir: 1 },
+    { set: 2, weight: 0, reps: 12, rir: 0 },
+    { set: 3, weight: 0, reps: 11, rir: null },
+  ],
+};
+const bwTableWeight = buildSessionDetailTable(bwDay, "weight", null);
+assert.equal(bwTableWeight.isBodyweight, true);
+assert.equal(bwTableWeight.summaryLabel, "V.A.");
+assert.equal(bwTableWeight.fourthColumnHeader, "RIR");
+assert.deepEqual(
+  bwTableWeight.rows.map((r) => r.weightLabel),
+  ["V.A.", "V.A.", "V.A."]
+);
+assert.deepEqual(
+  bwTableWeight.rows.map((r) => r.isBodyweightRow),
+  [true, true, true]
+);
+assert.deepEqual(
+  bwTableWeight.rows.map((r) => r.repsLabel),
+  ["14 tek", "12 tek", "11 tek"]
+);
+assert.deepEqual(
+  bwTableWeight.rows.map((r) => r.metricValueLabel),
+  ["1", "0", "—"]
+);
+assert.deepEqual(
+  bwTableWeight.rows.map((r) => r.rirTone),
+  ["hard", "hard", "none"]
+);
+assert.deepEqual(
+  bwTableWeight.rows.map((r) => r.barPercent),
+  [100, 86, 79]
+);
+const serializedBwWeight = JSON.stringify(bwTableWeight);
+assert.equal(serializedBwWeight.includes("0 kg"), false);
+assert.equal(serializedBwWeight.includes("%"), false);
+assert.equal(serializedBwWeight.includes("PAY"), false);
+assert.equal(serializedBwWeight.includes("e1RM"), false);
+
+const bwPerf = calculateSessionPerformance(bwDay, true);
+const bwTablePerf = buildSessionDetailTable(bwDay, "performance", bwPerf);
+assert.equal(bwTablePerf.summaryLabel, "V.A.");
+assert.equal(bwTablePerf.fourthColumnHeader, "RIR");
+assert.equal(bwTablePerf.rows[0].isBest, true);
+assert.equal(JSON.stringify(bwTablePerf).includes("e1RM"), false);
+
+// enrichChartSummariesWithWorkoutRir — API'de eksik RIR değerlerini workouts üzerinden tamamlar, mevcut RIR'ı ezmez
+const apiOnlyDay = {
+  ...weightedDay,
+  sets: [
+    { set: 1, weight: 90, reps: 5, rir: null },
+    { set: 2, weight: 90, reps: 4, rir: 1 },
+    { set: 3, weight: 80, reps: 6, rir: null },
+  ],
+};
+const workoutSourceDay = {
+  ...weightedDay,
+  sets: [
+    { set: 1, weight: 90, reps: 5, rir: 0 },
+    { set: 2, weight: 90, reps: 4, rir: 4 },
+    { set: 3, weight: 80, reps: 6, rir: 2 },
+  ],
+};
+const enriched = enrichChartSummariesWithWorkoutRir([apiOnlyDay], [workoutSourceDay]);
+assert.deepEqual(
+  enriched[0].sets.map((s) => s.rir),
+  [0, 1, 2]
+);
+
+// Boş set dizisi güvenli dönmeli
+const emptyTable = buildSessionDetailTable({ ...weightedDay, sets: [] }, "weight", null);
+assert.deepEqual(emptyTable.rows, []);
+assert.equal(emptyTable.summaryLabel, "En ağır 90 kg");
+assert.equal(emptyTable.fourthColumnHeader, "RIR");
 
 console.log("progress-chart testleri geçti ✅");
