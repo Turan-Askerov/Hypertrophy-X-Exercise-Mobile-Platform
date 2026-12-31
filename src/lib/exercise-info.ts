@@ -56,7 +56,26 @@ export type ExerciseMediaId =
   | 'hyperextension-weighted'
   | 'bent-over-row'
   | 'scapular-push-ups-bw'
-  | 'scapular-push-ups-weighted';
+  | 'scapular-push-ups-weighted'
+  | 'deadlift'
+  | 'squat'
+  | 'bodyweight-squat'
+  | 'front-squat'
+  | 'dip-squat-weighted'
+  | 'goblet-squat'
+  | 'bulgarian-split-squat-bw'
+  | 'bulgarian-split-squad'
+  | 'romanian-deadlift'
+  | 'glute-bridge-bw'
+  | 'glute-bridge'
+  | 'step-up'
+  | 'calf-raises-bw'
+  | 'calf-raises'
+  | 'standing-calf-raise-barbell'
+  | 'seated-calf-raise'
+  | 'smith-machine-calf-raise'
+  | 'cable-hip-adduction'
+  | 'machine-adductor';
 
 const MUSCLE_TR_MAP: Record<string, string> = {
   chest: 'Göğüs (Pectoralis Major)',
@@ -484,6 +503,101 @@ const FORM_TIPS_TR_MAP: Partial<Record<string, string[]>> = {
     'Plakayı kontrol ederek göğsü hafifçe aşağı bırakıp kürek kemiklerini yaklaştır.',
     'Dirsekleri bükmeden üst sırtı yukarı iterek plakayı kaldır ve serratus kasını aktive et.',
   ],
+  deadlift: [
+    'Ayaklarını barın altına yerleştirip sırtını tamamen düz kilitle; omuzların barın hafif önünde olsun.',
+    'Barı kaval ve uyluklara yakın sürterek bacaklarla yeri itip kalça ve dizleri birlikte aç.',
+    'Üst noktada beli geriye bükmeden dik dur; inişte kalçayı geriye itip barı kontrollü bırak.',
+  ],
+  squat: [
+    'Barı üst trapezlerine dengeli yerleştir; ayakların omuz genişliğinden hafif açık ve uçlar dışa dönük olsun.',
+    'Dizleri ayak uçları yönünde açarak göğsünü dik tutup kalçanı kontrollü şekilde paralel altına indir.',
+    'Topuk ve orta ayaktan eşit iterek kalça ve göğsü aynı anda yukarı kaldır.',
+  ],
+  'bodyweight-squat': [
+    'Ayaklarını omuz genişliğinde yerleştir, kollarını denge için öne uzatıp göğsünü dik tut.',
+    'Topukları yerden kaldırmadan kalçanı diz hizasının altına kadar kontrollü şekilde indir.',
+    'Dizleri içe kaçırmadan bacaklarını güçlüce itip dik başlangıç pozisyonuna dön.',
+  ],
+  'front-squat': [
+    'Barı ön omuzlarına oturtup dirseklerini öne ve yukarıda yüksek tutarak gövdeni sabitle.',
+    'Sırtını dik koruyarak kalçanı dizlerinin arasına doğru derin ve kontrollü şekilde indir.',
+    'Dirsekleri düşürmeden topuklardan iterek başlangıç pozisyonuna güçlüce kalk.',
+  ],
+  'dip-squat-weighted': [
+    'İki dambılı gövde yanlarında düz kollarla tutup göğsünü dik ve merkez bölgeni sıkı tut.',
+    'Dizleri ayak uçlarıyla hizalayarak dambıllar bacak yanlarından inerken derine otur.',
+    'Topuklardan dengeli iterek dambılları savurmadan kontrollü şekilde ayağa kalk.',
+  ],
+  'goblet-squat': [
+    'Tek dambılı göğüs hizasında dik tut; iki avucunla üst plakanın altından kavra ve dirsekleri yakın tut.',
+    'Dirseklerin diz içlerine inene kadar göğsünü dik ve topuklarını yerde tutarak derin çömel.',
+    'Tüm ayak tabanıyla yeri itip sırtını dik koruyarak başlangıç pozisyonuna dön.',
+  ],
+  'bulgarian-split-squat-bw': [
+    'Arka ayağının üstünü sehpaya yerleştir ve öndeki ayağını dengeli bir adım mesafesine al.',
+    'Gövdeni hafif öne eğik ama düz tutarak arka dizini yere yaklaşana dek kontrollü indir.',
+    'Öndeki bacağın topuğundan iterek kalça ve ön bacağı sıkıp yukarı kalk.',
+  ],
+  'bulgarian-split-squad': [
+    'İki dambılı yanlarında sabit tutup arka ayağının üstünü sehpaya dengeli şekilde yasla.',
+    'Ön dizini ayak ucu yönünde kontrol ederek arka dizin yere yaklaşana dek aşağı in.',
+    'Dambılları sallamadan öndeki ayağın topuğundan itip başlangıç seviyesine dön.',
+  ],
+  'romanian-deadlift': [
+    'Ayaklarını kalça genişliğinde yerleştir; dizleri çok hafif bükülü kilitle ve barı uyluk önünde tut.',
+    'Belini düz tutup barı bacaklara sürterek kalçanı mümkün olduğunca geriye doğru it.',
+    'Arka bacakta derin gerginlik hissedince kalçanı öne sıkıp kontrollü şekilde dik duruşa gel.',
+  ],
+  'glute-bridge-bw': [
+    'Sırtüstü uzan, dizlerini bük ve ayaklarını kalçadan rahat bir mesafede yere düz bas.',
+    'Belini aşırı çukurlaştırmadan kalçanı sıkarak diz-kalça-omuz düz çizgi olana dek yukarı it.',
+    'Üst noktada 1 saniye kalçayı sıkıp kontrollü şekilde başlangıç pozisyonuna indir.',
+  ],
+  'glute-bridge': [
+    'Sırtüstü uzanıp barı kalça kıvrımına dengeli yerleştir ve iki elinle sabitle.',
+    'Topuklardan yeri iterek kalçanı güçlüce yukarı kaldırıp üst noktada kalçayı sık.',
+    'Ağırlığı kontrol altında tutarak kalçanı yavaşça yere doğru indir.',
+  ],
+  'step-up': [
+    'Dambılları yanlarında tutup öndeki ayağını tamamen sehpaya yerleştir; gövdeni dik tut.',
+    'Arka bacaktan zıplamadan öndeki topuktan iterek kontrollü şekilde sehpa üzerine çık.',
+    'Yukarıda kısa süre denge kurup arka ayağını yavaşça ve sessizce yere indir.',
+  ],
+  'calf-raises-bw': [
+    'Ayak uçlarını basamak kenarına koy, dizlerini düz tut ve topuklarını aşağı sarkıtarak esnet.',
+    'Zıplamadan ayak parmak köklerinden yeri iterek mümkün olduğunca yükseğe kalk.',
+    'Üst noktada baldırları 1 saniye sıkıp topukları kontrollü şekilde aşağı indir.',
+  ],
+  'calf-raises': [
+    'İki dambılı gövde yanlarında düz kollarla tutup ayak uçlarını basamak kenarına yerleştir.',
+    'Dizlerini bükmeden topuklarını tam esneme noktasına indirip bekle.',
+    'Parmak uçlarına güçlüce yükselerek üstte baldırları sık ve yavaşça iniş yap.',
+  ],
+  'standing-calf-raise-barbell': [
+    'Barı üst trapezlerine dengeli yerleştir; ayak uçların basamak kenarında, sırtın dik olsun.',
+    'Belini oynatmadan topuklarını basamağın altına kontrollü şekilde indirerek baldırı esnet.',
+    'Ayağını tamamen parmak uçlarına yükseltip üstte 1 saniye sıkıştır.',
+  ],
+  'seated-calf-raise': [
+    'Diz pedini alt uyluklarının hemen üzerine sıkıca ayarla ve ayak uçlarını platforma bas.',
+    'Topuklarını platformun altına kadar kontrollü indirip soleus kasını derinlemesine esnet.',
+    'Parmak uçlarından iterek pedi mümkün olduğunca yükseğe kaldır ve üstte kısa süre bekle.',
+  ],
+  'smith-machine-calf-raise': [
+    'Ayak uçlarını basamağa yerleştirip Smith barını üst trapezlerine dengeli şekilde al.',
+    'Dizlerini kilitli ama yumuşak tutarak topuklarını tam aşağı indirip esnet.',
+    'Dikey hat boyunca parmak uçlarına yüksel, baldırları sık ve kontrollü şekilde dön.',
+  ],
+  'cable-hip-adduction': [
+    'Ayak bileği kayışını alt makaraya bağla ve denge için dikey gövdeyi elinle destekle.',
+    'Çalışan bacağını düz tutup gövdeyi yana eğmeden destek bacağının önünden içe doğru çek.',
+    'İç noktada 1 saniye sıkıp bacağını kontrollü şekilde dışa açarak başlangıca dön.',
+  ],
+  'machine-adductor': [
+    'Sırtını yaslayıp tutacakları kavra; bacaklarını kontrollü şekilde geniş açarak esnet.',
+    'Sırt ve kalçanı koltuktan ayırmadan iç uyluklarınla pedleri merkeze doğru sıkıştır.',
+    'Tepe noktada 1 saniye bekleyip ağırlığı çarptırmadan yavaşça başlangıç açıklığına dön.',
+  ],
 };
 
 const EXACT_NAME_TO_MEDIA_ID: Record<string, ExerciseMediaId> = {
@@ -563,6 +677,42 @@ const EXACT_NAME_TO_MEDIA_ID: Record<string, ExerciseMediaId> = {
   'scapular push up': 'scapular-push-ups-bw',
   'weighted scapular push ups': 'scapular-push-ups-weighted',
   'weighted scapular push up': 'scapular-push-ups-weighted',
+  deadlift: 'deadlift',
+  'barbell deadlift': 'deadlift',
+  squat: 'squat',
+  'barbell squat': 'squat',
+  'back squat': 'squat',
+  'dip squat': 'bodyweight-squat',
+  'bodyweight squat': 'bodyweight-squat',
+  'front squat': 'front-squat',
+  'barbell front squat': 'front-squat',
+  'weighted dip squat': 'dip-squat-weighted',
+  'goblet squat': 'goblet-squat',
+  'bulgarian split squat': 'bulgarian-split-squat-bw',
+  'weighted bulgarian split squat': 'bulgarian-split-squad',
+  'romanian deadlift': 'romanian-deadlift',
+  rdl: 'romanian-deadlift',
+  'glute bridge': 'glute-bridge-bw',
+  'weighted glute bridge': 'glute-bridge',
+  'barbell glute bridge': 'glute-bridge',
+  'step up': 'step-up',
+  'step-up': 'step-up',
+  'dumbbell step up': 'step-up',
+  'calf raises': 'calf-raises-bw',
+  'calf raise': 'calf-raises-bw',
+  'bodyweight calf raises': 'calf-raises-bw',
+  'standing calf raise (dumbbell)': 'calf-raises',
+  'standing calf raise dumbbell': 'calf-raises',
+  'dumbbell calf raise': 'calf-raises',
+  'standing calf raise (barbell)': 'standing-calf-raise-barbell',
+  'standing calf raise barbell': 'standing-calf-raise-barbell',
+  'barbell calf raise': 'standing-calf-raise-barbell',
+  'seated calf raise': 'seated-calf-raise',
+  'smith machine calf raise': 'smith-machine-calf-raise',
+  'cable hip adduction': 'cable-hip-adduction',
+  'seated adductor machine': 'machine-adductor',
+  'adductor machine': 'machine-adductor',
+  'hip adductor machine': 'machine-adductor',
 };
 
 const EXACT_ID_TO_MEDIA_ID: Record<string, ExerciseMediaId> = {
@@ -672,6 +822,44 @@ const EXACT_ID_TO_MEDIA_ID: Record<string, ExerciseMediaId> = {
   scapular_push_ups_bw: 'scapular-push-ups-bw',
   'scapular-push-ups-weighted': 'scapular-push-ups-weighted',
   scapular_push_ups_weighted: 'scapular-push-ups-weighted',
+  deadlift: 'deadlift',
+  squat: 'squat',
+  'bodyweight-squat': 'bodyweight-squat',
+  bodyweight_squat: 'bodyweight-squat',
+  'front-squat': 'front-squat',
+  front_squat: 'front-squat',
+  'dip-squat-weighted': 'dip-squat-weighted',
+  dip_squat_weighted: 'dip-squat-weighted',
+  'goblet-squat': 'goblet-squat',
+  goblet_squat: 'goblet-squat',
+  'bulgarian-split-squat-bw': 'bulgarian-split-squat-bw',
+  bulgarian_split_squat_bw: 'bulgarian-split-squat-bw',
+  'bulgarian-split-squad': 'bulgarian-split-squad',
+  bulgarian_split_squad: 'bulgarian-split-squad',
+  'bulgarian-split-squat': 'bulgarian-split-squad',
+  bulgarian_split_squat: 'bulgarian-split-squad',
+  'romanian-deadlift': 'romanian-deadlift',
+  romanian_deadlift: 'romanian-deadlift',
+  'glute-bridge-bw': 'glute-bridge-bw',
+  glute_bridge_bw: 'glute-bridge-bw',
+  'glute-bridge': 'glute-bridge',
+  glute_bridge: 'glute-bridge',
+  'step-up': 'step-up',
+  step_up: 'step-up',
+  'calf-raises-bw': 'calf-raises-bw',
+  calf_raises_bw: 'calf-raises-bw',
+  'calf-raises': 'calf-raises',
+  calf_raises: 'calf-raises',
+  'standing-calf-raise-barbell': 'standing-calf-raise-barbell',
+  standing_calf_raise_barbell: 'standing-calf-raise-barbell',
+  'seated-calf-raise': 'seated-calf-raise',
+  seated_calf_raise: 'seated-calf-raise',
+  'smith-machine-calf-raise': 'smith-machine-calf-raise',
+  smith_machine_calf_raise: 'smith-machine-calf-raise',
+  'cable-hip-adduction': 'cable-hip-adduction',
+  cable_hip_adduction: 'cable-hip-adduction',
+  'machine-adductor': 'machine-adductor',
+  machine_adductor: 'machine-adductor',
 };
 
 export function normalizeExerciseKey(value?: string | null): string {

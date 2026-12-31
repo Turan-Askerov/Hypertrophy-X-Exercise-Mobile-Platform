@@ -73,7 +73,7 @@ assert.equal(hasExerciseMediaId("preacher-curl-machine", "Preacher Curl Machine"
 assert.equal(hasExerciseMediaId(undefined, "Preacher Curl Machine"), "preacher-curl-machine");
 assert.equal(hasExerciseMediaId("reverse-curl", "Reverse Curl (Barbell / EZ Bar)"), null);
 
-// Back (17/30 verified — deadlift pending after HTTP 429 quota reset)
+// Back (18/30 verified — all non-machine Back complete)
 assert.equal(hasExerciseMediaId("barbell-row", "Barbell Row"), "barbell-row");
 assert.equal(hasExerciseMediaId(undefined, "Barbell Row"), "barbell-row");
 assert.equal(hasExerciseMediaId("pull-ups-bw", "Pull Ups (Barfiks)"), "pull-ups-bw");
@@ -108,8 +108,61 @@ assert.equal(hasExerciseMediaId("scapular-push-ups-weighted", "Scapular Push Ups
 assert.equal(hasExerciseMediaId(undefined, "Weighted Scapular Push Ups"), "scapular-push-ups-weighted");
 assert.equal(hasExerciseMediaId("bent-over-row", "Bent-over Row"), "bent-over-row");
 assert.equal(hasExerciseMediaId(undefined, "Bent-over Row"), "bent-over-row");
+assert.equal(hasExerciseMediaId("deadlift", "Deadlift"), "deadlift");
+assert.equal(hasExerciseMediaId(undefined, "Deadlift"), "deadlift");
 
-assert.equal(hasExerciseMediaId("squat", "Squat"), null);
+// Legs (18/24 verified — all 5 calves + both adductors complete)
+assert.equal(hasExerciseMediaId("squat", "Squat"), "squat");
+assert.equal(hasExerciseMediaId(undefined, "Squat"), "squat");
+assert.equal(hasExerciseMediaId("bodyweight-squat", "Dip Squat"), "bodyweight-squat");
+assert.equal(hasExerciseMediaId(undefined, "Dip Squat"), "bodyweight-squat");
+assert.equal(hasExerciseMediaId("front-squat", "Front Squat"), "front-squat");
+assert.equal(hasExerciseMediaId("dip-squat-weighted", "Dip Squat"), "dip-squat-weighted");
+assert.equal(hasExerciseMediaId("goblet-squat", "Goblet Squat"), "goblet-squat");
+assert.equal(hasExerciseMediaId("bulgarian-split-squat-bw", "Bulgarian Split Squat"), "bulgarian-split-squat-bw");
+assert.equal(hasExerciseMediaId("bulgarian-split-squad", "Bulgarian Split Squat"), "bulgarian-split-squad");
+assert.equal(hasExerciseMediaId("bulgarian-split-squat", "Bulgarian Split Squat"), "bulgarian-split-squad");
+assert.equal(hasExerciseMediaId(undefined, "Bulgarian Split Squat"), "bulgarian-split-squat-bw");
+assert.equal(hasExerciseMediaId("romanian-deadlift", "Romanian Deadlift"), "romanian-deadlift");
+assert.equal(hasExerciseMediaId("glute-bridge-bw", "Glute Bridge"), "glute-bridge-bw");
+assert.equal(hasExerciseMediaId("glute-bridge", "Glute Bridge"), "glute-bridge");
+assert.equal(hasExerciseMediaId(undefined, "Glute Bridge"), "glute-bridge-bw");
+assert.equal(hasExerciseMediaId("step-up", "Step-Up"), "step-up");
+assert.equal(hasExerciseMediaId("calf-raises-bw", "Calf Raises"), "calf-raises-bw");
+assert.equal(hasExerciseMediaId(undefined, "Calf Raises"), "calf-raises-bw");
+assert.equal(hasExerciseMediaId("calf-raises", "Standing Calf Raise (Dumbbell)"), "calf-raises");
+assert.equal(hasExerciseMediaId(undefined, "Standing Calf Raise (Dumbbell)"), "calf-raises");
+assert.equal(
+  hasExerciseMediaId("standing-calf-raise-barbell", "Standing Calf Raise (Barbell)"),
+  "standing-calf-raise-barbell"
+);
+assert.equal(
+  hasExerciseMediaId(undefined, "Standing Calf Raise (Barbell)"),
+  "standing-calf-raise-barbell"
+);
+assert.equal(hasExerciseMediaId("seated-calf-raise", "Seated Calf Raise"), "seated-calf-raise");
+assert.equal(hasExerciseMediaId(undefined, "Seated Calf Raise"), "seated-calf-raise");
+assert.equal(
+  hasExerciseMediaId("smith-machine-calf-raise", "Smith Machine Calf Raise"),
+  "smith-machine-calf-raise"
+);
+assert.equal(
+  hasExerciseMediaId(undefined, "Smith Machine Calf Raise"),
+  "smith-machine-calf-raise"
+);
+assert.equal(
+  hasExerciseMediaId("cable-hip-adduction", "Cable Hip Adduction"),
+  "cable-hip-adduction"
+);
+assert.equal(hasExerciseMediaId(undefined, "Cable Hip Adduction"), "cable-hip-adduction");
+assert.equal(
+  hasExerciseMediaId("machine-adductor", "Seated Adductor Machine"),
+  "machine-adductor"
+);
+assert.equal(hasExerciseMediaId(undefined, "Seated Adductor Machine"), "machine-adductor");
+assert.equal(hasExerciseMediaId(undefined, "Adductor Machine"), "machine-adductor");
+
+assert.equal(hasExerciseMediaId("hip-thrust", "Hip Thrust"), null);
 assert.equal(hasExerciseMediaId(null, null), null);
 
 // Turkish metadata formatting
@@ -185,6 +238,25 @@ assert.equal(getExerciseFormTips("scapular-pull-ups-weighted").length, 3);
 assert.equal(getExerciseFormTips("scapular-push-ups-bw").length, 3);
 assert.equal(getExerciseFormTips("scapular-push-ups-weighted").length, 3);
 assert.equal(getExerciseFormTips("bent-over-row").length, 3);
+assert.equal(getExerciseFormTips("deadlift").length, 3);
+assert.equal(getExerciseFormTips("squat").length, 3);
+assert.equal(getExerciseFormTips("bodyweight-squat").length, 3);
+assert.equal(getExerciseFormTips("front-squat").length, 3);
+assert.equal(getExerciseFormTips("dip-squat-weighted").length, 3);
+assert.equal(getExerciseFormTips("goblet-squat").length, 3);
+assert.equal(getExerciseFormTips("bulgarian-split-squat-bw").length, 3);
+assert.equal(getExerciseFormTips("bulgarian-split-squad").length, 3);
+assert.equal(getExerciseFormTips("romanian-deadlift").length, 3);
+assert.equal(getExerciseFormTips("glute-bridge-bw").length, 3);
+assert.equal(getExerciseFormTips("glute-bridge").length, 3);
+assert.equal(getExerciseFormTips("step-up").length, 3);
+assert.equal(getExerciseFormTips("calf-raises-bw").length, 3);
+assert.equal(getExerciseFormTips("calf-raises").length, 3);
+assert.equal(getExerciseFormTips("standing-calf-raise-barbell").length, 3);
+assert.equal(getExerciseFormTips("seated-calf-raise").length, 3);
+assert.equal(getExerciseFormTips("smith-machine-calf-raise").length, 3);
+assert.equal(getExerciseFormTips("cable-hip-adduction").length, 3);
+assert.equal(getExerciseFormTips("machine-adductor").length, 3);
 assert.equal(getExerciseFormTips("unknown-exercise").length, 0);
 
 console.log("exercise-info testleri geçti ✅");

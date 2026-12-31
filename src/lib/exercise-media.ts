@@ -274,6 +274,101 @@ const LOCAL_EXERCISE_MEDIA: Record<ExerciseMediaId, ExerciseMediaAsset> = {
     thumb: require('../../assets/exercises/scapular-push-ups-weighted-thumb.webp'),
     preview: require('../../assets/exercises/scapular-push-ups-weighted-preview.webp'),
   },
+  deadlift: {
+    id: 'deadlift',
+    thumb: require('../../assets/exercises/deadlift-thumb.webp'),
+    preview: require('../../assets/exercises/deadlift-preview.webp'),
+  },
+  squat: {
+    id: 'squat',
+    thumb: require('../../assets/exercises/squat-thumb.webp'),
+    preview: require('../../assets/exercises/squat-preview.webp'),
+  },
+  'bodyweight-squat': {
+    id: 'bodyweight-squat',
+    thumb: require('../../assets/exercises/bodyweight-squat-thumb.webp'),
+    preview: require('../../assets/exercises/bodyweight-squat-preview.webp'),
+  },
+  'front-squat': {
+    id: 'front-squat',
+    thumb: require('../../assets/exercises/front-squat-thumb.webp'),
+    preview: require('../../assets/exercises/front-squat-preview.webp'),
+  },
+  'dip-squat-weighted': {
+    id: 'dip-squat-weighted',
+    thumb: require('../../assets/exercises/dip-squat-weighted-thumb.webp'),
+    preview: require('../../assets/exercises/dip-squat-weighted-preview.webp'),
+  },
+  'goblet-squat': {
+    id: 'goblet-squat',
+    thumb: require('../../assets/exercises/goblet-squat-thumb.webp'),
+    preview: require('../../assets/exercises/goblet-squat-preview.webp'),
+  },
+  'bulgarian-split-squat-bw': {
+    id: 'bulgarian-split-squat-bw',
+    thumb: require('../../assets/exercises/bulgarian-split-squat-bw-thumb.webp'),
+    preview: require('../../assets/exercises/bulgarian-split-squat-bw-preview.webp'),
+  },
+  'bulgarian-split-squad': {
+    id: 'bulgarian-split-squad',
+    thumb: require('../../assets/exercises/bulgarian-split-squad-thumb.webp'),
+    preview: require('../../assets/exercises/bulgarian-split-squad-preview.webp'),
+  },
+  'romanian-deadlift': {
+    id: 'romanian-deadlift',
+    thumb: require('../../assets/exercises/romanian-deadlift-thumb.webp'),
+    preview: require('../../assets/exercises/romanian-deadlift-preview.webp'),
+  },
+  'glute-bridge-bw': {
+    id: 'glute-bridge-bw',
+    thumb: require('../../assets/exercises/glute-bridge-bw-thumb.webp'),
+    preview: require('../../assets/exercises/glute-bridge-bw-preview.webp'),
+  },
+  'glute-bridge': {
+    id: 'glute-bridge',
+    thumb: require('../../assets/exercises/glute-bridge-thumb.webp'),
+    preview: require('../../assets/exercises/glute-bridge-preview.webp'),
+  },
+  'step-up': {
+    id: 'step-up',
+    thumb: require('../../assets/exercises/step-up-thumb.webp'),
+    preview: require('../../assets/exercises/step-up-preview.webp'),
+  },
+  'calf-raises-bw': {
+    id: 'calf-raises-bw',
+    thumb: require('../../assets/exercises/calf-raises-bw-thumb.webp'),
+    preview: require('../../assets/exercises/calf-raises-bw-preview.webp'),
+  },
+  'calf-raises': {
+    id: 'calf-raises',
+    thumb: require('../../assets/exercises/calf-raises-thumb.webp'),
+    preview: require('../../assets/exercises/calf-raises-preview.webp'),
+  },
+  'standing-calf-raise-barbell': {
+    id: 'standing-calf-raise-barbell',
+    thumb: require('../../assets/exercises/standing-calf-raise-barbell-thumb.webp'),
+    preview: require('../../assets/exercises/standing-calf-raise-barbell-preview.webp'),
+  },
+  'seated-calf-raise': {
+    id: 'seated-calf-raise',
+    thumb: require('../../assets/exercises/seated-calf-raise-thumb.webp'),
+    preview: require('../../assets/exercises/seated-calf-raise-preview.webp'),
+  },
+  'smith-machine-calf-raise': {
+    id: 'smith-machine-calf-raise',
+    thumb: require('../../assets/exercises/smith-machine-calf-raise-thumb.webp'),
+    preview: require('../../assets/exercises/smith-machine-calf-raise-preview.webp'),
+  },
+  'cable-hip-adduction': {
+    id: 'cable-hip-adduction',
+    thumb: require('../../assets/exercises/cable-hip-adduction-thumb.webp'),
+    preview: require('../../assets/exercises/cable-hip-adduction-preview.webp'),
+  },
+  'machine-adductor': {
+    id: 'machine-adductor',
+    thumb: require('../../assets/exercises/machine-adductor-thumb.webp'),
+    preview: require('../../assets/exercises/machine-adductor-preview.webp'),
+  },
 };
 
 export function getExerciseMedia(
