@@ -356,7 +356,7 @@ const mixedSeries = buildPerformanceSeries([
 assert.equal(mixedSeries.mode, "e1rm");
 assert.equal(mixedSeries.unitLabel, "kg");
 
-// buildSessionDetailTable — Alternatif 4 İnce Tablo + Yoğunluk Çubuğu (SET | AĞIRLIK | TEKRAR | RIR, e1RM / ~... kg yok)
+// buildSessionDetailTable — Alternatif 4 İnce Tablo (SET | AĞIRLIK | TEKRAR | RIR, e1RM / ~... kg yok)
 const weightedDay = {
   dateStr: "28 Aralık 2026",
   rawDateStr: "2026-12-28",
@@ -377,10 +377,6 @@ for (const mode of ["weight", "weight-reps", "performance"] as const) {
   assert.equal(table.isBodyweight, false);
   assert.equal(table.summaryLabel, "En ağır 90 kg");
   assert.equal(table.fourthColumnHeader, "RIR");
-  assert.deepEqual(
-    table.rows.map((r) => r.barPercent),
-    [94, 75, 100]
-  );
   assert.deepEqual(
     table.rows.map((r) => r.isBest),
     [true, false, false]
@@ -455,10 +451,6 @@ assert.deepEqual(
 assert.deepEqual(
   bwTableWeight.rows.map((r) => r.rirTone),
   ["hard", "hard", "none"]
-);
-assert.deepEqual(
-  bwTableWeight.rows.map((r) => r.barPercent),
-  [100, 86, 79]
 );
 const serializedBwWeight = JSON.stringify(bwTableWeight);
 assert.equal(serializedBwWeight.includes("0 kg"), false);

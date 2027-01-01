@@ -369,6 +369,71 @@ const LOCAL_EXERCISE_MEDIA: Record<ExerciseMediaId, ExerciseMediaAsset> = {
     thumb: require('../../assets/exercises/machine-adductor-thumb.webp'),
     preview: require('../../assets/exercises/machine-adductor-preview.webp'),
   },
+  'dips-bw': {
+    id: 'dips-bw',
+    thumb: require('../../assets/exercises/dips-bw-thumb.webp'),
+    preview: require('../../assets/exercises/dips-bw-preview.webp'),
+  },
+  'dips-weighted': {
+    id: 'dips-weighted',
+    thumb: require('../../assets/exercises/dips-weighted-thumb.webp'),
+    preview: require('../../assets/exercises/dips-weighted-preview.webp'),
+  },
+  'skull-crushers': {
+    id: 'skull-crushers',
+    thumb: require('../../assets/exercises/skull-crushers-thumb.webp'),
+    preview: require('../../assets/exercises/skull-crushers-preview.webp'),
+  },
+  'cable-rope-overhead-tricep-extension': {
+    id: 'cable-rope-overhead-tricep-extension',
+    thumb: require('../../assets/exercises/cable-rope-overhead-tricep-extension-thumb.webp'),
+    preview: require('../../assets/exercises/cable-rope-overhead-tricep-extension-preview.webp'),
+  },
+  'tricep-push-down': {
+    id: 'tricep-push-down',
+    thumb: require('../../assets/exercises/tricep-push-down-thumb.webp'),
+    preview: require('../../assets/exercises/tricep-push-down-preview.webp'),
+  },
+  'close-grip-bench-press': {
+    id: 'close-grip-bench-press',
+    thumb: require('../../assets/exercises/close-grip-bench-press-thumb.webp'),
+    preview: require('../../assets/exercises/close-grip-bench-press-preview.webp'),
+  },
+  'dumbbell-kickbacks': {
+    id: 'dumbbell-kickbacks',
+    thumb: require('../../assets/exercises/dumbbell-kickbacks-thumb.webp'),
+    preview: require('../../assets/exercises/dumbbell-kickbacks-preview.webp'),
+  },
+  'overhead-tricep-extension': {
+    id: 'overhead-tricep-extension',
+    thumb: require('../../assets/exercises/overhead-tricep-extension-thumb.webp'),
+    preview: require('../../assets/exercises/overhead-tricep-extension-preview.webp'),
+  },
+  'kettlebell-swings': {
+    id: 'kettlebell-swings',
+    thumb: require('../../assets/exercises/kettlebell-swings-thumb.webp'),
+    preview: require('../../assets/exercises/kettlebell-swings-preview.webp'),
+  },
+  'cable-crunches': {
+    id: 'cable-crunches',
+    thumb: require('../../assets/exercises/cable-crunches-thumb.webp'),
+    preview: require('../../assets/exercises/cable-crunches-preview.webp'),
+  },
+  'seated-crunch': {
+    id: 'seated-crunch',
+    thumb: require('../../assets/exercises/seated-crunch-thumb.webp'),
+    preview: require('../../assets/exercises/seated-crunch-preview.webp'),
+  },
+  'russian-twist': {
+    id: 'russian-twist',
+    thumb: require('../../assets/exercises/russian-twist-thumb.webp'),
+    preview: require('../../assets/exercises/russian-twist-preview.webp'),
+  },
+  'weighted-russian-twist': {
+    id: 'weighted-russian-twist',
+    thumb: require('../../assets/exercises/weighted-russian-twist-thumb.webp'),
+    preview: require('../../assets/exercises/weighted-russian-twist-preview.webp'),
+  },
 };
 
 export function getExerciseMedia(

@@ -23,9 +23,6 @@ export function generateSetId(): string {
 export function hasUnsavedWorkoutDraft(draft: WorkoutCreate): boolean {
   if (!draft) return false;
   if (Array.isArray(draft.exercises) && draft.exercises.length > 0) return true;
-  if (typeof draft.session_type === "string" && draft.session_type.trim().length > 0) {
-    return true;
-  }
   if (typeof draft.notes === "string" && draft.notes.trim().length > 0) {
     return true;
   }

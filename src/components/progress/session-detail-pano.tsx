@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useMemo, useRef } from 'react';
-import { type DimensionValue, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
   Extrapolation,
@@ -64,7 +64,7 @@ export type SessionDetailPanoProps = {
 };
 
 /**
- * Seçili grafik noktasının alt detay panosu (Alternatif 4 · İnce Tablo + Yoğunluk Çubuğu):
+ * Seçili grafik noktasının alt detay panosu (Alternatif 4 · İnce Tablo):
  * - Tek bir masterProgress shared value ile tüm satırlar senkron 120Hz UI thread'de akar.
  * - useLayoutEffect boyamadan önce başlar (sıfır 1-kare flaş, sıfır gecikme).
  * - SmoothAccordion / SoftPageReveal eğrisi (Easing.inOut(Easing.quad), -7px -> 0).
@@ -163,14 +163,6 @@ export const SessionDetailPano = React.memo(function SessionDetailPano({
         {table.rows.map((row, idx) => {
           const startAt = Math.min(0.16 + idx * 0.07, 0.48);
           const endAt = Math.min(startAt + 0.46, 1);
-          const barWidth: DimensionValue = `${row.barPercent}%`;
-          const barBg = row.isBest
-            ? isPerf
-              ? 'rgba(56, 189, 248, 0.17)'
-              : 'rgba(139, 92, 246, 0.18)'
-            : isPerf
-              ? 'rgba(56, 189, 248, 0.07)'
-              : 'rgba(139, 92, 246, 0.07)';
 
           return (
             <CascadeSlot
@@ -181,13 +173,6 @@ export const SessionDetailPano = React.memo(function SessionDetailPano({
               reducedMotion={reducedMotion}
             >
               <View style={styles.tableRow}>
-                {row.barPercent > 0 ? (
-                  <View
-                    pointerEvents="none"
-                    style={[styles.rowIntensityBar, { width: barWidth, backgroundColor: barBg }]}
-                  />
-                ) : null}
-
                 <Text
                   style={[
                     styles.setIndexText,
@@ -299,20 +284,12 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   tableRow: {
-    position: 'relative',
-    overflow: 'hidden',
     borderRadius: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 9,
     paddingHorizontal: 10,
-  },
-  rowIntensityBar: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    bottom: 0,
-    borderRadius: 10,
   },
   colSet: {
     width: 32,

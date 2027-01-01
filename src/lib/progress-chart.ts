@@ -1096,7 +1096,6 @@ export type SessionDetailTableRow = {
   repsLabel: string;
   metricValueLabel: string;
   rirTone: SessionDetailRirTone;
-  barPercent: number; // 0..100
   isBest: boolean;
   isBodyweightRow: boolean;
 };
@@ -1184,7 +1183,7 @@ export function enrichChartSummariesWithWorkoutRir(
 }
 
 /**
- * Grafik alt detay panosu (İnce Tablo + Yoğunluk Çubuğu) için
+ * Grafik alt detay panosu (İnce Tablo) için
  * e1RM / tahmini tekrar maks. metni içermeyen sade 4 sütunlu (SET | AĞIRLIK | TEKRAR | RIR)
  * tablo modelini üretir. Vücut ağırlığı hareketlerinde ağırlık sütununda ve özette yeşil "V.A." gösterilir.
  */
@@ -1242,24 +1241,10 @@ export function buildSessionDetailTable(
     ? 'V.A.'
     : `En ağır ${formatWeight(Math.max(0, point.maxWeight || 0))} kg`;
 
-  const maxMetric = isBodyweight
-    ? Math.max(...sets.map((s) => Math.max(0, Number.isFinite(s.reps) ? s.reps : 0)), 1)
-    : Math.max(
-        ...sets.map((s) => {
-          const w = Number.isFinite(s.weight) && s.weight > 0 ? s.weight : 0;
-          const r = Number.isFinite(s.reps) && s.reps > 0 ? s.reps : 0;
-          return w * r;
-        }),
-        1
-      );
-
   const rows: SessionDetailTableRow[] = sets.map((s, idx) => {
     const safeWeight = Number.isFinite(s.weight) && s.weight > 0 ? s.weight : 0;
     const safeReps = Number.isFinite(s.reps) && s.reps > 0 ? Math.round(s.reps) : 0;
     const isBodyweightRow = isBodyweight || safeWeight <= 0;
-    const rawMetric = isBodyweight ? safeReps : safeWeight * safeReps;
-    const rawPct = maxMetric > 0 ? Math.round((rawMetric / maxMetric) * 100) : 0;
-    const barPercent = rawMetric > 0 ? Math.max(8, Math.min(100, rawPct)) : 0;
     const rir = normalizeSetRir(s.rir);
     const rirTone: SessionDetailRirTone =
       rir === null ? 'none' : rir <= 1 ? 'hard' : rir <= 2.5 ? 'moderate' : 'easy';
@@ -1270,7 +1255,6 @@ export function buildSessionDetailTable(
       repsLabel: `${safeReps} tek`,
       metricValueLabel: rir === null ? '—' : String(rir),
       rirTone,
-      barPercent,
       isBest: idx === bestIndex,
       isBodyweightRow,
     };

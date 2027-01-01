@@ -11,7 +11,10 @@ import {
   ActivityIndicator,
   Animated,
   BackHandler,
+  Dimensions,
   Keyboard,
+  KeyboardAvoidingView,
+  type KeyboardEvent,
   Platform,
   Pressable,
   ScrollView,
@@ -209,6 +212,13 @@ export function WorkoutEditorScreen({
   const dropdownOpIdRef = useRef(0);
   const dropdownScrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
   const landingScrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
+  const activeScrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
+  const activeScrollContainerRef = useRef<ComponentRef<typeof View> | null>(null);
+  const restingActiveScrollHRef = useRef(0);
+  const activeKbHeightRef = useRef(0);
+  const isNoteFocusedRef = useRef(false);
+  const noteScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [activeKeyboardPadBottom, setActiveKeyboardPadBottom] = useState(0);
   const dropdownProgress = useSharedValue(0);
 
   const dropdownOuterStyle = useAnimatedStyle(() => {
@@ -427,19 +437,99 @@ export function WorkoutEditorScreen({
   const isLanding = !isRouteEditMode && !hasStarted && draft.exercises.length === 0;
   const hasExercises = draft.exercises.length > 0;
 
+  const scheduleScrollNoteIntoView = useCallback(
+    (delayMs = 80) => {
+      if (noteScrollTimerRef.current) {
+        clearTimeout(noteScrollTimerRef.current);
+      }
+      noteScrollTimerRef.current = setTimeout(() => {
+        noteScrollTimerRef.current = null;
+        activeScrollRef.current?.scrollToEnd({ animated: !reducedMotion });
+      }, delayMs);
+    },
+    [reducedMotion]
+  );
+
+  // Aktif ekranda "Günün Antrenman Notu" yazılırken klavye üstüne yumuşak kaydırma
+  useEffect(() => {
+    if (isLanding) return;
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+
+    const onShow = (event: KeyboardEvent) => {
+      const kbHeight = event.endCoordinates.height;
+      activeKbHeightRef.current = kbHeight;
+
+      if (Platform.OS === 'ios') {
+        setActiveKeyboardPadBottom(24);
+        if (isNoteFocusedRef.current) {
+          scheduleScrollNoteIntoView(60);
+        }
+        return;
+      }
+
+      activeScrollContainerRef.current?.measureInWindow((_x, scrollY, _w, scrollH) => {
+        const scrollBottom = scrollY + scrollH;
+        const alreadyResizedByOS =
+          restingActiveScrollHRef.current > 0 &&
+          restingActiveScrollHRef.current - scrollH >= kbHeight * 0.5;
+
+        if (alreadyResizedByOS) {
+          setActiveKeyboardPadBottom(24);
+        } else {
+          const windowHeight = Dimensions.get('window').height;
+          const rawScreenY = event.endCoordinates.screenY;
+          const kbTop =
+            rawScreenY > 0 && rawScreenY < scrollBottom
+              ? rawScreenY
+              : Math.max(0, windowHeight - kbHeight);
+          const coveredBottom = Math.max(0, scrollBottom - kbTop);
+          const liftPad = Math.max(coveredBottom, Math.round(kbHeight * 0.5)) + 24;
+          setActiveKeyboardPadBottom(liftPad);
+        }
+
+        if (isNoteFocusedRef.current) {
+          scheduleScrollNoteIntoView(80);
+        }
+      });
+    };
+
+    const onHide = () => {
+      if (noteScrollTimerRef.current) {
+        clearTimeout(noteScrollTimerRef.current);
+        noteScrollTimerRef.current = null;
+      }
+      activeKbHeightRef.current = 0;
+      setActiveKeyboardPadBottom(0);
+    };
+
+    const showSub = Keyboard.addListener(showEvent, onShow);
+    const hideSub = Keyboard.addListener(hideEvent, onHide);
+    return () => {
+      if (noteScrollTimerRef.current) {
+        clearTimeout(noteScrollTimerRef.current);
+        noteScrollTimerRef.current = null;
+      }
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [isLanding, scheduleScrollNoteIntoView]);
+
   // Yeni antrenman taslağını cihaz depolamasından geri yükle (yalnızca create modunda)
   useEffect(() => {
     if (isRouteEditMode || currentUserId === null) return;
     let cancelled = false;
     void loadWorkoutDraft(currentUserId)
       .then((saved) => {
-        if (cancelled) return;
-        if (
-          saved &&
-          hasUnsavedWorkoutDraft(saved) &&
-          !hasUnsavedWorkoutDraft(draftStore.getSnapshot())
-        ) {
+        if (cancelled || !saved) return;
+        if (!hasUnsavedWorkoutDraft(saved)) {
+          // Eski sürümden kalma yalnızca seans türü içeren boş taslağı sessizce temizle
+          void clearWorkoutDraft(currentUserId);
+          return;
+        }
+        if (!hasUnsavedWorkoutDraft(draftStore.getSnapshot())) {
           draftStore.hydrate(saved);
+          setHasStarted(true);
           showToast({
             tone: 'info',
             message: 'Yarım kalan antrenman taslağın geri yüklendi',
@@ -699,6 +789,9 @@ export function WorkoutEditorScreen({
     setCancelDialogOpen(false);
     setDayWorkoutPickerOpen(false);
     setSessionDropdownOpen(false);
+    isNoteFocusedRef.current = false;
+    activeKbHeightRef.current = 0;
+    setActiveKeyboardPadBottom(0);
     if (isRouteEditMode) {
       navigateBackFromEdit();
     }
@@ -938,6 +1031,23 @@ export function WorkoutEditorScreen({
     [draftStore]
   );
 
+  const handleNoteFocus = useCallback(() => {
+    isNoteFocusedRef.current = true;
+    if (activeKbHeightRef.current > 0) {
+      scheduleScrollNoteIntoView(60);
+    }
+  }, [scheduleScrollNoteIntoView]);
+
+  const handleNoteBlur = useCallback(() => {
+    isNoteFocusedRef.current = false;
+  }, []);
+
+  const handleNoteContentSizeChange = useCallback(() => {
+    if (isNoteFocusedRef.current && activeKbHeightRef.current > 0) {
+      scheduleScrollNoteIntoView(30);
+    }
+  }, [scheduleScrollNoteIntoView]);
+
   // Onay Panosunda Onaylandığında DB'ye Kaydet / Güncelle
   const handleConfirmFinish = async () => {
     try {
@@ -967,6 +1077,9 @@ export function WorkoutEditorScreen({
       liveElapsedSecondsRef.current = 0;
       setFinishDurationSeconds(0);
       setTimerResetKey((k) => k + 1);
+      isNoteFocusedRef.current = false;
+      activeKbHeightRef.current = 0;
+      setActiveKeyboardPadBottom(0);
 
       if (isRouteEditMode) {
         showToast({
@@ -1597,45 +1710,68 @@ export function WorkoutEditorScreen({
           </>
         ) : (
           /* AKTİF ANTRENMAN EKRANI */
-          <>
-            <ScrollView
+          <KeyboardAvoidingView
+            style={styles.activeKeyboardWrap}
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          >
+            <View
+              ref={activeScrollContainerRef}
+              collapsable={false}
               style={styles.scrollArea}
-              contentContainerStyle={styles.scrollContent}
-              keyboardShouldPersistTaps="handled"
+              onLayout={(e) => {
+                if (activeKbHeightRef.current === 0) {
+                  restingActiveScrollHRef.current = e.nativeEvent.layout.height;
+                }
+              }}
             >
-              {/* 1. Canlı İstatistik Çubuğu (Toplam Set, Toplam Hacim ve Seans Türü) */}
-              <View style={styles.section}>
-                <LiveStatsBar
+              <ScrollView
+                ref={activeScrollRef}
+                style={styles.scrollArea}
+                contentContainerStyle={[
+                  styles.scrollContent,
+                  activeKeyboardPadBottom > 0
+                    ? { paddingBottom: 24 + activeKeyboardPadBottom }
+                    : null,
+                ]}
+                keyboardShouldPersistTaps="handled"
+              >
+                {/* 1. Canlı İstatistik Çubuğu (Toplam Set, Toplam Hacim ve Seans Türü) */}
+                <View style={styles.section}>
+                  <LiveStatsBar
+                    exercises={draft.exercises}
+                    sessionType={hasSelectedSession ? draft.session_type : 'Seans Seç'}
+                    onPressSessionType={() => setSessionPickerOpen(true)}
+                  />
+                </View>
+
+                {/* Dinlenme Sayacı (Sadece Canlı Modda ve tetiklenince aktif) */}
+                {entryMode === 'live' && showRestTimer ? (
+                  <RestTimer
+                    initialSeconds={90}
+                    onClose={() => setShowRestTimer(false)}
+                  />
+                ) : null}
+
+                {/* ─── EGZERSİZ KARTLARI LİSTESİ ─── */}
+                <ExerciseList
                   exercises={draft.exercises}
-                  sessionType={hasSelectedSession ? draft.session_type : 'Seans Seç'}
-                  onPressSessionType={() => setSessionPickerOpen(true)}
+                  draftSlot={draftSlot}
+                  onUpdateExercise={handleUpdateExercise}
+                  onRemoveExercise={handleRemoveExercise}
+                  onAddExercise={handleAddExerciseRoute}
+                  onTriggerRestTimer={handleTriggerRestTimer}
                 />
-              </View>
 
-              {/* Dinlenme Sayacı (Sadece Canlı Modda ve tetiklenince aktif) */}
-              {entryMode === 'live' && showRestTimer ? (
-                <RestTimer
-                  initialSeconds={90}
-                  onClose={() => setShowRestTimer(false)}
+                {/* ─── NOT ALMA KISMI (Hareket kartlarının altında) ─── */}
+                <WorkoutNote
+                  value={draft.notes ?? ''}
+                  onChange={handleNotesChange}
+                  onFocus={handleNoteFocus}
+                  onBlur={handleNoteBlur}
+                  onContentSizeChange={handleNoteContentSizeChange}
                 />
-              ) : null}
-
-              {/* ─── EGZERSİZ KARTLARI LİSTESİ ─── */}
-              <ExerciseList
-                exercises={draft.exercises}
-                draftSlot={draftSlot}
-                onUpdateExercise={handleUpdateExercise}
-                onRemoveExercise={handleRemoveExercise}
-                onAddExercise={handleAddExerciseRoute}
-                onTriggerRestTimer={handleTriggerRestTimer}
-              />
-
-              {/* ─── NOT ALMA KISMI (Hareket kartlarının altında) ─── */}
-              <WorkoutNote
-                value={draft.notes ?? ''}
-                onChange={handleNotesChange}
-              />
-            </ScrollView>
+              </ScrollView>
+            </View>
 
             {/* ─── EN ALTTTAKİ YAPIŞKAN: SAYAÇ VEYA MANUEL KAYIT BARI (Moda Göre Değişir) ─── */}
             {entryMode === 'live' ? (
@@ -1717,7 +1853,7 @@ export function WorkoutEditorScreen({
                 </View>
               </View>
             )}
-          </>
+          </KeyboardAvoidingView>
         )}
 
         {/* ─── EKRANIN ORTASINDA AÇILAN ONAY PANOSU ─── */}
@@ -1975,6 +2111,9 @@ const styles = StyleSheet.create({
     color: '#D8B4FE',
   },
   scrollArea: {
+    flex: 1,
+  },
+  activeKeyboardWrap: {
     flex: 1,
   },
   scrollContent: {

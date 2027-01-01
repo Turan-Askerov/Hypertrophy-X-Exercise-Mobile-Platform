@@ -75,7 +75,20 @@ export type ExerciseMediaId =
   | 'seated-calf-raise'
   | 'smith-machine-calf-raise'
   | 'cable-hip-adduction'
-  | 'machine-adductor';
+  | 'machine-adductor'
+  | 'dips-bw'
+  | 'dips-weighted'
+  | 'skull-crushers'
+  | 'cable-rope-overhead-tricep-extension'
+  | 'tricep-push-down'
+  | 'close-grip-bench-press'
+  | 'dumbbell-kickbacks'
+  | 'overhead-tricep-extension'
+  | 'kettlebell-swings'
+  | 'cable-crunches'
+  | 'seated-crunch'
+  | 'russian-twist'
+  | 'weighted-russian-twist';
 
 const MUSCLE_TR_MAP: Record<string, string> = {
   chest: 'Göğüs (Pectoralis Major)',
@@ -176,6 +189,7 @@ const MOVEMENT_PATTERN_TR_MAP: Record<string, string> = {
   elbow_flexion_neutral: 'Nötr Dirsek Bükme (Hammer)',
   elbow_flexion_pronated: 'Ters Tutuş Dirsek Bükme',
   elbow_extension: 'Dirsek Açma',
+  overhead_elbow_extension: 'Baş Üstü Dirsek Açma',
   knee_extension: 'Diz Açma',
   knee_flexion: 'Diz Bükme',
   hip_abduction: 'Kalça Açma',
@@ -188,6 +202,9 @@ const MOVEMENT_PATTERN_TR_MAP: Record<string, string> = {
   internal_rotation: 'İç Rotasyon',
   core_flexion: 'Gövde Bükme',
   core_stability: 'Gövde Stabilizasyonu',
+  hip_hinge_power: 'Patlayıcı Kalça Menteşesi',
+  trunk_flexion: 'Gövde Bükme',
+  trunk_rotation: 'Gövde Rotasyonu',
   plantar_flexion: 'Ayak Bileği İtişi',
 };
 
@@ -209,10 +226,13 @@ const EQUIPMENT_TR_MAP: Record<string, string> = {
   machine: 'Makine',
   ez_bar: 'Z-Bar',
   barbell_or_ez_bar: 'Halter / Z-Bar',
+  dumbbell_or_ez_bar: 'Dambıl / Z-Bar',
+  ez_bar_or_dumbbell: 'Z-Bar / Dambıl',
   preacher_bench: 'Preacher Sehpası (Scott)',
   preacher_curl_machine: 'Preacher Curl Makinesi',
   pull_up_bar: 'Barfiks Demiri',
   dip_bars: 'Paralel Bar',
+  dip_belt: 'Ağırlık Kemeri (Dip Belt)',
   dip_station: 'Dips İstasyonu',
   kettlebell: 'Kettlebell',
   smith_machine: 'Smith Machine',
@@ -230,6 +250,8 @@ const EQUIPMENT_TR_MAP: Record<string, string> = {
   plate: 'Ağırlık Plakası',
   weight_belt: 'Ağırlık Kemeri',
   weight_plate_or_vest: 'Plaka / Ağırlık Yeleği',
+  ab_crunch_machine: 'Karın Crunch Makinesi',
+  dumbbell_or_plate: 'Dambıl / Ağırlık Plakası',
 };
 
 const FORM_TIPS_TR_MAP: Partial<Record<string, string[]>> = {
@@ -598,6 +620,71 @@ const FORM_TIPS_TR_MAP: Partial<Record<string, string[]>> = {
     'Sırt ve kalçanı koltuktan ayırmadan iç uyluklarınla pedleri merkeze doğru sıkıştır.',
     'Tepe noktada 1 saniye bekleyip ağırlığı çarptırmadan yavaşça başlangıç açıklığına dön.',
   ],
+  'dips-bw': [
+    'Paralel barları sağlam kavrayıp gövdeni dik tut; omuzlarını kulaklardan uzağa aşağı bastır.',
+    'Dirsekleri gövdeye yakın ve geriye doğru bükerek kolların ~90° açısına kadar kontrollü in.',
+    'Belini savurmadan arka kolları güçlüce sıkarak kollarını tam düz konuma it.',
+  ],
+  'dips-weighted': [
+    'Ağırlık kemerini bele sabitleyip plakanın bacak arasında sallanmadan dikey asılmasını sağla.',
+    'Gövdeyi dik ve dengeli koruyarak dirsekler ~90° olana dek kontrollü şekilde alçal.',
+    'Ek yükte omuzları korumak için gövdeyi öne düşürmeden triceps gücüyle tepeye it.',
+  ],
+  'skull-crushers': [
+    'Düz sehpaya sırtüstü uzanıp Z-Bar’ı dar üstten tutuşla kavra; ayaklarını yere sağlam bas.',
+    'Üst kolları hafif geriye eğik sabit tutup dirseklerden bükerek barı alnın üzerine indir.',
+    'Dirsekleri yana açmadan yalnızca ön kolları uzatıp tepe noktada triceps kasını sık.',
+  ],
+  'cable-rope-overhead-tricep-extension': [
+    'Kablo sütununa sırtını dönüp bir adım öne çık; gövdeni hafif öne eğerek halatı baş arkasında kavra.',
+    'Üst kolları başının iki yanında sabit tutarak dirsekleri derin esnemeye kadar bük.',
+    'Dirsekleri oynatmadan ön kolları ileri-yukarı tam uzatıp halat uçlarını hafifçe dışa aç.',
+  ],
+  'tricep-push-down': [
+    'Kablo istasyonuna yüzünü dönüp düz barı omuz genişliğinde üstten (pronasyon) kavra.',
+    'Dirseklerini kaburga yanlarına sabitle; hareket boyunca öne veya arkaya oynatma.',
+    'Ön kollarını uyluk önüne kadar tam indirip alt noktada triceps kaslarını 1 saniye sık.',
+  ],
+  'close-grip-bench-press': [
+    'Barı omuz genişliğinde dar tutuşla kavra; kürek kemiklerini sehpaya geriye kilitle.',
+    'Dirseklerini gövdeye yakın tutarak barı alt göğüs hizasına kontrollü şekilde indir.',
+    'Bileklerini dik koruyarak barı triceps gücüyle dikey hatta yukarı it.',
+  ],
+  'dumbbell-kickbacks': [
+    'Destek elini ve dizini sehpaya sabitle; sırtını yere paralel ve düz konumda tut.',
+    'Çalışan üst kolunu gövde yanında yere paralel kilitleyip dirseğini 90° açıda başlat.',
+    'Üst kolu hiç indirmeden ön kolunu tam geriye uzatıp tepe noktada triceps kasını sık.',
+  ],
+  'overhead-tricep-extension': [
+    'Ayakta dik durup boş elini beline koy; dambıl tutan üst kolunu kulağının yanında dik sabitle.',
+    'Dirseğini yana açmadan dambılı başının arkasına doğru derin esnemeye kadar kontrollü indir.',
+    'Gövdeyi geriye bükmeden kolunu dikey olarak baş üstüne tam uzatıp triceps kasını sık.',
+  ],
+  'kettlebell-swings': [
+    'Ayaklarını omuz genişliğinden hafif açık bas; kettlebell’i iki elle kavrayıp kalçanı geriye it.',
+    'Sırtını düz koruyarak belinden değil kalça itişiyle patlayıcı şekilde dik duruşa geç.',
+    'Kettlebell göğüs hizasına kollarla değil kalça ivmesiyle çıkmalı; inişte kontrollü kalça menteşesine dön.',
+  ],
+  'cable-crunches': [
+    'Kablo istasyonu önünde diz çöküp kalçanı diz hizasında dik tut; halat uçlarını kulak yanlarında sabitle.',
+    'Kalçanı topuklara oturmadan omurganı öne-aşağı bükerek dirseklerini uyluklarına yaklaştır.',
+    'Alt noktada karın kaslarını 1 saniye güçlüce sıkıp kontrollü şekilde başlangıç uzamasına dön.',
+  ],
+  'seated-crunch': [
+    'Ayaklarını alt silindirlere takıp sırtını mindere yasla; üst tutacakları omuz yanlarında kavra.',
+    'Kollarla çekmek yerine karın kaslarını sıkarak gövdeni öne-aşağı doğru kontrollü biçimde bük.',
+    'Ağırlık plakalarını çarptırmadan yavaşça açılarak karında sürekli gerilim koru.',
+  ],
+  'russian-twist': [
+    'Oturup gövdeni ~45° geriye yasla; dizlerini büküp ayaklarını yerden hafif kaldırarak denge kur.',
+    'Ellerini göğüs önünde kenetleyip sırtını düz tutarak gövdeni sağa ve sola kontrollü döndür.',
+    'Sadece kollarını değil tüm omuz ve göğüs kafesini çevirerek yan karın kaslarını aktif tut.',
+  ],
+  'weighted-russian-twist': [
+    'Plakayı iki elle kenarlarından sıkıca kavra; gövdeni ~45° geriye yaslayıp ayaklarını dengede tut.',
+    'Belini yuvarlamadan ve plaka ivmesine kapılmadan gövdeni sağ ve sol kalça yanına kontrollü döndür.',
+    'Her dönüşün sonunda yan karın ve ön karın kaslarını kısa süre sıkıştırarak ritmini koru.',
+  ],
 };
 
 const EXACT_NAME_TO_MEDIA_ID: Record<string, ExerciseMediaId> = {
@@ -713,6 +800,28 @@ const EXACT_NAME_TO_MEDIA_ID: Record<string, ExerciseMediaId> = {
   'seated adductor machine': 'machine-adductor',
   'adductor machine': 'machine-adductor',
   'hip adductor machine': 'machine-adductor',
+  dips: 'dips-bw',
+  'weighted dips': 'dips-weighted',
+  'dips weighted': 'dips-weighted',
+  'skull crushers': 'skull-crushers',
+  'skull crusher': 'skull-crushers',
+  'cable rope overhead tricep extension': 'cable-rope-overhead-tricep-extension',
+  'tricep push down': 'tricep-push-down',
+  'tricep pushdown': 'tricep-push-down',
+  'triceps pushdown': 'tricep-push-down',
+  'close grip bench press': 'close-grip-bench-press',
+  'dumbbell kickbacks': 'dumbbell-kickbacks',
+  'dumbbell kickback': 'dumbbell-kickbacks',
+  'overhead tricep extension': 'overhead-tricep-extension',
+  'kettlebell swings': 'kettlebell-swings',
+  'kettlebell swing': 'kettlebell-swings',
+  'cable crunches': 'cable-crunches',
+  'cable crunch': 'cable-crunches',
+  'seated crunch': 'seated-crunch',
+  'seated ab crunch': 'seated-crunch',
+  'ab crunch machine': 'seated-crunch',
+  'russian twist': 'russian-twist',
+  'weighted russian twist': 'weighted-russian-twist',
 };
 
 const EXACT_ID_TO_MEDIA_ID: Record<string, ExerciseMediaId> = {
@@ -860,6 +969,32 @@ const EXACT_ID_TO_MEDIA_ID: Record<string, ExerciseMediaId> = {
   cable_hip_adduction: 'cable-hip-adduction',
   'machine-adductor': 'machine-adductor',
   machine_adductor: 'machine-adductor',
+  'dips-bw': 'dips-bw',
+  dips_bw: 'dips-bw',
+  'dips-weighted': 'dips-weighted',
+  dips_weighted: 'dips-weighted',
+  'skull-crushers': 'skull-crushers',
+  skull_crushers: 'skull-crushers',
+  'cable-rope-overhead-tricep-extension': 'cable-rope-overhead-tricep-extension',
+  cable_rope_overhead_tricep_extension: 'cable-rope-overhead-tricep-extension',
+  'tricep-push-down': 'tricep-push-down',
+  tricep_push_down: 'tricep-push-down',
+  'close-grip-bench-press': 'close-grip-bench-press',
+  close_grip_bench_press: 'close-grip-bench-press',
+  'dumbbell-kickbacks': 'dumbbell-kickbacks',
+  dumbbell_kickbacks: 'dumbbell-kickbacks',
+  'overhead-tricep-extension': 'overhead-tricep-extension',
+  overhead_tricep_extension: 'overhead-tricep-extension',
+  'kettlebell-swings': 'kettlebell-swings',
+  kettlebell_swings: 'kettlebell-swings',
+  'cable-crunches': 'cable-crunches',
+  cable_crunches: 'cable-crunches',
+  'seated-crunch': 'seated-crunch',
+  seated_crunch: 'seated-crunch',
+  'russian-twist': 'russian-twist',
+  russian_twist: 'russian-twist',
+  'weighted-russian-twist': 'weighted-russian-twist',
+  weighted_russian_twist: 'weighted-russian-twist',
 };
 
 export function normalizeExerciseKey(value?: string | null): string {

@@ -162,6 +162,65 @@ assert.equal(
 assert.equal(hasExerciseMediaId(undefined, "Seated Adductor Machine"), "machine-adductor");
 assert.equal(hasExerciseMediaId(undefined, "Adductor Machine"), "machine-adductor");
 
+// Triceps (8/10 verified — HTTP 429 hit on final 2)
+assert.equal(hasExerciseMediaId("dips-bw", "Dips"), "dips-bw");
+assert.equal(hasExerciseMediaId(undefined, "Dips"), "dips-bw");
+assert.equal(hasExerciseMediaId("dips-weighted", "Dips"), "dips-weighted");
+assert.equal(hasExerciseMediaId(undefined, "Weighted Dips"), "dips-weighted");
+assert.equal(hasExerciseMediaId("skull-crushers", "Skull Crushers"), "skull-crushers");
+assert.equal(hasExerciseMediaId(undefined, "Skull Crushers"), "skull-crushers");
+assert.equal(
+  hasExerciseMediaId(
+    "cable-rope-overhead-tricep-extension",
+    "Cable Rope Overhead Tricep Extension"
+  ),
+  "cable-rope-overhead-tricep-extension"
+);
+assert.equal(
+  hasExerciseMediaId(undefined, "Cable Rope Overhead Tricep Extension"),
+  "cable-rope-overhead-tricep-extension"
+);
+assert.equal(hasExerciseMediaId("tricep-push-down", "Tricep Push Down"), "tricep-push-down");
+assert.equal(hasExerciseMediaId(undefined, "Tricep Push Down"), "tricep-push-down");
+assert.equal(
+  hasExerciseMediaId("close-grip-bench-press", "Close-grip Bench Press"),
+  "close-grip-bench-press"
+);
+assert.equal(hasExerciseMediaId(undefined, "Close-grip Bench Press"), "close-grip-bench-press");
+assert.equal(
+  hasExerciseMediaId("dumbbell-kickbacks", "Dumbbell Kickbacks"),
+  "dumbbell-kickbacks"
+);
+assert.equal(hasExerciseMediaId(undefined, "Dumbbell Kickbacks"), "dumbbell-kickbacks");
+assert.equal(
+  hasExerciseMediaId("overhead-tricep-extension", "Overhead Tricep Extension"),
+  "overhead-tricep-extension"
+);
+assert.equal(
+  hasExerciseMediaId(undefined, "Overhead Tricep Extension"),
+  "overhead-tricep-extension"
+);
+assert.equal(
+  hasExerciseMediaId("reverse-triceps-pushdown", "Reverse Triceps Pushdown"),
+  null
+);
+
+// Core (5/5 complete!)
+assert.equal(hasExerciseMediaId("kettlebell-swings", "Kettlebell Swings"), "kettlebell-swings");
+assert.equal(hasExerciseMediaId(undefined, "Kettlebell Swings"), "kettlebell-swings");
+assert.equal(hasExerciseMediaId("cable-crunches", "Cable Crunches"), "cable-crunches");
+assert.equal(hasExerciseMediaId(undefined, "Cable Crunches"), "cable-crunches");
+assert.equal(hasExerciseMediaId("seated-crunch", "Seated Crunch"), "seated-crunch");
+assert.equal(hasExerciseMediaId(undefined, "Seated Crunch"), "seated-crunch");
+assert.equal(hasExerciseMediaId(undefined, "Ab Crunch Machine"), "seated-crunch");
+assert.equal(hasExerciseMediaId("russian-twist", "Russian Twist"), "russian-twist");
+assert.equal(hasExerciseMediaId(undefined, "Russian Twist"), "russian-twist");
+assert.equal(
+  hasExerciseMediaId("weighted-russian-twist", "Russian Twist"),
+  "weighted-russian-twist"
+);
+assert.equal(hasExerciseMediaId(undefined, "Weighted Russian Twist"), "weighted-russian-twist");
+
 assert.equal(hasExerciseMediaId("hip-thrust", "Hip Thrust"), null);
 assert.equal(hasExerciseMediaId(null, null), null);
 
@@ -193,7 +252,15 @@ assert.equal(formatMovementPatternTr("vertical_pull_upright"), "Dikey Çekiş (U
 assert.equal(formatMovementPatternTr("horizontal_abduction"), "Yatay Açış (Arka Omuz)");
 assert.equal(formatMovementPatternTr("elbow_flexion_neutral"), "Nötr Dirsek Bükme (Hammer)");
 assert.equal(formatMovementPatternTr("elbow_flexion_pronated"), "Ters Tutuş Dirsek Bükme");
+assert.equal(formatMovementPatternTr("overhead_elbow_extension"), "Baş Üstü Dirsek Açma");
+assert.equal(formatMovementPatternTr("hip_hinge_power"), "Patlayıcı Kalça Menteşesi");
+assert.equal(formatMovementPatternTr("trunk_flexion"), "Gövde Bükme");
+assert.equal(formatMovementPatternTr("trunk_rotation"), "Gövde Rotasyonu");
 assert.deepEqual(formatEquipmentTr(["barbell", "flat_bench"]), ["Halter (Bar)", "Düz Sehpa"]);
+assert.deepEqual(formatEquipmentTr(["ab_crunch_machine", "dumbbell_or_plate"]), [
+  "Karın Crunch Makinesi",
+  "Dambıl / Ağırlık Plakası",
+]);
 assert.deepEqual(formatEquipmentTr(["preacher_bench", "preacher_curl_machine", "barbell_or_ez_bar"]), [
   "Preacher Sehpası (Scott)",
   "Preacher Curl Makinesi",
@@ -257,6 +324,19 @@ assert.equal(getExerciseFormTips("seated-calf-raise").length, 3);
 assert.equal(getExerciseFormTips("smith-machine-calf-raise").length, 3);
 assert.equal(getExerciseFormTips("cable-hip-adduction").length, 3);
 assert.equal(getExerciseFormTips("machine-adductor").length, 3);
+assert.equal(getExerciseFormTips("dips-bw").length, 3);
+assert.equal(getExerciseFormTips("dips-weighted").length, 3);
+assert.equal(getExerciseFormTips("skull-crushers").length, 3);
+assert.equal(getExerciseFormTips("cable-rope-overhead-tricep-extension").length, 3);
+assert.equal(getExerciseFormTips("tricep-push-down").length, 3);
+assert.equal(getExerciseFormTips("close-grip-bench-press").length, 3);
+assert.equal(getExerciseFormTips("dumbbell-kickbacks").length, 3);
+assert.equal(getExerciseFormTips("overhead-tricep-extension").length, 3);
+assert.equal(getExerciseFormTips("kettlebell-swings").length, 3);
+assert.equal(getExerciseFormTips("cable-crunches").length, 3);
+assert.equal(getExerciseFormTips("seated-crunch").length, 3);
+assert.equal(getExerciseFormTips("russian-twist").length, 3);
+assert.equal(getExerciseFormTips("weighted-russian-twist").length, 3);
 assert.equal(getExerciseFormTips("unknown-exercise").length, 0);
 
 console.log("exercise-info testleri geçti ✅");

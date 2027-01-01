@@ -6,9 +6,18 @@ import { AppColors, Radius, Spacing, Typography } from '@/constants/theme';
 export type WorkoutNoteProps = {
   value: string;
   onChange: (text: string) => void;
+  onFocus?: () => void;
+  onBlur?: () => void;
+  onContentSizeChange?: () => void;
 };
 
-export function WorkoutNote({ value, onChange }: WorkoutNoteProps) {
+export function WorkoutNote({
+  value,
+  onChange,
+  onFocus,
+  onBlur,
+  onContentSizeChange,
+}: WorkoutNoteProps) {
   return (
     <View style={styles.container}>
       <View style={styles.titleRow}>
@@ -25,6 +34,11 @@ export function WorkoutNote({ value, onChange }: WorkoutNoteProps) {
           placeholderTextColor={AppColors.muted}
           value={value}
           onChangeText={onChange}
+          onFocus={onFocus}
+          onBlur={onBlur}
+          onContentSizeChange={
+            onContentSizeChange ? () => onContentSizeChange() : undefined
+          }
           maxLength={500}
         />
         <Text style={styles.counter}>{value.length} / 500</Text>

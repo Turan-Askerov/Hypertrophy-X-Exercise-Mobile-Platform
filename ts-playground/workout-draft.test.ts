@@ -39,11 +39,14 @@ const squat: Exercise = {
 workoutDraft.setDate('2026-12-07');
 assert.equal(hasUnsavedWorkoutDraft(workoutDraft.getSnapshot()), false);
 
+// Yalnızca seans türü seçimi yarım kalan taslak sayılmamalı
 workoutDraft.setSessionType('Push');
-assert.equal(hasUnsavedWorkoutDraft(workoutDraft.getSnapshot()), true);
+assert.equal(hasUnsavedWorkoutDraft(workoutDraft.getSnapshot()), false);
 
 workoutDraft.setNotes('Canlı salon notu');
+assert.equal(hasUnsavedWorkoutDraft(workoutDraft.getSnapshot()), true);
 workoutDraft.addExercise(benchPress);
+assert.equal(hasUnsavedWorkoutDraft(workoutDraft.getSnapshot()), true);
 
 editWorkoutDraft.loadWorkout({
   date: '2026-12-01',
