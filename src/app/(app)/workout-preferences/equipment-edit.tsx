@@ -14,26 +14,12 @@ import Svg, { Path } from 'react-native-svg';
 import { ModernSwitch } from '@/components/ui/modern-switch';
 import { TopNeonToast } from '@/components/ui/top-neon-toast';
 import { useExpertData } from '@/hooks/use-expert';
+import { buildSubScreenColors, type SubScreenColors } from '@/lib/app-theme';
 import { getUserErrorMessage } from '@/lib/user-error';
+import { useAppTheme } from '@/providers/theme-provider';
 import type { GymEquipmentCatalogItem } from '@/types/expert';
 
-const colors = {
-  background: '#080B14',
-  cardBg: '#101524',
-  cardBgInner: '#0C101C',
-  cardBorder: 'rgba(255, 255, 255, 0.08)',
-  text: '#F8FAFC',
-  textMuted: '#94A3B8',
-  textDim: '#64748B',
-  purple: '#8B5CF6',
-  purpleLight: '#C084FC',
-  purpleBg: 'rgba(139, 92, 246, 0.14)',
-  purpleBorder: 'rgba(139, 92, 246, 0.35)',
-  emerald: '#10B981',
-  emeraldLight: '#34D399',
-  dangerBg: 'rgba(239, 68, 68, 0.12)',
-  dangerBorder: 'rgba(239, 68, 68, 0.3)',
-};
+type EquipmentEditStyles = ReturnType<typeof createStyles>;
 
 function BackIcon({ size = 22, color = '#F8FAFC' }: { size?: number; color?: string }) {
   return (
@@ -58,6 +44,8 @@ interface EquipmentEditContentProps {
   isSaving: boolean;
   onCancel: () => void;
   onSave: (equipmentIds: string[]) => Promise<void>;
+  colors: SubScreenColors;
+  styles: EquipmentEditStyles;
 }
 
 function EquipmentEditContent({
@@ -67,6 +55,8 @@ function EquipmentEditContent({
   isSaving,
   onCancel,
   onSave,
+  colors,
+  styles,
 }: EquipmentEditContentProps) {
   const [selectedEquipment, setSelectedEquipment] = useState<string[]>(initialEquipment);
   const [formError, setFormError] = useState<string | null>(null);
@@ -198,6 +188,9 @@ function EquipmentEditContent({
 
 export default function EquipmentEditScreen() {
   const router = useRouter();
+  const { theme } = useAppTheme();
+  const colors = useMemo(() => buildSubScreenColors(theme), [theme]);
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const { expertData, isLoading, saveEquipmentMutation } = useExpertData();
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const backTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -262,7 +255,7 @@ export default function EquipmentEditScreen() {
           activeOpacity={0.7}
           hitSlop={12}
         >
-          <BackIcon size={22} color="#F8FAFC" />
+          <BackIcon size={22} color={colors.text} />
         </TouchableOpacity>
         <Text style={styles.headerTitle} numberOfLines={1}>
           Özel Ekipman Tercihleri
@@ -284,6 +277,8 @@ export default function EquipmentEditScreen() {
           isSaving={saveEquipmentMutation.isPending || toastMessage !== null}
           onCancel={() => router.back()}
           onSave={handleSave}
+          colors={colors}
+          styles={styles}
         />
       )}
 
@@ -296,7 +291,8 @@ export default function EquipmentEditScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: SubScreenColors) {
+  return StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: colors.background,
@@ -312,15 +308,15 @@ const styles = StyleSheet.create({
     paddingTop: 6,
     paddingBottom: 12,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.06)',
+    borderBottomColor: colors.divider,
   },
   headerBackBtn: {
     width: 38,
     height: 38,
     borderRadius: 12,
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    backgroundColor: colors.subtleFill,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: colors.cardBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -446,9 +442,9 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 10,
-    backgroundColor: '#0C101C',
+    backgroundColor: colors.cardBgInner,
     borderWidth: 1.5,
-    borderColor: 'rgba(139, 92, 246, 0.35)',
+    borderColor: colors.isCyborg ? 'rgba(139, 92, 246, 0.35)' : colors.cardBorderHover,
     overflow: 'hidden',
     flexShrink: 0,
   },
@@ -515,4 +511,5 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#6EE7B7',
   },
-});
+  });
+}

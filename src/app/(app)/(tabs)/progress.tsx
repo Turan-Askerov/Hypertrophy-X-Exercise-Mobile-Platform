@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
@@ -7,7 +8,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
   useWindowDimensions,
@@ -23,7 +23,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { AllImprovementsBottomSheetModal } from '@/components/progress/all-improvements-modal';
-import { ExerciseDropdown } from '@/components/progress/exercise-dropdown';
+import { ExercisePickerBottomSheet } from '@/components/progress/exercise-picker-sheet';
 import { PersonalRecordsTab } from '@/components/progress/personal-records-tab';
 import {
   ChartAnalysisShimmer,
@@ -40,15 +40,23 @@ import {
   EmptySessionsCard,
   ImprovementCompactList,
   MultiBarChartIcon,
-  PROGRESS_GROUP_ORDER,
   type ProgressExerciseOption,
-  SearchIcon,
   getProgressMuscleGroup,
 } from '@/components/progress/progress-theme';
 import { useExercises } from '@/hooks/use-exercises';
 import { getLatestWorkoutFirstExercise, PROGRESS_KEY, useProgress } from '@/hooks/use-progress';
+import { useUser } from '@/hooks/use-user';
 import { WORKOUTS_QUERY_KEY, useWorkouts } from '@/hooks/use-workouts';
+import { getExerciseMedia } from '@/lib/exercise-media';
 import { buildPersonalRecordGroups, type PrGroupData } from '@/lib/personal-records';
+import {
+  pushRecentExerciseId,
+  resolveRecentProgressExercises,
+} from '@/lib/progress-exercise-picker';
+import {
+  loadRecentProgressExerciseIds,
+  saveRecentProgressExerciseIds,
+} from '@/lib/progress-recent-storage';
 import {
   type DayChartSummary,
   type ImprovementCardData,
@@ -64,7 +72,7 @@ import {
   parseChartDataFromApi,
   parseChartDataFromWorkouts,
 } from '@/lib/progress-chart';
-import { compareTR, fastLowerTR } from '@/lib/tr-text';
+import { fastLowerTR } from '@/lib/tr-text';
 import { getUserErrorInfo } from '@/lib/user-error';
 import type { ProgressMetric, ProgressPeriod, ProgressResponse } from '@/types/progress';
 import type { Workout } from '@/types/workout';
@@ -133,36 +141,9 @@ export default function ProgressScreen() {
   const [chartTypeMenuMounted, setChartTypeMenuMounted] = useState(false);
   const [chartTypeMenuAnim] = useState(() => new Animated.Value(0));
 
-  // Egzersiz Dropdown State'leri (menülerin birbirini kapatabilmesi için önce tanımlanır)
-  const [isExerciseDropdownOpen, setIsExerciseDropdownOpen] = useState(false);
-  const [exerciseDropdownMounted, setExerciseDropdownMounted] = useState(false);
-  const [exerciseDropdownAnim] = useState(() => new Animated.Value(0));
-  const [exerciseDropdownTop, setExerciseDropdownTop] = useState<number>(154);
-  const [isSearching, setIsSearching] = useState(false);
-  const [exerciseSearchQuery, setExerciseSearchQuery] = useState('');
-  const searchInputRef = useRef<React.ElementRef<typeof TextInput>>(null);
-
-  const closeExerciseDropdown = useCallback(
-    (onFinished?: () => void) => {
-      setIsSearching(false);
-      setExerciseSearchQuery('');
-      searchInputRef.current?.blur();
-      exerciseDropdownAnim.stopAnimation();
-      Animated.timing(exerciseDropdownAnim, {
-        toValue: 0,
-        duration: 260,
-        easing: Easing.in(Easing.cubic),
-        useNativeDriver: NATIVE_DRIVER,
-      }).start(({ finished }) => {
-        if (finished) {
-          setIsExerciseDropdownOpen(false);
-          setExerciseDropdownMounted(false);
-          onFinished?.();
-        }
-      });
-    },
-    [exerciseDropdownAnim]
-  );
+  // Egzersiz Seçici Bottom Sheet State'i
+  const [isExercisePickerOpen, setIsExercisePickerOpen] = useState(false);
+  const [recentExerciseIds, setRecentExerciseIds] = useState<string[]>([]);
 
   const closeChartTypeMenu = useCallback(
     (onFinished?: () => void) => {
@@ -214,9 +195,6 @@ export default function ProgressScreen() {
     if (chartTypeMenuMounted) {
       closeChartTypeMenu();
     }
-    if (exerciseDropdownMounted) {
-      closeExerciseDropdown();
-    }
     setMenuMounted(true);
     if (reducedMotion) {
       menuAnim.setValue(1);
@@ -228,14 +206,7 @@ export default function ProgressScreen() {
       tension: 90,
       useNativeDriver: NATIVE_DRIVER,
     }).start();
-  }, [
-    chartTypeMenuMounted,
-    closeChartTypeMenu,
-    closeExerciseDropdown,
-    exerciseDropdownMounted,
-    menuAnim,
-    reducedMotion,
-  ]);
+  }, [chartTypeMenuMounted, closeChartTypeMenu, menuAnim, reducedMotion]);
 
   const togglePeriodMenu = useCallback(() => {
     if (menuMounted) {
@@ -249,9 +220,6 @@ export default function ProgressScreen() {
     if (menuMounted) {
       closePeriodMenu();
     }
-    if (exerciseDropdownMounted) {
-      closeExerciseDropdown();
-    }
     setChartTypeMenuMounted(true);
     if (reducedMotion) {
       chartTypeMenuAnim.setValue(1);
@@ -263,14 +231,7 @@ export default function ProgressScreen() {
       tension: 90,
       useNativeDriver: NATIVE_DRIVER,
     }).start();
-  }, [
-    chartTypeMenuAnim,
-    closeExerciseDropdown,
-    closePeriodMenu,
-    exerciseDropdownMounted,
-    menuMounted,
-    reducedMotion,
-  ]);
+  }, [chartTypeMenuAnim, closePeriodMenu, menuMounted, reducedMotion]);
 
   const toggleChartTypeMenu = useCallback(() => {
     if (chartTypeMenuMounted) {
@@ -285,59 +246,15 @@ export default function ProgressScreen() {
 
   const [showAllModal, setShowAllModal] = useState(false);
 
-  const openExerciseDropdown = useCallback(() => {
+  const openExercisePicker = useCallback(() => {
     if (menuMounted) {
       closePeriodMenu();
     }
     if (chartTypeMenuMounted) {
       closeChartTypeMenu();
     }
-    setExerciseDropdownMounted(true);
-    setIsExerciseDropdownOpen(true);
-    exerciseDropdownAnim.stopAnimation();
-    exerciseDropdownAnim.setValue(0);
-    Animated.timing(exerciseDropdownAnim, {
-      toValue: 1,
-      duration: 420,
-      easing: Easing.bezier(0.22, 1, 0.36, 1),
-      useNativeDriver: NATIVE_DRIVER,
-    }).start();
-  }, [
-    chartTypeMenuMounted,
-    closeChartTypeMenu,
-    closePeriodMenu,
-    exerciseDropdownAnim,
-    menuMounted,
-  ]);
-
-  const toggleExerciseDropdown = useCallback(() => {
-    if (exerciseDropdownMounted) {
-      closeExerciseDropdown();
-    } else {
-      openExerciseDropdown();
-    }
-  }, [exerciseDropdownMounted, openExerciseDropdown, closeExerciseDropdown]);
-
-  const handleBarPress = useCallback(() => {
-    if (!exerciseDropdownMounted) {
-      openExerciseDropdown();
-    } else if (!isSearching) {
-      setIsSearching(true);
-      setExerciseSearchQuery('');
-      setTimeout(() => {
-        searchInputRef.current?.focus();
-      }, 50);
-    }
-  }, [exerciseDropdownMounted, isSearching, openExerciseDropdown]);
-
-  const chevronRotate = useMemo(
-    () =>
-      exerciseDropdownAnim.interpolate({
-        inputRange: [0, 1],
-        outputRange: ['0deg', '180deg'],
-      }),
-    [exerciseDropdownAnim]
-  );
+    setIsExercisePickerOpen(true);
+  }, [chartTypeMenuMounted, closeChartTypeMenu, closePeriodMenu, menuMounted]);
 
   const switchMainTab = useCallback(
     (targetTab: 'progress' | 'records') => {
@@ -349,8 +266,8 @@ export default function ProgressScreen() {
         return targetTab;
       });
 
-      if (targetTab !== 'progress' && exerciseDropdownMounted) {
-        closeExerciseDropdown();
+      if (targetTab !== 'progress' && isExercisePickerOpen) {
+        setIsExercisePickerOpen(false);
       }
 
       tabScrollProgress.set(
@@ -360,7 +277,7 @@ export default function ProgressScreen() {
         })
       );
     },
-    [exerciseDropdownMounted, closeExerciseDropdown, tabScrollProgress]
+    [isExercisePickerOpen, tabScrollProgress]
   );
 
   // Kişisel Rekorlar Akordiyon State'i
@@ -376,6 +293,7 @@ export default function ProgressScreen() {
   }, []);
 
   // ─── Backend API Hook Entegrasyonu ───
+  const { user } = useUser();
   const {
     exercises: catalogExercises,
     loading: isExercisesLoading,
@@ -388,6 +306,29 @@ export default function ProgressScreen() {
     loading: isWorkoutsLoading,
     refetch: refetchWorkouts,
   } = useWorkouts();
+
+  useEffect(() => {
+    let active = true;
+    loadRecentProgressExerciseIds(user?.id).then((ids) => {
+      if (active) {
+        setRecentExerciseIds(ids);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
+
+  const recordRecentExercise = useCallback(
+    (idOrName: string) => {
+      setRecentExerciseIds((prev) => {
+        const next = pushRecentExerciseId(prev, idOrName, 6);
+        void saveRecentProgressExerciseIds(user?.id, next);
+        return next;
+      });
+    },
+    [user?.id]
+  );
 
   const autoExercise = useMemo(() => {
     const cachedWorkouts = queryClient.getQueryData<Workout[]>(WORKOUTS_QUERY_KEY);
@@ -571,47 +512,29 @@ export default function ProgressScreen() {
     return list;
   }, [catalogExercises, personalRecords, workouts]);
 
-  const groupedExercises = useMemo(() => {
-    const search = fastLowerTR(exerciseSearchQuery.trim());
-    const grouped = new Map<string, ProgressExerciseOption[]>();
+  const selectedExerciseOption = useMemo<ProgressExerciseOption | null>(
+    () =>
+      selectableExercises.find(
+        (e) =>
+          e.nameLower === selectedExerciseLower ||
+          (selectedExerciseId.length > 0 && e.id === selectedExerciseId)
+      ) ?? null,
+    [selectableExercises, selectedExerciseId, selectedExerciseLower]
+  );
 
-    for (const exercise of selectableExercises) {
-      if (!exercise.name) continue;
-      if (search) {
-        const matched =
-          exercise.nameLower.includes(search) ||
-          exercise.muscleLower.includes(search) ||
-          exercise.groupLower.includes(search);
-        if (!matched) continue;
-      }
+  const selectedExerciseMedia = useMemo(
+    () =>
+      getExerciseMedia(
+        selectedExerciseOption?.id || selectedExerciseId,
+        selectedExerciseOption?.name || selectedExercise
+      ),
+    [selectedExercise, selectedExerciseId, selectedExerciseOption]
+  );
 
-      let bucket = grouped.get(exercise.group);
-      if (!bucket) {
-        bucket = [];
-        grouped.set(exercise.group, bucket);
-      }
-      bucket.push(exercise);
-    }
-
-    const groups = Array.from(grouped.keys()).sort((a, b) => {
-      const aOrder = PROGRESS_GROUP_ORDER.indexOf(
-        a as (typeof PROGRESS_GROUP_ORDER)[number]
-      );
-      const bOrder = PROGRESS_GROUP_ORDER.indexOf(
-        b as (typeof PROGRESS_GROUP_ORDER)[number]
-      );
-      return (aOrder < 0 ? 99 : aOrder) - (bOrder < 0 ? 99 : bOrder) || compareTR(a, b);
-    });
-
-    return groups.map((group) => ({
-      group,
-      items: grouped.get(group)!.sort((a, b) => compareTR(a.name, b.name)),
-    }));
-  }, [selectableExercises, exerciseSearchQuery]);
-
-  const totalMatchingExercises = useMemo(
-    () => groupedExercises.reduce((sum, g) => sum + g.items.length, 0),
-    [groupedExercises]
+  const recentExercises = useMemo<ProgressExerciseOption[]>(
+    () =>
+      resolveRecentProgressExercises(recentExerciseIds, selectableExercises, workouts, 6),
+    [recentExerciseIds, selectableExercises, workouts]
   );
 
   // Anlık Grafik Verisi: API yanıtı varsa onu kullan ve bellekteki RIR değerleriyle zenginleştir; yoksa workouts üzerinden 0ms üret
@@ -680,9 +603,10 @@ export default function ProgressScreen() {
       const exId = typeof item === 'string' ? matched?.id : item.id;
 
       setUserSelectedExercise({ id: exId, name: cleanName });
-      closeExerciseDropdown();
+      recordRecentExercise(exId || cleanName);
+      setIsExercisePickerOpen(false);
     },
-    [selectableExercises, closeExerciseDropdown]
+    [recordRecentExercise, selectableExercises]
   );
 
   const handleGraphLinkClick = useCallback(
@@ -693,11 +617,12 @@ export default function ProgressScreen() {
         (e) => e.nameLower === cleanLower || e.id === cleanLower
       );
       setUserSelectedExercise({ id: matched?.id, name: cleanName });
+      recordRecentExercise(matched?.id || cleanName);
       setShowAllModal(false);
       switchMainTab('progress');
       progressScrollRef.current?.scrollTo({ y: 0, animated: true });
     },
-    [selectableExercises, switchMainTab]
+    [recordRecentExercise, selectableExercises, switchMainTab]
   );
 
   return (
@@ -790,13 +715,6 @@ export default function ProgressScreen() {
             nestedScrollEnabled={true}
             keyboardShouldPersistTaps="handled"
           >
-            {exerciseDropdownMounted && (
-              <Pressable
-                style={[StyleSheet.absoluteFill, { zIndex: 120 }]}
-                onPress={() => closeExerciseDropdown()}
-              />
-            )}
-
             <View style={styles.impSectionHeader}>
               <View style={styles.impSectionHeaderLeft}>
                 <MultiBarChartIcon size={20} />
@@ -855,10 +773,8 @@ export default function ProgressScreen() {
                 styles.analysisCard,
                 {
                   marginTop: 22,
-                  zIndex:
-                    menuMounted || chartTypeMenuMounted || isExerciseDropdownOpen ? 200 : 1,
-                  elevation:
-                    menuMounted || chartTypeMenuMounted || isExerciseDropdownOpen ? 10 : 0,
+                  zIndex: menuMounted || chartTypeMenuMounted ? 200 : 1,
+                  elevation: menuMounted || chartTypeMenuMounted ? 10 : 0,
                 },
               ]}
             >
@@ -1090,100 +1006,61 @@ export default function ProgressScreen() {
               <View
                 style={styles.exerciseSelectorSection}
                 pointerEvents={menuMounted || chartTypeMenuMounted ? 'none' : 'auto'}
-                onLayout={(e) => {
-                  const { y, height } = e.nativeEvent.layout;
-                  const nextTop = Math.round(y + height + 6);
-                  setExerciseDropdownTop((prev) =>
-                    Math.abs(prev - nextTop) > 1 ? nextTop : prev
-                  );
-                }}
               >
                 <Pressable
-                  style={[
+                  style={({ pressed }) => [
                     styles.exerciseSearchBar,
-                    exerciseDropdownMounted && styles.exerciseSearchBarActive,
+                    isExercisePickerOpen && styles.exerciseSearchBarActive,
+                    pressed && styles.exerciseSearchBarPressed,
                   ]}
-                  onPress={handleBarPress}
+                  onPress={openExercisePicker}
                   hitSlop={4}
-                  accessibilityLabel="Egzersiz Arama ve Seçici Çubuğu"
+                  accessibilityRole="button"
+                  accessibilityLabel="Egzersiz seçiciyi aç"
                 >
-                  <View style={styles.exerciseSearchIconWrap}>
-                    <SearchIcon size={16} color="#C084FC" />
+                  {selectedExerciseMedia ? (
+                    <View style={styles.exerciseBarThumbFrame}>
+                      <Image
+                        source={selectedExerciseMedia.thumb}
+                        contentFit="contain"
+                        cachePolicy="memory-disk"
+                        recyclingKey={selectedExerciseMedia.id}
+                        style={styles.exerciseBarThumbImg}
+                      />
+                    </View>
+                  ) : (
+                    <View style={styles.exerciseBarThumbFallback}>
+                      <DumbbellIcon size={16} color="#94A3B8" />
+                    </View>
+                  )}
+
+                  <View style={styles.exerciseBarTextCol}>
+                    <Text numberOfLines={1} style={styles.exerciseBarTitle}>
+                      {selectedExercise || 'Hareket seçin...'}
+                    </Text>
+                    <View style={styles.exerciseBarMetaRow}>
+                      <Text numberOfLines={1} style={styles.exerciseBarSubtitle}>
+                        {selectedExerciseOption?.muscle ||
+                          selectedExerciseOption?.group ||
+                          'Hareket değiştirmek için dokun'}
+                      </Text>
+                      {selectedExerciseOption?.bw ? (
+                        <View style={styles.exerciseBarBadgeBw}>
+                          <Text style={styles.exerciseBarBadgeBwText}>Vücut Ağırlığı</Text>
+                        </View>
+                      ) : selectedExerciseOption?.weighted ? (
+                        <View style={styles.exerciseBarBadgeWeighted}>
+                          <Text style={styles.exerciseBarBadgeWeightedText}>Ağırlıklı</Text>
+                        </View>
+                      ) : null}
+                    </View>
                   </View>
 
-                  <View style={styles.exerciseSearchInputCol}>
-                    <TextInput
-                      ref={searchInputRef}
-                      style={styles.exerciseBarInput}
-                      value={isSearching ? exerciseSearchQuery : selectedExercise}
-                      placeholder={
-                        isSearching
-                          ? 'Hareket ara...'
-                          : selectedExercise || 'Hareket seçin...'
-                      }
-                      placeholderTextColor="#94A3B8"
-                      editable={isSearching}
-                      pointerEvents={isSearching ? 'auto' : 'none'}
-                      onChangeText={setExerciseSearchQuery}
-                      autoCorrect={false}
-                      autoCapitalize="words"
-                    />
-                  </View>
-
-                  <View style={styles.exerciseSearchRightActions}>
-                    {isSearching && (
-                      <TouchableOpacity
-                        onPress={() => {
-                          if (exerciseSearchQuery.length > 0) {
-                            setExerciseSearchQuery('');
-                          } else {
-                            setIsSearching(false);
-                            searchInputRef.current?.blur();
-                          }
-                        }}
-                        hitSlop={8}
-                        style={styles.exerciseSearchClearBtn}
-                      >
-                        <Text style={styles.exerciseSearchClearText}>✕</Text>
-                      </TouchableOpacity>
-                    )}
-                    <TouchableOpacity
-                      onPress={toggleExerciseDropdown}
-                      hitSlop={8}
-                      style={styles.exerciseChevronWrap}
-                      activeOpacity={0.7}
-                    >
-                      <Animated.View style={{ transform: [{ rotate: chevronRotate }] }}>
-                        <ChevronDownIcon size={14} color="#C084FC" />
-                      </Animated.View>
-                    </TouchableOpacity>
+                  <View style={styles.exerciseChevronWrap}>
+                    <ChevronDownIcon size={14} color="#C084FC" />
                   </View>
                 </Pressable>
               </View>
-
-              {exerciseDropdownMounted && (
-                <Pressable
-                  style={styles.exerciseDropdownBackdrop}
-                  onPress={() => closeExerciseDropdown()}
-                />
-              )}
-
-              {exerciseDropdownMounted && (
-                <ExerciseDropdown
-                  anim={exerciseDropdownAnim}
-                  groupedExercises={groupedExercises}
-                  totalMatchingExercises={totalMatchingExercises}
-                  selectableCount={selectableExercises.length}
-                  isExercisesLoading={isExercisesLoading}
-                  isExercisesError={isExercisesError}
-                  exercisesErrorMessage={exercisesErrorInfo.message}
-                  selectedExerciseLower={selectedExerciseLower}
-                  selectedExerciseId={selectedExerciseId}
-                  onSelectExercise={handleSelectExercise}
-                  onRetry={handleGlobalRetry}
-                  topOffset={exerciseDropdownTop}
-                />
-              )}
 
               {isAnalysisLoading ? (
                 <ChartAnalysisShimmer
@@ -1226,7 +1103,7 @@ export default function ProgressScreen() {
                   width={Math.max(240, contentWidth - 24)}
                   revealKey={`${selectedExercise}|${period}|${metric}`}
                   pointerEventsDisabled={
-                    menuMounted || chartTypeMenuMounted || exerciseDropdownMounted
+                    menuMounted || chartTypeMenuMounted || isExercisePickerOpen
                   }
                 />
               )}
@@ -1272,6 +1149,22 @@ export default function ProgressScreen() {
           isError={isProgressError}
           errorTitle={progressErrorInfo.title}
           errorMessage={progressErrorInfo.message}
+        />
+      )}
+
+      {isExercisePickerOpen && (
+        <ExercisePickerBottomSheet
+          visible={isExercisePickerOpen}
+          onClose={() => setIsExercisePickerOpen(false)}
+          exercises={selectableExercises}
+          recentExercises={recentExercises}
+          selectedExerciseId={selectedExerciseId}
+          selectedExerciseLower={selectedExerciseLower}
+          isLoading={isExercisesLoading}
+          isError={isExercisesError}
+          errorMessage={exercisesErrorInfo.message}
+          onSelectExercise={handleSelectExercise}
+          onRetry={handleGlobalRetry}
         />
       )}
     </SafeAreaView>
@@ -1443,79 +1336,112 @@ const styles = StyleSheet.create({
   },
   exerciseSelectorSection: {
     marginBottom: 10,
-    zIndex: 160,
+    zIndex: 10,
     position: 'relative',
-  },
-  exerciseDropdownBackdrop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    zIndex: 145,
   },
   exerciseSearchBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    gap: 10,
+    backgroundColor: 'rgba(22, 30, 51, 0.92)',
     borderWidth: 1.2,
-    borderColor: 'rgba(192, 132, 252, 0.25)',
+    borderColor: 'rgba(192, 132, 252, 0.32)',
     borderRadius: 14,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    minHeight: 48,
-    zIndex: 140,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    minHeight: 54,
   },
   exerciseSearchBarActive: {
     borderColor: '#C084FC',
-    backgroundColor: 'rgba(192, 132, 252, 0.12)',
-  },
-  exerciseSearchIconWrap: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
     backgroundColor: 'rgba(192, 132, 252, 0.14)',
+  },
+  exerciseSearchBarPressed: {
+    opacity: 0.85,
+  },
+  exerciseBarThumbFrame: {
+    width: 36,
+    height: 36,
+    borderRadius: 9,
+    backgroundColor: '#131A2E',
+    borderWidth: 1.3,
+    borderColor: 'rgba(167, 139, 250, 0.48)',
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 10,
+    flexShrink: 0,
   },
-  exerciseSearchInputCol: {
-    flex: 1,
+  exerciseBarThumbImg: {
+    width: '96%',
+    height: '96%',
+  },
+  exerciseBarThumbFallback: {
+    width: 36,
+    height: 36,
+    borderRadius: 9,
+    backgroundColor: '#101424',
+    borderWidth: 1.2,
+    borderStyle: 'dashed',
+    borderColor: 'rgba(148, 163, 184, 0.35)',
+    alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
-  exerciseBarInput: {
-    fontSize: 15,
+  exerciseBarTextCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  exerciseBarTitle: {
+    fontSize: 14,
     fontWeight: '800',
     color: '#FFFFFF',
-    letterSpacing: 0.1,
-    paddingVertical: 0,
-    paddingHorizontal: 0,
-    margin: 0,
+    letterSpacing: -0.1,
   },
-  exerciseSearchRightActions: {
+  exerciseBarMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    marginLeft: 6,
+    gap: 6,
+    marginTop: 2,
   },
-  exerciseSearchClearBtn: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  exerciseSearchClearText: {
-    color: '#CBD5E1',
+  exerciseBarSubtitle: {
     fontSize: 11,
-    fontWeight: '800',
+    fontWeight: '500',
+    color: '#94A3B8',
+    flexShrink: 1,
+  },
+  exerciseBarBadgeBw: {
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 4,
+    backgroundColor: 'rgba(245, 158, 11, 0.15)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.35)',
+  },
+  exerciseBarBadgeBwText: {
+    color: '#FBBF24',
+    fontSize: 9,
+    fontWeight: '700',
+  },
+  exerciseBarBadgeWeighted: {
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 4,
+    backgroundColor: 'rgba(59, 130, 246, 0.15)',
+    borderWidth: 1,
+    borderColor: 'rgba(59, 130, 246, 0.35)',
+  },
+  exerciseBarBadgeWeightedText: {
+    color: '#60A5FA',
+    fontSize: 9,
+    fontWeight: '700',
   },
   exerciseChevronWrap: {
-    width: 22,
-    height: 22,
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    backgroundColor: 'rgba(192, 132, 252, 0.12)',
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   periodSelectBtn: {
     flexDirection: 'row',

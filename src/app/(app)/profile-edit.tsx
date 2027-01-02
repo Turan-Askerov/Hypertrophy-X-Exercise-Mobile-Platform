@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
@@ -22,27 +22,9 @@ import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { ProfileSaveSuccessModal } from '@/components/ui/alert-panels';
 import { Card } from '@/components/ui/card';
 import { useUser } from '@/hooks/use-user';
+import { buildSubScreenColors, type SubScreenColors } from '@/lib/app-theme';
 import { useFeedback } from '@/providers/feedback-provider';
-
-const colors = {
-  background: '#080B14',
-  cardBg: '#101524',
-  cardBgInner: '#0C101C',
-  cardBorder: 'rgba(255, 255, 255, 0.08)',
-  text: '#F8FAFC',
-  textMuted: '#94A3B8',
-  textDim: '#64748B',
-  purple: '#8B5CF6',
-  purpleLight: '#C084FC',
-  purpleBg: 'rgba(139, 92, 246, 0.14)',
-  purpleBorder: 'rgba(139, 92, 246, 0.42)',
-  emeraldLight: '#34D399',
-  emeraldBg: 'rgba(16, 185, 129, 0.14)',
-  emeraldBorder: 'rgba(16, 185, 129, 0.35)',
-  danger: '#FB7185',
-  dangerBg: 'rgba(244, 63, 94, 0.12)',
-  dangerBorder: 'rgba(244, 63, 94, 0.32)',
-};
+import { useAppTheme } from '@/providers/theme-provider';
 
 const MAX_NICKNAME_LENGTH = 24;
 const MIN_NICKNAME_LENGTH = 2;
@@ -97,7 +79,7 @@ async function encodeAssetToAvatarDataUri(
   return null;
 }
 
-function BackIcon({ color = colors.text, size = 20 }: { color?: string; size?: number }) {
+function BackIcon({ color = '#F8FAFC', size = 20 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M15 19l-7-7 7-7" />
@@ -119,7 +101,7 @@ function CameraIcon({ color = '#FFFFFF', size = 16 }: { color?: string; size?: n
   );
 }
 
-function GalleryIcon({ color = colors.purpleLight, size = 16 }: { color?: string; size?: number }) {
+function GalleryIcon({ color = '#C084FC', size = 16 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Rect x="3" y="3" width="18" height="18" rx="3" strokeWidth={2} />
@@ -129,7 +111,7 @@ function GalleryIcon({ color = colors.purpleLight, size = 16 }: { color?: string
   );
 }
 
-function UserBadgeIcon({ color = colors.purpleLight, size = 16 }: { color?: string; size?: number }) {
+function UserBadgeIcon({ color = '#C084FC', size = 16 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2" />
@@ -138,7 +120,7 @@ function UserBadgeIcon({ color = colors.purpleLight, size = 16 }: { color?: stri
   );
 }
 
-function TrashIcon({ color = colors.danger, size = 15 }: { color?: string; size?: number }) {
+function TrashIcon({ color = '#FB7185', size = 15 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -153,6 +135,9 @@ function TrashIcon({ color = colors.danger, size = 15 }: { color?: string; size?
 
 export default function ProfileEditScreen() {
   const router = useRouter();
+  const { theme } = useAppTheme();
+  const colors = useMemo(() => buildSubScreenColors(theme), [theme]);
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const { user, updateProfile, isUpdatingProfile } = useUser();
   const { showToast, showErrorToast, showNotice } = useFeedback();
 
@@ -409,7 +394,7 @@ export default function ProfileEditScreen() {
                     }}
                     activeOpacity={0.78}
                   >
-                    <TrashIcon size={14} color={colors.danger} />
+                    <TrashIcon size={14} color={colors.roseLight} />
                     <Text style={styles.removeAvatarBtnText}>Kaldır</Text>
                   </TouchableOpacity>
                 ) : null}
@@ -507,7 +492,8 @@ export default function ProfileEditScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: SubScreenColors) {
+  return StyleSheet.create({
   flex: {
     flex: 1,
   },
@@ -526,7 +512,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    backgroundColor: colors.subtleFill,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
@@ -701,9 +687,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: colors.dangerBg,
+    backgroundColor: colors.roseBg,
     borderWidth: 1,
-    borderColor: colors.dangerBorder,
+    borderColor: colors.roseBorder,
     borderRadius: 12,
     paddingHorizontal: 13,
     paddingVertical: 10,
@@ -711,7 +697,7 @@ const styles = StyleSheet.create({
   removeAvatarBtnText: {
     fontSize: 13,
     fontWeight: '700',
-    color: colors.danger,
+    color: colors.roseLight,
   },
   inputLabelRow: {
     flexDirection: 'row',
@@ -731,7 +717,7 @@ const styles = StyleSheet.create({
   inputBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.cardBgInner,
+    backgroundColor: colors.inputBg,
     borderWidth: 1,
     borderColor: colors.cardBorder,
     borderRadius: 14,
@@ -743,7 +729,7 @@ const styles = StyleSheet.create({
     borderColor: colors.purpleLight,
   },
   inputBoxError: {
-    borderColor: colors.danger,
+    borderColor: colors.roseLight,
   },
   textInput: {
     flex: 1,
@@ -770,14 +756,14 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
   },
   helperTextError: {
-    color: colors.danger,
+    color: colors.roseLight,
     fontWeight: '600',
   },
   infoNoteBox: {
-    backgroundColor: 'rgba(139, 92, 246, 0.08)',
+    backgroundColor: colors.purpleBg,
     borderWidth: 1,
     borderStyle: 'dashed',
-    borderColor: 'rgba(139, 92, 246, 0.3)',
+    borderColor: colors.purpleBorder,
     borderRadius: 14,
     paddingHorizontal: 14,
     paddingVertical: 11,
@@ -793,9 +779,9 @@ const styles = StyleSheet.create({
     height: 50,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: colors.purple,
+    shadowColor: colors.isCyborg ? colors.purple : '#000000',
     shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.35,
+    shadowOpacity: colors.isCyborg ? 0.35 : 0.45,
     shadowRadius: 12,
     elevation: 6,
   },
@@ -810,4 +796,5 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     letterSpacing: 0.2,
   },
-});
+  });
+}

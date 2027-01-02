@@ -26,7 +26,7 @@ import {
   ProgressIcon,
   WorkoutIcon,
 } from '@/components/tab-icons';
-import { AppColors, Colors } from '@/constants/theme';
+import { useAppTheme } from '@/providers/theme-provider';
 
 const TAB_SHIFT_DURATION_MS = 450; // 0.40x yavaş çekim (180ms / 0.40)
 const TAB_REDUCED_DURATION_MS = 220;
@@ -73,6 +73,7 @@ function ScaleTabBarButton({ onPressIn, onPressOut, style, children, ref: _ref, 
 }
 
 export default function AppTabs() {
+  const { theme } = useAppTheme();
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
   const bottomInset = insets.bottom;
@@ -120,8 +121,8 @@ export default function AppTabs() {
   const isPinnedFromTop = Platform.OS === 'android' && restSize !== null;
 
   const baseTabBarStyle = {
-    backgroundColor: Colors.dark.background,
-    borderTopColor: AppColors.border,
+    backgroundColor: theme.tabBarBg,
+    borderTopColor: theme.border,
     borderTopWidth: 1,
     height: tabHeight,
     paddingBottom: paddingBottom,
@@ -130,7 +131,7 @@ export default function AppTabs() {
 
   return (
     <View
-      style={{ flex: 1, backgroundColor: Colors.dark.background, overflow: 'hidden' }}
+      style={{ flex: 1, backgroundColor: theme.background, overflow: 'hidden' }}
       onLayout={handleContainerLayout}
     >
       <Tabs
@@ -182,13 +183,13 @@ export default function AppTabs() {
               }),
           tabBarButton: (props) => <ScaleTabBarButton {...props} />,
           sceneStyle: {
-            backgroundColor: Colors.dark.background,
+            backgroundColor: theme.background,
             ...(isPinnedFromTop
               ? { paddingBottom: isKeyboardViewportShrunk ? 0 : tabHeight }
               : {}),
           },
-          tabBarActiveTintColor: AppColors.primary,
-          tabBarInactiveTintColor: Colors.dark.textSecondary,
+          tabBarActiveTintColor: theme.tabActive,
+          tabBarInactiveTintColor: theme.tabInactive,
           tabBarStyle: isPinnedFromTop
             ? {
                 ...baseTabBarStyle,

@@ -20,47 +20,13 @@ import { ModernSwitch } from '@/components/ui/modern-switch';
 import { SmoothAccordion, SmoothAccordionChevron } from '@/components/ui/smooth-accordion';
 import { ExerciseThumbnail } from '@/components/workout/exercise-thumbnail';
 import { useExpertData } from '@/hooks/use-expert';
+import { buildSubScreenColors, type SubScreenColors } from '@/lib/app-theme';
 import { useFeedback } from '@/providers/feedback-provider';
 import { safeEntering, safeExiting } from '@/lib/motion';
+import { useAppTheme } from '@/providers/theme-provider';
 import type { ExercisePreferenceCatalogItem } from '@/types/expert';
 
-// ─── Cyber Dark Renk Paleti ───
-const colors = {
-  background: '#080B14',
-  cardBg: '#101524',
-  cardBgInner: '#0C101C',
-  itemBg: '#121829',
-  cardBorder: 'rgba(255, 255, 255, 0.08)',
-  divider: 'rgba(255, 255, 255, 0.06)',
-  text: '#F8FAFC',
-  textMuted: '#94A3B8',
-  textDim: '#64748B',
-
-  // Mor / Neon Violet
-  purple: '#8B5CF6',
-  purpleLight: '#C084FC',
-  purpleBg: 'rgba(139, 92, 246, 0.14)',
-  purpleActiveBg: 'rgba(139, 92, 246, 0.28)',
-  purpleBorder: 'rgba(139, 92, 246, 0.35)',
-  purpleActiveBorder: 'rgba(139, 92, 246, 0.60)',
-
-  // Emerald / Neon Yeşil
-  emerald: '#10B981',
-  emeraldLight: '#34D399',
-  emeraldBg: 'rgba(16, 185, 129, 0.12)',
-  emeraldBorder: '#10B981',
-
-  // Amber / Turuncu
-  amber: '#F59E0B',
-  amberBg: 'rgba(245, 158, 11, 0.12)',
-  amberBorder: 'rgba(245, 158, 11, 0.40)',
-
-  // Rose / Kırmızı (Önerilmesin)
-  danger: '#EF4444',
-  dangerLight: '#F87171',
-  dangerBg: 'rgba(239, 68, 68, 0.16)',
-  dangerBorder: 'rgba(239, 68, 68, 0.50)',
-};
+type ExercisesStyles = ReturnType<typeof createStyles>;
 
 // Kanonik kas grubu sıralaması (Görseldeki sıra: Triceps, Biceps, Calf, Sırt...)
 const CANONICAL_GROUP_ORDER: Record<string, number> = {
@@ -94,7 +60,7 @@ function BackIcon({ color = '#F8FAFC', size = 20 }: { color?: string; size?: num
   );
 }
 
-function BarChartIcon({ color = colors.purpleLight, size = 22 }: { color?: string; size?: number }) {
+function BarChartIcon({ color = '#C084FC', size = 22 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -107,7 +73,7 @@ function BarChartIcon({ color = colors.purpleLight, size = 22 }: { color?: strin
   );
 }
 
-function ChevronDownIcon({ color = colors.textDim, size = 16 }: { color?: string; size?: number }) {
+function ChevronDownIcon({ color = '#64748B', size = 16 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M6 9l6 6 6-6" />
@@ -115,7 +81,7 @@ function ChevronDownIcon({ color = colors.textDim, size = 16 }: { color?: string
   );
 }
 
-function CheckIcon({ color = colors.emerald, size = 18 }: { color?: string; size?: number }) {
+function CheckIcon({ color = '#10B981', size = 18 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.6" d="M20 6L9 17l-5-5" />
@@ -126,7 +92,7 @@ function CheckIcon({ color = colors.emerald, size = 18 }: { color?: string; size
 // ─── Kas Grubu Özel Anatomik SVG İkonları ───
 
 // 1. Biceps: Gerçek Biceps Pozu İkonu (Flexed Bicep Pose)
-function BicepsPoseIcon({ color = colors.purpleLight, size = 20 }: { color?: string; size?: number }) {
+function BicepsPoseIcon({ color = '#C084FC', size = 20 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       {/* Kolun dirsekten bükülmesi ve pazu bombesi */}
@@ -154,7 +120,7 @@ function BicepsPoseIcon({ color = colors.purpleLight, size = 20 }: { color?: str
 }
 
 // 2. Triceps: Arka Kol Kası İkonu
-function TricepsMuscleIcon({ color = colors.purpleLight, size = 20 }: { color?: string; size?: number }) {
+function TricepsMuscleIcon({ color = '#C084FC', size = 20 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       {/* Omuzdan dirseğe uzanan arka hat */}
@@ -182,7 +148,7 @@ function TricepsMuscleIcon({ color = colors.purpleLight, size = 20 }: { color?: 
 }
 
 // 3. Calf: Kalf / Baldır ve Bacak İkonu
-function CalfMuscleIcon({ color = colors.purpleLight, size = 20 }: { color?: string; size?: number }) {
+function CalfMuscleIcon({ color = '#C084FC', size = 20 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       {/* Dizden baldıra, aşil tendonuna ve topuk/ayağa inen hat */}
@@ -203,7 +169,7 @@ function CalfMuscleIcon({ color = colors.purpleLight, size = 20 }: { color?: str
 }
 
 // 4. Sırt: Geniş Kanat ve V-Taper Sırt İkonu (Lat Spread & Back Silhouette)
-function BackLatsIcon({ color = colors.purpleLight, size = 20 }: { color?: string; size?: number }) {
+function BackLatsIcon({ color = '#C084FC', size = 20 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       {/* Baş ve boyun */}
@@ -238,7 +204,7 @@ function BackLatsIcon({ color = colors.purpleLight, size = 20 }: { color?: strin
 }
 
 // 5. Göğüs: Pectoralis Göğüs Plakaları İkonu
-function ChestPecsIcon({ color = colors.purpleLight, size = 20 }: { color?: string; size?: number }) {
+function ChestPecsIcon({ color = '#C084FC', size = 20 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       {/* Köprücük kemikleri ve boyun */}
@@ -266,7 +232,7 @@ function ChestPecsIcon({ color = colors.purpleLight, size = 20 }: { color?: stri
 }
 
 // 6. Omuz: Omuz Başları (Deltoids) İkonu
-function ShouldersDeltsIcon({ color = colors.purpleLight, size = 20 }: { color?: string; size?: number }) {
+function ShouldersDeltsIcon({ color = '#C084FC', size = 20 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       {/* Boyun */}
@@ -289,7 +255,7 @@ function ShouldersDeltsIcon({ color = colors.purpleLight, size = 20 }: { color?:
 }
 
 // 7. Bacak: Quadriceps & Bacak Kası İkonu
-function LegsQuadsIcon({ color = colors.purpleLight, size = 20 }: { color?: string; size?: number }) {
+function LegsQuadsIcon({ color = '#C084FC', size = 20 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       {/* Üst bacaklar / Uyluk */}
@@ -310,7 +276,7 @@ function LegsQuadsIcon({ color = colors.purpleLight, size = 20 }: { color?: stri
 }
 
 // 8. Karın: 6-Pack Core / Abs İkonu
-function CoreAbsIcon({ color = colors.purpleLight, size = 20 }: { color?: string; size?: number }) {
+function CoreAbsIcon({ color = '#C084FC', size = 20 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       {/* Gövde / Bel */}
@@ -327,7 +293,7 @@ function CoreAbsIcon({ color = colors.purpleLight, size = 20 }: { color?: string
 }
 
 // 9. Kalça: Gluteus İkonu
-function GlutesMuscleIcon({ color = colors.purpleLight, size = 20 }: { color?: string; size?: number }) {
+function GlutesMuscleIcon({ color = '#C084FC', size = 20 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -342,7 +308,7 @@ function GlutesMuscleIcon({ color = colors.purpleLight, size = 20 }: { color?: s
 }
 
 // 10. Ön Kol: Forearms İkonu
-function ForearmMuscleIcon({ color = colors.purpleLight, size = 20 }: { color?: string; size?: number }) {
+function ForearmMuscleIcon({ color = '#C084FC', size = 20 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -359,7 +325,7 @@ function ForearmMuscleIcon({ color = colors.purpleLight, size = 20 }: { color?: 
 function MuscleGroupIcon({
   group,
   size = 20,
-  color = colors.purpleLight,
+  color = '#C084FC',
 }: {
   group: string;
   size?: number;
@@ -443,6 +409,8 @@ interface MuscleGroupAccordionCardProps {
   onToggle: () => void;
   preferredIds: string[];
   onToggleExercise: (id: string, prefer: boolean) => void;
+  colors: SubScreenColors;
+  styles: ExercisesStyles;
 }
 
 const MuscleGroupAccordionCard = React.memo(function MuscleGroupAccordionCard({
@@ -452,6 +420,8 @@ const MuscleGroupAccordionCard = React.memo(function MuscleGroupAccordionCard({
   onToggle,
   preferredIds,
   onToggleExercise,
+  colors,
+  styles,
 }: MuscleGroupAccordionCardProps) {
   return (
     <View style={styles.groupCard}>
@@ -528,6 +498,9 @@ export default function ExercisePreferencesScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
+  const { theme } = useAppTheme();
+  const colors = useMemo(() => buildSubScreenColors(theme), [theme]);
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const { showErrorToast } = useFeedback();
   const { expertData, isLoading, isRefetching, refetch, saveMovementMutation } = useExpertData();
 
@@ -679,7 +652,7 @@ export default function ExercisePreferencesScreen() {
           activeOpacity={0.7}
           hitSlop={12}
         >
-          <BackIcon size={22} color="#F8FAFC" />
+          <BackIcon size={22} color={colors.text} />
         </TouchableOpacity>
 
         <Text style={styles.headerTitle}>Hareket Tercihlerim</Text>
@@ -785,6 +758,8 @@ export default function ExercisePreferencesScreen() {
                   onToggle={() => toggleGroup(groupName)}
                   preferredIds={preferredIds}
                   onToggleExercise={handleToggleExercise}
+                  colors={colors}
+                  styles={styles}
                 />
               );
             })}
@@ -832,7 +807,8 @@ export default function ExercisePreferencesScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: SubScreenColors) {
+  return StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: colors.background,
@@ -844,7 +820,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.05)',
+    borderBottomColor: colors.divider,
   },
   headerBackBtn: {
     width: 40,
@@ -1068,9 +1044,9 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 10,
-    backgroundColor: '#0C101C',
+    backgroundColor: colors.cardBgInner,
     borderWidth: 1.5,
-    borderColor: 'rgba(139, 92, 246, 0.35)',
+    borderColor: colors.isCyborg ? 'rgba(139, 92, 246, 0.35)' : colors.cardBorderHover,
     overflow: 'hidden',
     flexShrink: 0,
   },
@@ -1101,16 +1077,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 10,
     paddingBottom: Platform.OS === 'ios' ? 24 : 16,
-    backgroundColor: 'rgba(8, 11, 20, 0.95)',
+    backgroundColor: colors.isCyborg ? 'rgba(8, 11, 20, 0.95)' : colors.background,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.05)',
+    borderTopColor: colors.divider,
   },
   neonGreenSaveBtn: {
     height: 52,
     borderRadius: 14,
     backgroundColor: colors.emeraldBg,
     borderWidth: 1.5,
-    borderColor: colors.emeraldBorder,
+    borderColor: '#10B981',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1147,7 +1123,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
     borderRadius: 14,
-    backgroundColor: 'rgba(10, 22, 24, 0.96)',
+    backgroundColor: colors.isCyborg ? 'rgba(10, 22, 24, 0.96)' : 'rgba(18, 19, 24, 0.97)',
     borderWidth: 1.5,
     borderColor: '#10B981',
   },
@@ -1192,4 +1168,5 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     textAlign: 'center',
   },
-});
+  });
+}

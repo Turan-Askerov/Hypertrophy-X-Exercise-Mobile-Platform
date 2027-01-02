@@ -7,7 +7,8 @@ import {
   ViewStyle,
 } from 'react-native';
 
-import { AppColors, Colors, Radius, Spacing } from '@/constants/theme';
+import { Radius, Spacing } from '@/constants/theme';
+import { useAppTheme } from '@/providers/theme-provider';
 
 export type CardProps = {
   children: ReactNode;
@@ -24,6 +25,8 @@ export function Card({
   padding = 'md',
   variant = 'default',
 }: CardProps) {
+  const { theme } = useAppTheme();
+
   const paddingStyle =
     padding === 'none'
       ? styles.paddingNone
@@ -35,10 +38,10 @@ export function Card({
 
   const variantStyle =
     variant === 'elevated'
-      ? styles.elevated
+      ? [styles.elevated, { backgroundColor: theme.surface, borderColor: theme.border }]
       : variant === 'outlined'
-      ? styles.outlined
-      : styles.default;
+      ? [styles.outlined, { borderColor: theme.border }]
+      : [styles.default, { backgroundColor: theme.surface, borderColor: theme.border }];
 
   if (onPress) {
     return (
@@ -67,15 +70,12 @@ export function Card({
 const styles = StyleSheet.create({
   base: {
     borderRadius: Radius.md,
-    backgroundColor: Colors.dark.backgroundElement,
   },
   default: {
     borderWidth: 1,
-    borderColor: AppColors.border,
   },
   outlined: {
     borderWidth: 1.5,
-    borderColor: AppColors.border,
     backgroundColor: 'transparent',
   },
   elevated: {
@@ -85,7 +85,6 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
     elevation: 2,
     borderWidth: 1,
-    borderColor: AppColors.border,
   },
   paddingNone: {
     padding: 0,

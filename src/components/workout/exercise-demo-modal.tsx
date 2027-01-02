@@ -23,6 +23,7 @@ import {
 } from '@/lib/exercise-info';
 import type { ExerciseMediaAsset } from '@/lib/exercise-media';
 import { safeEntering, safeExiting } from '@/lib/motion';
+import { useAppTheme } from '@/providers/theme-provider';
 import type { Exercise } from '@/types/exercise';
 
 export interface ExerciseDemoModalProps {
@@ -39,6 +40,7 @@ export const ExerciseDemoModal = memo(function ExerciseDemoModal({
   onClose,
 }: ExerciseDemoModalProps) {
   const reducedMotion = useReducedMotion();
+  const { theme, isCyborg } = useAppTheme();
   const title = exercise?.name || fallbackName || 'Egzersiz';
   const analysis = exercise?.analysis;
   const categoryInfo = formatCategoryTr(exercise?.category);
@@ -85,7 +87,10 @@ export const ExerciseDemoModal = memo(function ExerciseDemoModal({
         <Animated.View
           entering={safeEntering(reducedMotion, FadeIn.duration(180))}
           exiting={safeExiting(reducedMotion, FadeOut.duration(140))}
-          style={styles.backdrop}
+          style={[
+            styles.backdrop,
+            !isCyborg && { backgroundColor: 'rgba(3, 4, 7, 0.84)' },
+          ]}
         >
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
         </Animated.View>
@@ -97,15 +102,28 @@ export const ExerciseDemoModal = memo(function ExerciseDemoModal({
             ZoomIn.duration(220).easing(Easing.bezier(0.16, 1, 0.3, 1))
           )}
           exiting={safeExiting(reducedMotion, FadeOut.duration(130))}
-          style={styles.card}
+          style={[
+            styles.card,
+            !isCyborg && {
+              backgroundColor: theme.modalSheetBg,
+              borderColor: theme.borderStrong,
+            },
+          ]}
         >
           {/* Header */}
-          <View style={styles.header}>
-            <Text style={styles.title} numberOfLines={2}>
+          <View
+            style={[
+              styles.header,
+              !isCyborg && { borderBottomColor: theme.border },
+            ]}
+          >
+            <Text style={[styles.title, !isCyborg && { color: theme.text }]} numberOfLines={2}>
               {title}
             </Text>
             {subtitleText ? (
-              <Text style={styles.subtitle}>{subtitleText}</Text>
+              <Text style={[styles.subtitle, !isCyborg && { color: theme.textSecondary }]}>
+                {subtitleText}
+              </Text>
             ) : null}
           </View>
 
@@ -116,7 +134,15 @@ export const ExerciseDemoModal = memo(function ExerciseDemoModal({
           >
             {/* 16:9 Side-by-Side Static Anatomical Form Stage */}
             {media ? (
-              <View style={styles.stageCard}>
+              <View
+                style={[
+                  styles.stageCard,
+                  !isCyborg && {
+                    backgroundColor: theme.surface,
+                    borderColor: theme.border,
+                  },
+                ]}
+              >
                 <Image
                   source={media.preview}
                   contentFit="contain"
@@ -127,7 +153,15 @@ export const ExerciseDemoModal = memo(function ExerciseDemoModal({
             ) : null}
 
             {/* Unified Card: HEDEF KAS GRUPLARI + GENEL BİLGİ */}
-            <View style={styles.sectionCard}>
+            <View
+              style={[
+                styles.sectionCard,
+                !isCyborg && {
+                  backgroundColor: theme.surface,
+                  borderColor: theme.border,
+                },
+              ]}
+            >
               {hasMuscles && (
                 <View style={styles.sectionBlock}>
                   <Text style={styles.sectionTitle}>HEDEF KAS GRUPLARI</Text>
@@ -259,7 +293,15 @@ export const ExerciseDemoModal = memo(function ExerciseDemoModal({
 
             {/* Concise Turkish Form Tips */}
             {formTips.length > 0 && (
-              <View style={styles.sectionCard}>
+              <View
+                style={[
+                  styles.sectionCard,
+                  !isCyborg && {
+                    backgroundColor: theme.surface,
+                    borderColor: theme.border,
+                  },
+                ]}
+              >
                 <Text style={styles.sectionTitle}>TEKNİK İPUÇLARI</Text>
                 <View style={styles.tipsList}>
                   {formTips.map((tip, idx) => (

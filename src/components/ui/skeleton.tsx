@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 
 import { AppColors, Radius } from '@/constants/theme';
+import { useAppTheme } from '@/providers/theme-provider';
 
 export type SkeletonProps = {
   width?: DimensionValue;
@@ -25,6 +26,7 @@ export function Skeleton({
   radius,
   style,
 }: SkeletonProps) {
+  const { theme, isCyborg } = useAppTheme();
   const [opacity] = useState(() => new Animated.Value(0.4));
   const effectiveRadius = borderRadius ?? radius ?? Radius.sm;
 
@@ -54,6 +56,7 @@ export function Skeleton({
     <Animated.View
       style={[
         styles.skeleton,
+        !isCyborg && { backgroundColor: theme.surfaceElevated },
         {
           width,
           height,

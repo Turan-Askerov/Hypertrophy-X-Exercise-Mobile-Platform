@@ -24,6 +24,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 import Svg, { Path } from 'react-native-svg';
 
+import { useAppTheme } from '@/providers/theme-provider';
+
 export type ProfileAvatarViewerModalProps = {
   visible: boolean;
   avatarUri?: string | null;
@@ -66,6 +68,7 @@ function ProfileAvatarViewerBody({
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
+  const { theme, isCyborg } = useAppTheme();
 
   const [isClosing, setIsClosing] = useState(false);
   const pendingEditRef = useRef(false);
@@ -167,7 +170,13 @@ function ProfileAvatarViewerBody({
             tint="dark"
             style={StyleSheet.absoluteFill}
           />
-          <View style={[StyleSheet.absoluteFill, styles.circleBackdropTint]} />
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              styles.circleBackdropTint,
+              { backgroundColor: isCyborg ? 'rgba(6, 9, 18, 0.72)' : 'rgba(4, 5, 8, 0.82)' },
+            ]}
+          />
         </Animated.View>
 
         {/* Dışa dokununca kapatma alanı */}
@@ -178,7 +187,18 @@ function ProfileAvatarViewerBody({
         >
           {/* Merkezdeki büyük dairesel fotoğraf / avatar çerçevesi */}
           <Pressable onPress={(e) => e.stopPropagation()}>
-            <Animated.View style={[styles.avatarFrame, avatarFrameStyle]}>
+            <Animated.View
+              style={[
+                styles.avatarFrame,
+                {
+                  backgroundColor: isCyborg ? '#13192D' : theme.surface,
+                  borderColor: isCyborg ? 'rgba(192, 132, 252, 0.72)' : theme.primaryBorder,
+                  shadowColor: isCyborg ? '#8B5CF6' : '#000000',
+                  shadowOpacity: isCyborg ? 0.35 : 0.55,
+                },
+                avatarFrameStyle,
+              ]}
+            >
               {cleanAvatarUri ? (
                 <Image
                   source={{ uri: cleanAvatarUri }}
@@ -186,8 +206,8 @@ function ProfileAvatarViewerBody({
                   contentFit="cover"
                 />
               ) : (
-                <View style={styles.initialsFallback}>
-                  <Text style={styles.initialsText}>{initials}</Text>
+                <View style={[styles.initialsFallback, { backgroundColor: theme.primaryBg }]}>
+                  <Text style={[styles.initialsText, { color: theme.text }]}>{initials}</Text>
                 </View>
               )}
             </Animated.View>
@@ -203,18 +223,21 @@ function ProfileAvatarViewerBody({
           ]}
           pointerEvents="box-none"
         >
-          <Text style={styles.captionName} numberOfLines={1}>
+          <Text style={[styles.captionName, { color: theme.text }]} numberOfLines={1}>
             {cleanName}
           </Text>
           {handleText ? (
-            <Text style={styles.captionHandle} numberOfLines={1}>
+            <Text style={[styles.captionHandle, { color: theme.primaryLight }]} numberOfLines={1}>
               {handleText}
             </Text>
           ) : null}
 
           {!cleanAvatarUri && hasEditAction ? (
             <TouchableOpacity
-              style={styles.addPhotoBtn}
+              style={[
+                styles.addPhotoBtn,
+                { backgroundColor: theme.primaryBg, borderColor: theme.primaryBorder },
+              ]}
               activeOpacity={0.8}
               onPress={handleEditAvatar}
             >
@@ -233,14 +256,20 @@ function ProfileAvatarViewerBody({
           pointerEvents="box-none"
         >
           <TouchableOpacity
-            style={styles.closeBtn}
+            style={[
+              styles.closeBtn,
+              {
+                backgroundColor: isCyborg ? 'rgba(15, 23, 42, 0.78)' : 'rgba(18, 19, 24, 0.88)',
+                borderColor: theme.borderStrong,
+              },
+            ]}
             onPress={handleRequestClose}
             activeOpacity={0.78}
             hitSlop={10}
             accessibilityRole="button"
             accessibilityLabel="Kapat"
           >
-            <CloseIcon size={20} color="#F8FAFC" />
+            <CloseIcon size={20} color={theme.text} />
           </TouchableOpacity>
         </Animated.View>
       </View>

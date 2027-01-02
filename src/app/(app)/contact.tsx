@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -9,25 +9,10 @@ import {
   FeatureRequestIcon,
   HelpIcon,
 } from '@/components/support/support-message-screen';
+import { buildSubScreenColors, type SubScreenColors } from '@/lib/app-theme';
+import { useAppTheme } from '@/providers/theme-provider';
 
-// ─── Renk Sabitleri (Cyber Dark Tasarım Dili) ───
-const colors = {
-  background: '#080B14',
-  text: '#F8FAFC',
-  textMuted: '#94A3B8',
-  textDim: '#64748B',
-  amberLight: '#FBBF24',
-  amberBg: 'rgba(245, 158, 11, 0.12)',
-  amberBorder: 'rgba(245, 158, 11, 0.3)',
-  emeraldLight: '#34D399',
-  emeraldBg: 'rgba(16, 185, 129, 0.14)',
-  emeraldBorder: 'rgba(16, 185, 129, 0.35)',
-  roseLight: '#FB7185',
-  roseBg: 'rgba(244, 63, 94, 0.14)',
-  roseBorder: 'rgba(244, 63, 94, 0.35)',
-};
-
-function ChevronRightIcon({ color = colors.textDim, size = 18 }: { color?: string; size?: number }) {
+function ChevronRightIcon({ color = '#64748B', size = 18 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
@@ -35,7 +20,7 @@ function ChevronRightIcon({ color = colors.textDim, size = 18 }: { color?: strin
   );
 }
 
-function BugIcon({ color = colors.roseLight, size = 22 }: { color?: string; size?: number }) {
+function BugIcon({ color = '#FB7185', size = 22 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -53,6 +38,9 @@ function BugIcon({ color = colors.roseLight, size = 22 }: { color?: string; size
 // ─── Bize Ulaşın Ana Ekranı ───
 export default function ContactScreen() {
   const router = useRouter();
+  const { theme } = useAppTheme();
+  const colors = useMemo(() => buildSubScreenColors(theme), [theme]);
+  const styles = useMemo(() => createStyles(colors), [colors]);
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
@@ -64,7 +52,7 @@ export default function ContactScreen() {
           activeOpacity={0.7}
           hitSlop={10}
         >
-          <BackIcon size={20} color="#F8FAFC" />
+          <BackIcon size={20} color={colors.text} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Bize Ulaşın</Text>
         <View style={{ width: 40 }} />
@@ -77,7 +65,7 @@ export default function ContactScreen() {
       >
         {/* Karşılama & Bilgilendirme Kartı */}
         <View style={styles.introCard}>
-          <View style={styles.introGlow} />
+          {colors.isCyborg ? <View style={styles.introGlow} /> : null}
           <Text style={styles.introTitle}>Hypertrophy-X Destek & Geri Bildirim</Text>
           <Text style={styles.introDesc}>
             Uygulamayı geliştirmemize yardımcı olmak, yeni bir özellik istemek veya yaşadığınız bir sorunu iletmek için aşağıdaki seçeneklerden birini belirleyin.
@@ -168,7 +156,8 @@ export default function ContactScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: SubScreenColors) {
+  return StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: colors.background,
@@ -180,17 +169,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.05)',
+    borderBottomColor: colors.divider,
   },
   headerCircleBtn: {
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    backgroundColor: colors.subtleFill,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: colors.cardBorder,
   },
   headerTitle: {
     fontSize: 18,
@@ -207,11 +196,11 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
   },
   introCard: {
-    backgroundColor: '#101524',
+    backgroundColor: colors.cardBg,
     borderRadius: 20,
     padding: 18,
     borderWidth: 1,
-    borderColor: 'rgba(139, 92, 246, 0.25)',
+    borderColor: colors.isCyborg ? 'rgba(139, 92, 246, 0.25)' : colors.cardBorder,
     overflow: 'hidden',
     position: 'relative',
   },
@@ -242,14 +231,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
-    backgroundColor: '#101524',
+    backgroundColor: colors.cardBg,
     padding: 16,
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.07)',
+    borderColor: colors.cardBorder,
   },
   optionCardBug: {
-    borderColor: 'rgba(244, 63, 94, 0.25)',
+    borderColor: colors.roseBorder,
   },
   optionIconBox: {
     width: 46,
@@ -281,11 +270,11 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   footerNoteBox: {
-    backgroundColor: 'rgba(255, 255, 255, 0.02)',
+    backgroundColor: colors.isCyborg ? 'rgba(255, 255, 255, 0.02)' : colors.cardBgInner,
     borderRadius: 16,
     padding: 14,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.05)',
+    borderColor: colors.divider,
   },
   footerNoteTitle: {
     fontSize: 12,
@@ -298,4 +287,5 @@ const styles = StyleSheet.create({
     color: colors.textDim,
     lineHeight: 16,
   },
-});
+  });
+}

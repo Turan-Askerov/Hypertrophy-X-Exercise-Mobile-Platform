@@ -24,8 +24,10 @@ import Svg, { Circle, Defs, LinearGradient, Path, Stop } from 'react-native-svg'
 import { Card } from '@/components/ui/card';
 import { TopNeonToast, type TopNeonToastTone } from '@/components/ui/top-neon-toast';
 import { useBodyMeasurements, useUser } from '@/hooks/use-user';
+import { buildSubScreenColors, type SubScreenColors } from '@/lib/app-theme';
 import { formatLocalTimestampTrDate } from '@/lib/rpe';
 import { getUserErrorInfo } from '@/lib/user-error';
+import { useAppTheme } from '@/providers/theme-provider';
 
 const MONTHS_SHORT_TR = [
   'Oca',
@@ -46,59 +48,6 @@ function getBodyMeasurementKey(userId: number): string {
   return `hx_body_measurement_meta_${userId}`;
 }
 
-// ─── Renk Token'ları (Cyber Dark Paleti) ───
-const colors = {
-  background: '#080B14',
-  cardBg: '#101524',
-  cardBgInner: '#0C101C',
-  itemBg: '#121829',
-  cardBorder: 'rgba(255, 255, 255, 0.08)',
-  cardBorderHover: 'rgba(139, 92, 246, 0.35)',
-  text: '#F8FAFC',
-  textMuted: '#94A3B8',
-  textDim: '#64748B',
-
-  // Cyan (Boy)
-  cyan: '#38BDF8',
-  cyanLight: '#7DD3FC',
-  cyanBg: 'rgba(56, 189, 248, 0.12)',
-  cyanBorder: 'rgba(56, 189, 248, 0.28)',
-
-  // Amber (Yaş)
-  amber: '#F59E0B',
-  amberLight: '#FBBF24',
-  amberBg: 'rgba(245, 158, 11, 0.12)',
-  amberBorder: 'rgba(245, 158, 11, 0.28)',
-
-  // Emerald (Kilo)
-  emerald: '#10B981',
-  emeraldLight: '#34D399',
-  emeraldBg: 'rgba(16, 185, 129, 0.12)',
-  emeraldBorder: 'rgba(16, 185, 129, 0.28)',
-
-  // Purple (Cinsiyet)
-  purple: '#8B5CF6',
-  purpleLight: '#C084FC',
-  purpleBg: 'rgba(139, 92, 246, 0.12)',
-  purpleBorder: 'rgba(139, 92, 246, 0.28)',
-
-  // Pembe (Kadın)
-  pink: '#EC4899',
-  pinkLight: '#F472B6',
-  pinkBg: 'rgba(236, 72, 153, 0.12)',
-  pinkBorder: 'rgba(236, 72, 153, 0.28)',
-
-  // Rose (Yüksek / Düşük Aralık)
-  rose: '#F43F5E',
-  roseLight: '#FB7185',
-  roseBg: 'rgba(244, 63, 94, 0.12)',
-  roseBorder: 'rgba(244, 63, 94, 0.28)',
-
-  // Modal Sheet
-  modalSheetBg: '#0F1424',
-  modalHandle: '#334155',
-};
-
 // ─── SVG İkonları ───
 function BackIcon({ color = '#F8FAFC', size = 20 }: { color?: string; size?: number }) {
   return (
@@ -108,7 +57,7 @@ function BackIcon({ color = '#F8FAFC', size = 20 }: { color?: string; size?: num
   );
 }
 
-function EditPencilIcon({ color = colors.purpleLight, size = 18 }: { color?: string; size?: number }) {
+function EditPencilIcon({ color = '#C084FC', size = 18 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -121,7 +70,7 @@ function EditPencilIcon({ color = colors.purpleLight, size = 18 }: { color?: str
   );
 }
 
-function RulerIcon({ color = colors.cyan, size = 22 }: { color?: string; size?: number }) {
+function RulerIcon({ color = '#38BDF8', size = 22 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -134,9 +83,7 @@ function RulerIcon({ color = colors.cyan, size = 22 }: { color?: string; size?: 
   );
 }
 
-
-
-function MaleIcon({ color = colors.purpleLight, size = 22 }: { color?: string; size?: number }) {
+function MaleIcon({ color = '#C084FC', size = 22 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Circle cx="10" cy="14" r="5" strokeWidth="2" />
@@ -145,7 +92,7 @@ function MaleIcon({ color = colors.purpleLight, size = 22 }: { color?: string; s
   );
 }
 
-function FemaleIcon({ color = colors.pinkLight, size = 22 }: { color?: string; size?: number }) {
+function FemaleIcon({ color = '#F472B6', size = 22 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Circle cx="12" cy="9" r="5" strokeWidth="2" />
@@ -154,7 +101,7 @@ function FemaleIcon({ color = colors.pinkLight, size = 22 }: { color?: string; s
   );
 }
 
-function CheckCircleFill({ size = 18, color = colors.purpleLight }: { size?: number; color?: string }) {
+function CheckCircleFill({ size = 18, color = '#C084FC' }: { size?: number; color?: string }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill={color}>
       <Path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z" />
@@ -162,7 +109,15 @@ function CheckCircleFill({ size = 18, color = colors.purpleLight }: { size?: num
   );
 }
 
-function CheckBadgeSolidIcon({ size = 16, color = '#10B981' }: { size?: number; color?: string }) {
+function CheckBadgeSolidIcon({
+  size = 16,
+  color = '#10B981',
+  checkStroke = '#080B14',
+}: {
+  size?: number;
+  color?: string;
+  checkStroke?: string;
+}) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
       <Circle cx="12" cy="12" r="10" fill={color} />
@@ -170,7 +125,7 @@ function CheckBadgeSolidIcon({ size = 16, color = '#10B981' }: { size?: number; 
         strokeLinecap="round"
         strokeLinejoin="round"
         strokeWidth="2.8"
-        stroke="#080B14"
+        stroke={checkStroke}
         d="M8.5 12.5l2.5 2.5 5-5"
       />
     </Svg>
@@ -190,7 +145,7 @@ function SimplePencilIcon({ color = '#94A3B8', size = 18 }: { color?: string; si
   );
 }
 
-function ChevronDownIcon({ size = 16, color = colors.textMuted }: { size?: number; color?: string }) {
+function ChevronDownIcon({ size = 16, color = '#94A3B8' }: { size?: number; color?: string }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M19 9l-7 7-7-7" />
@@ -198,7 +153,7 @@ function ChevronDownIcon({ size = 16, color = colors.textMuted }: { size?: numbe
   );
 }
 
-function ChevronUpIcon({ size = 16, color = colors.textMuted }: { size?: number; color?: string }) {
+function ChevronUpIcon({ size = 16, color = '#94A3B8' }: { size?: number; color?: string }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M5 15l7-7 7 7" />
@@ -206,7 +161,7 @@ function ChevronUpIcon({ size = 16, color = colors.textMuted }: { size?: number;
   );
 }
 
-function CloseIcon({ size = 16, color = colors.textMuted }: { size?: number; color?: string }) {
+function CloseIcon({ size = 16, color = '#94A3B8' }: { size?: number; color?: string }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.4" d="M6 18L18 6M6 6l12 12" />
@@ -230,7 +185,7 @@ function CalendarIcon({ color = '#C084FC', size = 20 }: { color?: string; size?:
   );
 }
 
-function UserMiniIcon({ color = colors.purpleLight, size = 15 }: { color?: string; size?: number }) {
+function UserMiniIcon({ color = '#C084FC', size = 15 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2" />
@@ -239,7 +194,7 @@ function UserMiniIcon({ color = colors.purpleLight, size = 15 }: { color?: strin
   );
 }
 
-function ClockIcon({ color = colors.purpleLight, size = 15 }: { color?: string; size?: number }) {
+function ClockIcon({ color = '#C084FC', size = 15 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Circle cx="12" cy="12" r="9" strokeWidth="2" />
@@ -248,7 +203,7 @@ function ClockIcon({ color = colors.purpleLight, size = 15 }: { color?: string; 
   );
 }
 
-function TargetIcon({ color = colors.purpleLight, size = 15 }: { color?: string; size?: number }) {
+function TargetIcon({ color = '#C084FC', size = 15 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Circle cx="12" cy="12" r="9" strokeWidth="2" />
@@ -258,7 +213,7 @@ function TargetIcon({ color = colors.purpleLight, size = 15 }: { color?: string;
   );
 }
 
-function WeightBoxIcon({ color = colors.emeraldLight, size = 20 }: { color?: string; size?: number }) {
+function WeightBoxIcon({ color = '#34D399', size = 20 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Circle cx="12" cy="6" r="3" strokeWidth="2" />
@@ -272,7 +227,7 @@ function WeightBoxIcon({ color = colors.emeraldLight, size = 20 }: { color?: str
   );
 }
 
-function DumbbellIcon({ color = colors.cyan, size = 18 }: { color?: string; size?: number }) {
+function DumbbellIcon({ color = '#38BDF8', size = 18 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 5v14M18 5v14M2 9v6M22 9v6M6 12h12" />
@@ -280,7 +235,7 @@ function DumbbellIcon({ color = colors.cyan, size = 18 }: { color?: string; size
   );
 }
 
-function HeartPulseIcon({ color = colors.emeraldLight, size = 18 }: { color?: string; size?: number }) {
+function HeartPulseIcon({ color = '#34D399', size = 18 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -293,7 +248,7 @@ function HeartPulseIcon({ color = colors.emeraldLight, size = 18 }: { color?: st
   );
 }
 
-function FlameIcon({ color = colors.purpleLight, size = 18 }: { color?: string; size?: number }) {
+function FlameIcon({ color = '#C084FC', size = 18 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -358,6 +313,10 @@ function normalizeGender(raw?: string | null): 'male' | 'female' {
 
 export default function PersonalInfoScreen() {
   const router = useRouter();
+  const { theme } = useAppTheme();
+  const colors = useMemo(() => buildSubScreenColors(theme), [theme]);
+  const styles = useMemo(() => createStyles(colors), [colors]);
+  const cardSurfaceBg = colors.isCyborg ? '#0D1222' : colors.cardBg;
   const { user, updateProfile, isUpdatingProfile } = useUser();
   const { data: measurementsData } = useBodyMeasurements(365);
 
@@ -831,7 +790,7 @@ export default function PersonalInfoScreen() {
       border: 'rgba(244, 63, 94, 0.28)',
       text: colors.rose,
     };
-  }, [bmiCategory]);
+  }, [bmiCategory, colors]);
 
   // Cinsiyet yumuşak renk/çerçeve geçiş animasyonu (0: Erkek, 1: Kadın)
   const [genderAnim] = useState(() => new Animated.Value(0));
@@ -925,17 +884,17 @@ export default function PersonalInfoScreen() {
     () =>
       genderAnim.interpolate({
         inputRange: [0, 1],
-        outputRange: [colors.cyan, 'rgba(255, 255, 255, 0.08)'],
+        outputRange: [colors.cyan, colors.cardBorder],
       }),
-    [genderAnim]
+    [colors, genderAnim]
   );
   const maleBgColor = useMemo(
     () =>
       genderAnim.interpolate({
         inputRange: [0, 1],
-        outputRange: ['rgba(56, 189, 248, 0.14)', '#121829'],
+        outputRange: ['rgba(56, 189, 248, 0.14)', colors.itemBg],
       }),
-    [genderAnim]
+    [colors, genderAnim]
   );
   const maleTextColor = useMemo(
     () =>
@@ -943,24 +902,24 @@ export default function PersonalInfoScreen() {
         inputRange: [0, 1],
         outputRange: [colors.cyan, colors.textMuted],
       }),
-    [genderAnim]
+    [colors, genderAnim]
   );
 
   const femaleBorderColor = useMemo(
     () =>
       genderAnim.interpolate({
         inputRange: [0, 1],
-        outputRange: ['rgba(255, 255, 255, 0.08)', colors.pinkLight],
+        outputRange: [colors.cardBorder, colors.pinkLight],
       }),
-    [genderAnim]
+    [colors, genderAnim]
   );
   const femaleBgColor = useMemo(
     () =>
       genderAnim.interpolate({
         inputRange: [0, 1],
-        outputRange: ['#121829', 'rgba(236, 72, 153, 0.14)'],
+        outputRange: [colors.itemBg, 'rgba(236, 72, 153, 0.14)'],
       }),
-    [genderAnim]
+    [colors, genderAnim]
   );
   const femaleTextColor = useMemo(
     () =>
@@ -968,7 +927,7 @@ export default function PersonalInfoScreen() {
         inputRange: [0, 1],
         outputRange: [colors.textMuted, colors.pinkLight],
       }),
-    [genderAnim]
+    [colors, genderAnim]
   );
 
   // Bilgileri Kaydet
@@ -1049,7 +1008,7 @@ export default function PersonalInfoScreen() {
           activeOpacity={0.7}
           hitSlop={10}
         >
-          <BackIcon size={20} color="#F8FAFC" />
+          <BackIcon size={20} color={colors.text} />
         </TouchableOpacity>
 
         <Text style={styles.headerTitle}>Kişisel Bilgiler</Text>
@@ -1094,7 +1053,7 @@ export default function PersonalInfoScreen() {
               <Text style={styles.topUsername}>
                 {user?.nickname?.trim() || user?.username || 'Turan'}
               </Text>
-              <CheckBadgeSolidIcon size={16} color="#10B981" />
+              <CheckBadgeSolidIcon size={16} color="#10B981" checkStroke={colors.background} />
             </View>
             <Text style={styles.topEmail}>{user?.email || 'turanaskerov2004@gmail.com'}</Text>
           </View>
@@ -1541,7 +1500,7 @@ export default function PersonalInfoScreen() {
                     cx={pt.x}
                     cy={pt.y}
                     r={idx === trendChartGeometry.dots.length - 1 ? 4.5 : 3.2}
-                    fill="#0D1222"
+                    fill={cardSurfaceBg}
                     stroke={selectedChartMetric === 'weight' ? '#34D399' : '#38BDF8'}
                     strokeWidth={2}
                   />
@@ -1557,7 +1516,7 @@ export default function PersonalInfoScreen() {
                   top: 0,
                   width: trendChartGeometry.width,
                   height: trendChartGeometry.height + 2,
-                  backgroundColor: '#0D1222',
+                  backgroundColor: cardSurfaceBg,
                   transform: [
                     {
                       translateY: chartBeamProgress.interpolate({
@@ -2158,7 +2117,9 @@ export default function PersonalInfoScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: SubScreenColors) {
+  const cardSurface = colors.isCyborg ? '#0D1222' : colors.cardBg;
+  return StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: colors.background,
@@ -2170,22 +2131,22 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.05)',
+    borderBottomColor: colors.divider,
   },
   headerCircleBtn: {
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    backgroundColor: colors.subtleFill,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: colors.cardBorder,
   },
   headerTitle: {
     fontSize: 18,
     fontWeight: '800',
-    color: '#F8FAFC',
+    color: colors.text,
     letterSpacing: 0.3,
   },
   headerRightSpacer: {
@@ -2202,8 +2163,8 @@ const styles = StyleSheet.create({
   topUserCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#0D1222',
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: cardSurface,
+    borderColor: colors.cardBorder,
     borderWidth: 1,
     borderRadius: 16,
     paddingHorizontal: 14,
@@ -2263,16 +2224,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
   },
   cardBox: {
-    backgroundColor: '#0D1222',
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: cardSurface,
+    borderColor: colors.cardBorder,
     borderWidth: 1,
     borderRadius: 18,
     paddingHorizontal: 16,
     paddingVertical: 14,
   },
   combinedInfoCard: {
-    backgroundColor: '#0D1222',
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: cardSurface,
+    borderColor: colors.cardBorder,
     borderWidth: 1,
     borderRadius: 18,
     paddingHorizontal: 16,
@@ -2371,8 +2332,8 @@ const styles = StyleSheet.create({
     marginVertical: 10,
   },
   trendChartCard: {
-    backgroundColor: '#0D1222',
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: cardSurface,
+    borderColor: colors.cardBorder,
     borderWidth: 1,
     borderRadius: 18,
     padding: 15,
@@ -2411,22 +2372,22 @@ const styles = StyleSheet.create({
     paddingHorizontal: 11,
     paddingVertical: 5,
     borderRadius: 8,
-    backgroundColor: 'rgba(192, 132, 252, 0.12)',
+    backgroundColor: colors.purpleBg,
     borderWidth: 1.2,
-    borderColor: 'rgba(192, 132, 252, 0.35)',
+    borderColor: colors.purpleBorder,
   },
   periodSelectBtnActive: {
-    backgroundColor: 'rgba(192, 132, 252, 0.22)',
-    borderColor: '#C084FC',
+    backgroundColor: colors.purpleActiveBg,
+    borderColor: colors.purpleLight,
   },
   periodSelectBtnText: {
-    color: '#C084FC',
+    color: colors.purpleLight,
     fontSize: 11.5,
     fontWeight: '700',
     letterSpacing: 0.3,
   },
   periodSelectChevron: {
-    color: '#C084FC',
+    color: colors.purpleLight,
     fontSize: 10,
     fontWeight: '800',
     marginLeft: 2,
@@ -2435,10 +2396,10 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 34,
     right: 0,
-    backgroundColor: '#0F1528',
+    backgroundColor: colors.isCyborg ? '#0F1528' : colors.surfaceElevated,
     borderRadius: 12,
     borderWidth: 1.2,
-    borderColor: 'rgba(139, 92, 246, 0.45)',
+    borderColor: colors.isCyborg ? 'rgba(139, 92, 246, 0.45)' : colors.cardBorderHover,
     padding: 5,
     minWidth: 112,
     zIndex: 60,
@@ -2452,7 +2413,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   periodDropdownItemActive: {
-    backgroundColor: 'rgba(192, 132, 252, 0.14)',
+    backgroundColor: colors.purpleBg,
   },
   periodDropdownItemText: {
     fontSize: 12.5,
@@ -2467,7 +2428,7 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: '#C084FC',
+    backgroundColor: colors.purpleLight,
   },
   metricSwitchRow: {
     flexDirection: 'row',
@@ -2476,10 +2437,10 @@ const styles = StyleSheet.create({
   },
   metricSwitchCard: {
     flex: 1,
-    backgroundColor: '#090D18',
+    backgroundColor: colors.isCyborg ? '#090D18' : colors.cardBgInner,
     borderRadius: 12,
     borderWidth: 1.2,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: colors.cardBorder,
     paddingHorizontal: 11,
     paddingVertical: 9,
   },
@@ -2563,8 +2524,8 @@ const styles = StyleSheet.create({
   },
   analysisCardCol: {
     flex: 1,
-    backgroundColor: '#0D1222',
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: cardSurface,
+    borderColor: colors.cardBorder,
     borderWidth: 1,
     borderRadius: 14,
     paddingHorizontal: 12,
@@ -2669,10 +2630,10 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     width: '100%',
     maxHeight: Dimensions.get('window').height * 0.84,
-    backgroundColor: '#0C101C',
+    backgroundColor: colors.isCyborg ? '#0C101C' : colors.modalSheetBg,
     borderRadius: 22,
     borderWidth: 1.5,
-    borderColor: 'rgba(139, 92, 246, 0.4)',
+    borderColor: colors.isCyborg ? 'rgba(139, 92, 246, 0.4)' : colors.cardBorderHover,
     paddingHorizontal: 18,
     paddingTop: 18,
     paddingBottom: 16,
@@ -2813,9 +2774,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#101524',
+    backgroundColor: colors.isCyborg ? '#101524' : colors.itemBg,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: colors.cardBorder,
     borderRadius: 14,
     paddingHorizontal: 12,
     paddingVertical: 12,
@@ -2833,7 +2794,7 @@ const styles = StyleSheet.create({
   prefBoxValue: {
     fontSize: 14.5,
     fontWeight: '700',
-    color: '#F8FAFC',
+    color: colors.text,
   },
   dropdownOverlayBackdrop: {
     position: 'absolute',
@@ -2850,9 +2811,9 @@ const styles = StyleSheet.create({
     right: 14,
     maxHeight: 225,
     zIndex: 30,
-    backgroundColor: '#11182C',
+    backgroundColor: colors.isCyborg ? '#11182C' : colors.surfaceElevated,
     borderWidth: 1.5,
-    borderColor: 'rgba(56, 189, 248, 0.5)',
+    borderColor: colors.isCyborg ? 'rgba(56, 189, 248, 0.5)' : colors.cyanBorder,
     borderRadius: 14,
     paddingVertical: 8,
     paddingHorizontal: 8,
@@ -2978,9 +2939,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#101524',
+    backgroundColor: colors.isCyborg ? '#101524' : colors.itemBg,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: colors.cardBorder,
     borderRadius: 14,
     paddingHorizontal: 14,
     paddingVertical: 12,
@@ -3052,4 +3013,5 @@ const styles = StyleSheet.create({
     color: '#10B981',
     letterSpacing: 0.3,
   },
-});
+  });
+}

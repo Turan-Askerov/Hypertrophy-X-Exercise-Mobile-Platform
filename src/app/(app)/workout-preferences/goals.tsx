@@ -14,51 +14,10 @@ import Svg, { Circle, Path } from 'react-native-svg';
 
 import { TopNeonToast } from '@/components/ui/top-neon-toast';
 import { useExpertData } from '@/hooks/use-expert';
+import { buildSubScreenColors, type SubScreenColors } from '@/lib/app-theme';
 import { useFeedback } from '@/providers/feedback-provider';
+import { useAppTheme } from '@/providers/theme-provider';
 import type { DetailedMuscleCatalogItem } from '@/types/expert';
-
-// ─── Cyber Dark Renk Paleti (gyms.tsx & equipment.tsx standardı) ───
-const colors = {
-  background: '#080B14',
-  cardBg: '#101524',
-  cardBgInner: '#0C101C',
-  itemBg: '#121829',
-  cardBorder: 'rgba(255, 255, 255, 0.08)',
-  divider: 'rgba(255, 255, 255, 0.06)',
-  text: '#F8FAFC',
-  textMuted: '#94A3B8',
-  textDim: '#64748B',
-
-  // Mor / Neon Violet
-  purple: '#8B5CF6',
-  purpleLight: '#C084FC',
-  purpleBg: 'rgba(139, 92, 246, 0.14)',
-  purpleActiveBg: 'rgba(139, 92, 246, 0.28)',
-  purpleBorder: 'rgba(139, 92, 246, 0.35)',
-
-  // Cyan
-  cyan: '#38BDF8',
-  cyanLight: '#7DD3FC',
-  cyanBg: 'rgba(56, 189, 248, 0.12)',
-  cyanBorder: 'rgba(56, 189, 248, 0.35)',
-
-  // Emerald / Neon Yeşil
-  emerald: '#10B981',
-  emeraldLight: '#34D399',
-  emeraldBg: 'rgba(16, 185, 129, 0.14)',
-  emeraldBorder: '#10B981',
-
-  // Amber / Turuncu
-  amber: '#F59E0B',
-  amberLight: '#FBBF24',
-  amberBg: 'rgba(245, 158, 11, 0.12)',
-  amberBorder: 'rgba(245, 158, 11, 0.40)',
-
-  // Rose / Kırmızı
-  danger: '#EF4444',
-  dangerBg: 'rgba(239, 68, 68, 0.12)',
-  dangerBorder: 'rgba(239, 68, 68, 0.35)',
-};
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const CARD_WIDTH = Math.min(Math.round(SCREEN_WIDTH * 0.86), 336);
@@ -73,7 +32,7 @@ function BackIcon({ color = '#F8FAFC', size = 20 }: { color?: string; size?: num
   );
 }
 
-function CheckIcon({ color = colors.emeraldLight, size = 16 }: { color?: string; size?: number }) {
+function CheckIcon({ color = '#34D399', size = 16 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.6" d="M20 6L9 17l-5-5" />
@@ -81,7 +40,7 @@ function CheckIcon({ color = colors.emeraldLight, size = 16 }: { color?: string;
   );
 }
 
-function EditIcon({ color = colors.emeraldLight, size = 15 }: { color?: string; size?: number }) {
+function EditIcon({ color = '#34D399', size = 15 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -100,7 +59,7 @@ function EditIcon({ color = colors.emeraldLight, size = 15 }: { color?: string; 
   );
 }
 
-function TargetBullseyeIcon({ color = colors.purpleLight, size = 24 }: { color?: string; size?: number }) {
+function TargetBullseyeIcon({ color = '#C084FC', size = 24 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Circle cx="12" cy="12" r="10" strokeWidth="2" />
@@ -110,7 +69,7 @@ function TargetBullseyeIcon({ color = colors.purpleLight, size = 24 }: { color?:
   );
 }
 
-function ZapIcon({ color = colors.purpleLight, size = 15 }: { color?: string; size?: number }) {
+function ZapIcon({ color = '#C084FC', size = 15 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -123,7 +82,7 @@ function ZapIcon({ color = colors.purpleLight, size = 15 }: { color?: string; si
   );
 }
 
-function FlameIcon({ color = colors.amberLight, size = 15 }: { color?: string; size?: number }) {
+function FlameIcon({ color = '#FBBF24', size = 15 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -136,7 +95,7 @@ function FlameIcon({ color = colors.amberLight, size = 15 }: { color?: string; s
   );
 }
 
-function UserGoalIcon({ color = colors.cyanLight, size = 15 }: { color?: string; size?: number }) {
+function UserGoalIcon({ color = '#7DD3FC', size = 15 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -149,7 +108,7 @@ function UserGoalIcon({ color = colors.cyanLight, size = 15 }: { color?: string;
   );
 }
 
-function SparklesIcon({ color = colors.amberLight, size = 16 }: { color?: string; size?: number }) {
+function SparklesIcon({ color = '#FBBF24', size = 16 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -163,7 +122,7 @@ function SparklesIcon({ color = colors.amberLight, size = 16 }: { color?: string
 }
 
 // ─── Kas Grubu Anatomik Kategori İkonları ───
-function BackLatsIcon({ color = colors.purpleLight, size = 16 }: { color?: string; size?: number }) {
+function BackLatsIcon({ color = '#C084FC', size = 16 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 3v18M7 8l5 4 5-4M5 14l7 4 7-4" />
@@ -171,7 +130,7 @@ function BackLatsIcon({ color = colors.purpleLight, size = 16 }: { color?: strin
   );
 }
 
-function ArmsIcon({ color = colors.purpleLight, size = 16 }: { color?: string; size?: number }) {
+function ArmsIcon({ color = '#C084FC', size = 16 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 16c1-2 2-3 4-3 1-2 3-3 5-2 2 1 3 2 3 4M12 8c0-2 1-3 3-3 2 0 3 1 3 3" />
@@ -179,7 +138,7 @@ function ArmsIcon({ color = colors.purpleLight, size = 16 }: { color?: string; s
   );
 }
 
-function LegsIcon({ color = colors.purpleLight, size = 16 }: { color?: string; size?: number }) {
+function LegsIcon({ color = '#C084FC', size = 16 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 3v18M16 3v18M8 12h8" />
@@ -222,45 +181,47 @@ interface PresetGoalTemplate {
   accentBorder: string;
 }
 
-const PRESET_GOAL_TEMPLATES: PresetGoalTemplate[] = [
-  {
-    id: 'v_taper',
-    title: 'V-Taper Estetik',
-    subtitle: 'Geniş Omuz & V-Sırt Profili',
-    desc: 'Estetik V formu için kanat, yan omuz ve üst göğüs hipertrofisine odaklanır.',
-    muscles: ['lats', 'side_delts', 'chest'],
-    badge: 'Popüler',
-    accentColor: colors.purpleLight,
-    accentBg: colors.purpleBg,
-    accentBorder: colors.purpleBorder,
-  },
-  {
-    id: 'arm_shoulder',
-    title: '3D Kol & Omuz',
-    subtitle: 'Maksimum Kol Hipertrofisi',
-    desc: 'Kollarda tepe noktası ve küre omuzlar için biceps, triceps ve yan omuz.',
-    muscles: ['side_delts', 'biceps', 'triceps'],
-    badge: 'Hipertrofi',
-    accentColor: colors.cyanLight,
-    accentBg: colors.cyanBg,
-    accentBorder: colors.cyanBorder,
-  },
-  {
-    id: 'lower_body',
-    title: 'Güçlü Alt Gövde',
-    subtitle: 'Patlayıcı Bacak & Kalça',
-    desc: 'Dengeli ve hacimli alt gövde gelişimi için quad, hamstring ve gluteus.',
-    muscles: ['quadriceps', 'glutes', 'hamstrings'],
-    badge: 'Alt Gövde',
-    accentColor: colors.emeraldLight,
-    accentBg: colors.emeraldBg,
-    accentBorder: colors.emeraldBorder,
-  },
-];
+function buildPresetGoalTemplates(colors: SubScreenColors): PresetGoalTemplate[] {
+  return [
+    {
+      id: 'v_taper',
+      title: 'V-Taper Estetik',
+      subtitle: 'Geniş Omuz & V-Sırt Profili',
+      desc: 'Estetik V formu için kanat, yan omuz ve üst göğüs hipertrofisine odaklanır.',
+      muscles: ['lats', 'side_delts', 'chest'],
+      badge: 'Popüler',
+      accentColor: colors.purpleLight,
+      accentBg: colors.purpleBg,
+      accentBorder: colors.purpleBorder,
+    },
+    {
+      id: 'arm_shoulder',
+      title: '3D Kol & Omuz',
+      subtitle: 'Maksimum Kol Hipertrofisi',
+      desc: 'Kollarda tepe noktası ve küre omuzlar için biceps, triceps ve yan omuz.',
+      muscles: ['side_delts', 'biceps', 'triceps'],
+      badge: 'Hipertrofi',
+      accentColor: colors.cyanLight,
+      accentBg: colors.cyanBg,
+      accentBorder: colors.cyanBorder,
+    },
+    {
+      id: 'lower_body',
+      title: 'Güçlü Alt Gövde',
+      subtitle: 'Patlayıcı Bacak & Kalça',
+      desc: 'Dengeli ve hacimli alt gövde gelişimi için quad, hamstring ve gluteus.',
+      muscles: ['quadriceps', 'glutes', 'hamstrings'],
+      badge: 'Alt Gövde',
+      accentColor: colors.emeraldLight,
+      accentBg: colors.emeraldBg,
+      accentBorder: colors.emeraldBorder,
+    },
+  ];
+}
 
 function MuscleTemplateIcon({
   id,
-  color = colors.purpleLight,
+  color = '#C084FC',
   size = 14,
 }: {
   id: string;
@@ -276,6 +237,10 @@ function MuscleTemplateIcon({
 // ─── ANA SAYFA BİLEŞENİ ───
 export default function GoalsScreen() {
   const router = useRouter();
+  const { theme } = useAppTheme();
+  const colors = useMemo(() => buildSubScreenColors(theme), [theme]);
+  const styles = useMemo(() => createStyles(colors), [colors]);
+  const presetGoalTemplates = useMemo(() => buildPresetGoalTemplates(colors), [colors]);
   const { showErrorToast } = useFeedback();
   const { expertData, isRefetching, refetch, saveGoalsMutation } = useExpertData();
 
@@ -337,14 +302,14 @@ export default function GoalsScreen() {
   // Aktif Şablon Algılama (Seçilen kaslar hazır şablonla eşleşiyorsa adı, değilse 'Özel Şablon')
   const activeTemplateName = useMemo(() => {
     if (selectedMuscles.length === 0) return 'Belirlenmedi';
-    const matched = PRESET_GOAL_TEMPLATES.find(
+    const matched = presetGoalTemplates.find(
       (tpl) =>
         tpl.muscles.length === selectedMuscles.length &&
         tpl.muscles.every((mId) => selectedMuscles.includes(mId))
     );
     if (matched) return matched.title;
     return 'Özel Şablon';
-  }, [selectedMuscles]);
+  }, [presetGoalTemplates, selectedMuscles]);
 
   const [activeCardIndex, setActiveCardIndex] = useState(0);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -404,7 +369,7 @@ export default function GoalsScreen() {
           activeOpacity={0.7}
           hitSlop={12}
         >
-          <BackIcon size={22} color="#F8FAFC" />
+          <BackIcon size={22} color={colors.text} />
         </TouchableOpacity>
 
         <Text style={styles.headerTitle}>Öncelikli Hedef Kaslar</Text>
@@ -677,7 +642,7 @@ export default function GoalsScreen() {
                   showsVerticalScrollIndicator={false}
                   nestedScrollEnabled
                 >
-                  {PRESET_GOAL_TEMPLATES.map((tpl) => {
+                  {presetGoalTemplates.map((tpl) => {
                     const isApplied =
                       tpl.muscles.length === selectedMuscles.length &&
                       tpl.muscles.every((mId) => selectedMuscles.includes(mId));
@@ -831,7 +796,8 @@ export default function GoalsScreen() {
   );
 }
 // ─── Ana Ekran Stilleri ───
-const styles = StyleSheet.create({
+function createStyles(colors: SubScreenColors) {
+  return StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: colors.background,
@@ -843,7 +809,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.05)',
+    borderBottomColor: colors.divider,
   },
   headerBackBtn: {
     width: 40,
@@ -878,9 +844,9 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     padding: 16,
     marginBottom: 4,
-    shadowColor: colors.purple,
+    shadowColor: colors.isCyborg ? colors.purple : '#000000',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.15,
+    shadowOpacity: colors.isCyborg ? 0.15 : 0,
     shadowRadius: 12,
     elevation: 3,
     overflow: 'hidden',
@@ -968,9 +934,9 @@ const styles = StyleSheet.create({
     color: colors.textDim,
   },
   tipBanner: {
-    backgroundColor: 'rgba(139, 92, 246, 0.08)',
+    backgroundColor: colors.purpleBg,
     borderWidth: 1,
-    borderColor: 'rgba(139, 92, 246, 0.22)',
+    borderColor: colors.purpleBorder,
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 9,
@@ -1043,9 +1009,9 @@ const styles = StyleSheet.create({
   },
   poolCardCustomActive: {
     borderColor: colors.purpleBorder,
-    shadowColor: colors.purple,
+    shadowColor: colors.isCyborg ? colors.purple : '#000000',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.16,
+    shadowOpacity: colors.isCyborg ? 0.16 : 0,
     shadowRadius: 10,
     elevation: 3,
   },
@@ -1430,4 +1396,5 @@ const styles = StyleSheet.create({
     width: 6,
     backgroundColor: 'rgba(255, 255, 255, 0.15)',
   },
-});
+  });
+}

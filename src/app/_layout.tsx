@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Platform, StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { DarkTheme, Stack, ThemeProvider, useRouter, useSegments } from 'expo-router';
@@ -8,6 +8,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/auth/auth-provider';
 import { AppProviders } from '@/providers/app-providers';
+import { AppThemeProvider, useAppTheme } from '@/providers/theme-provider';
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { LoadingScreen } from '@/components/session/loading-screen';
 import { UnreachableScreen } from '@/components/session/unreachable-screen';
@@ -62,31 +63,44 @@ function RootNavigator() {
   );
 }
 
-const CustomDarkTheme = {
-  ...DarkTheme,
-  colors: {
-    ...DarkTheme.colors,
-    background: '#080B14',
-    card: '#101524',
-    border: 'rgba(255, 255, 255, 0.08)',
-    primary: '#C084FC',
-    text: '#F8FAFC',
-  },
-};
+function ThemedAppShell() {
+  const { theme } = useAppTheme();
+
+  const navigationTheme = useMemo(
+    () => ({
+      ...DarkTheme,
+      colors: {
+        ...DarkTheme.colors,
+        background: theme.background,
+        card: theme.surface,
+        border: theme.border,
+        primary: theme.primaryLight,
+        text: theme.text,
+      },
+    }),
+    [theme]
+  );
+
+  return (
+    <ThemeProvider value={navigationTheme}>
+      <ErrorBoundary>
+        <AppProviders>
+          <StatusBar style={theme.statusBarStyle} />
+          <AnimatedSplashOverlay />
+          <RootNavigator />
+        </AppProviders>
+      </ErrorBoundary>
+    </ThemeProvider>
+  );
+}
 
 export default function RootLayout() {
   return (
     <GestureHandlerRootView style={styles.root}>
       <SafeAreaProvider>
-        <ThemeProvider value={CustomDarkTheme}>
-          <ErrorBoundary>
-            <AppProviders>
-              <StatusBar style="light" />
-              <AnimatedSplashOverlay />
-              <RootNavigator />
-            </AppProviders>
-          </ErrorBoundary>
-        </ThemeProvider>
+        <AppThemeProvider>
+          <ThemedAppShell />
+        </AppThemeProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

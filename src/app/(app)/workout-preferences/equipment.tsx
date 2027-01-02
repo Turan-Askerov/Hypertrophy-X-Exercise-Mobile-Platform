@@ -17,49 +17,10 @@ import Svg, { Path } from 'react-native-svg';
 
 import { TopNeonToast } from '@/components/ui/top-neon-toast';
 import { useExpertData } from '@/hooks/use-expert';
+import { buildSubScreenColors, type SubScreenColors } from '@/lib/app-theme';
 import { useFeedback } from '@/providers/feedback-provider';
+import { useAppTheme } from '@/providers/theme-provider';
 import type { GymEquipmentCatalogItem } from '@/types/expert';
-
-// ─── Cyber Dark Renk Paleti ───
-const colors = {
-  background: '#080B14',
-  cardBg: '#101524',
-  cardBgInner: '#0C101C',
-  itemBg: '#121829',
-  cardBorder: 'rgba(255, 255, 255, 0.08)',
-  divider: 'rgba(255, 255, 255, 0.06)',
-  text: '#F8FAFC',
-  textMuted: '#94A3B8',
-  textDim: '#64748B',
-
-  // Mor / Neon Violet
-  purple: '#8B5CF6',
-  purpleLight: '#C084FC',
-  purpleBg: 'rgba(139, 92, 246, 0.14)',
-  purpleBorder: 'rgba(139, 92, 246, 0.35)',
-
-  // Cyan
-  cyan: '#38BDF8',
-  cyanLight: '#7DD3FC',
-  cyanBg: 'rgba(56, 189, 248, 0.12)',
-  cyanBorder: 'rgba(56, 189, 248, 0.35)',
-
-  // Emerald / Neon Yeşil
-  emerald: '#10B981',
-  emeraldLight: '#34D399',
-  emeraldBg: 'rgba(16, 185, 129, 0.14)',
-  emeraldBorder: '#10B981',
-
-  // Amber / Turuncu
-  amber: '#F59E0B',
-  amberBg: 'rgba(245, 158, 11, 0.14)',
-  amberBorder: 'rgba(245, 158, 11, 0.35)',
-
-  // Rose / Kırmızı
-  danger: '#EF4444',
-  dangerBg: 'rgba(239, 68, 68, 0.12)',
-  dangerBorder: 'rgba(239, 68, 68, 0.35)',
-};
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const CARD_WIDTH = Math.min(Math.round(SCREEN_WIDTH * 0.86), 336);
@@ -74,7 +35,7 @@ function BackIcon({ color = '#F8FAFC', size = 20 }: { color?: string; size?: num
   );
 }
 
-function EditIcon({ color = colors.emeraldLight, size = 15 }: { color?: string; size?: number }) {
+function EditIcon({ color = '#34D399', size = 15 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -101,7 +62,7 @@ function CheckIcon({ color = '#FFFFFF', size = 15 }: { color?: string; size?: nu
   );
 }
 
-function ResetIcon({ color = colors.textMuted, size = 14 }: { color?: string; size?: number }) {
+function ResetIcon({ color = '#94A3B8', size = 14 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -114,7 +75,7 @@ function ResetIcon({ color = colors.textMuted, size = 14 }: { color?: string; si
   );
 }
 
-function BuildingIcon({ color = colors.cyan, size = 18 }: { color?: string; size?: number }) {
+function BuildingIcon({ color = '#38BDF8', size = 18 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -127,7 +88,7 @@ function BuildingIcon({ color = colors.cyan, size = 18 }: { color?: string; size
   );
 }
 
-function DumbbellIcon({ color = colors.purpleLight, size = 20 }: { color?: string; size?: number }) {
+function DumbbellIcon({ color = '#C084FC', size = 20 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -140,7 +101,7 @@ function DumbbellIcon({ color = colors.purpleLight, size = 20 }: { color?: strin
   );
 }
 
-function StarIcon({ color = colors.emeraldLight, size = 11 }: { color?: string; size?: number }) {
+function StarIcon({ color = '#34D399', size = 11 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill={color} stroke={color}>
       <Path
@@ -153,7 +114,7 @@ function StarIcon({ color = colors.emeraldLight, size = 11 }: { color?: string; 
   );
 }
 
-function TuneControlsIcon({ color = colors.purpleLight, size = 26 }: { color?: string; size?: number }) {
+function TuneControlsIcon({ color = '#C084FC', size = 26 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path strokeLinecap="round" strokeWidth="2.2" d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3" />
@@ -162,7 +123,7 @@ function TuneControlsIcon({ color = colors.purpleLight, size = 26 }: { color?: s
   );
 }
 
-function LayersIcon({ color = colors.purpleLight, size = 19 }: { color?: string; size?: number }) {
+function LayersIcon({ color = '#C084FC', size = 19 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -175,7 +136,7 @@ function LayersIcon({ color = colors.purpleLight, size = 19 }: { color?: string;
   );
 }
 
-function WeightsIcon({ color = colors.cyanLight, size = 19 }: { color?: string; size?: number }) {
+function WeightsIcon({ color = '#7DD3FC', size = 19 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -213,6 +174,9 @@ function groupEquipmentIds(
 // ─── ANA SAYFA BİLEŞENİ ───
 export default function EquipmentPreferencesScreen() {
   const router = useRouter();
+  const { theme } = useAppTheme();
+  const colors = useMemo(() => buildSubScreenColors(theme), [theme]);
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const { showErrorToast } = useFeedback();
   const { expertData, isLoading, isRefetching, refetch, saveEquipmentMutation } = useExpertData();
 
@@ -343,7 +307,7 @@ export default function EquipmentPreferencesScreen() {
           activeOpacity={0.7}
           hitSlop={12}
         >
-          <BackIcon size={22} color="#F8FAFC" />
+          <BackIcon size={22} color={colors.text} />
         </TouchableOpacity>
 
         <Text style={styles.headerTitle}>Ekipman Tercihleri</Text>
@@ -753,7 +717,8 @@ export default function EquipmentPreferencesScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: SubScreenColors) {
+  return StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: colors.background,
@@ -765,7 +730,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.05)',
+    borderBottomColor: colors.divider,
   },
   headerBackBtn: {
     width: 40,
@@ -800,9 +765,9 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     padding: 16,
     marginBottom: 6,
-    shadowColor: colors.purple,
+    shadowColor: colors.isCyborg ? colors.purple : '#000000',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.15,
+    shadowOpacity: colors.isCyborg ? 0.15 : 0,
     shadowRadius: 12,
     elevation: 3,
     overflow: 'hidden',
@@ -908,9 +873,9 @@ const styles = StyleSheet.create({
     color: colors.textDim,
   },
   tipBanner: {
-    backgroundColor: 'rgba(139, 92, 246, 0.08)',
+    backgroundColor: colors.purpleBg,
     borderWidth: 1,
-    borderColor: 'rgba(139, 92, 246, 0.22)',
+    borderColor: colors.purpleBorder,
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 9,
@@ -994,9 +959,9 @@ const styles = StyleSheet.create({
   },
   poolCardCustomActive: {
     borderColor: colors.purpleBorder,
-    shadowColor: colors.purple,
+    shadowColor: colors.isCyborg ? colors.purple : '#000000',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.16,
+    shadowOpacity: colors.isCyborg ? 0.16 : 0,
     shadowRadius: 10,
     elevation: 3,
   },
@@ -1285,7 +1250,7 @@ const styles = StyleSheet.create({
   resetModalCard: {
     width: '100%',
     maxWidth: 340,
-    backgroundColor: '#101524',
+    backgroundColor: colors.isCyborg ? '#101524' : colors.cardBg,
     borderRadius: 18,
     borderWidth: 1.5,
     borderColor: 'rgba(239, 68, 68, 0.55)',
@@ -1352,6 +1317,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#FCA5A5',
   },
-});
+  });
+}
 
 // ─── ALTTAN ÇIKAN PANO STİLLERİ (gyms.tsx standardı & Neon Butonlar) ───

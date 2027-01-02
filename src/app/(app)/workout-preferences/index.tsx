@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   ActivityIndicator,
   RefreshControl,
@@ -13,41 +13,10 @@ import { useRouter } from 'expo-router';
 import Svg, { Circle, Path } from 'react-native-svg';
 
 import { useExpertData } from '@/hooks/use-expert';
+import { buildSubScreenColors, type SubScreenColors } from '@/lib/app-theme';
+import { useAppTheme } from '@/providers/theme-provider';
 
-// ─── Cyber Dark Renk Paleti ───
-const colors = {
-  background: '#080B14',
-  cardBg: '#101524',
-  cardBgInner: '#0C101C',
-  itemBg: '#121829',
-  cardBorder: 'rgba(255, 255, 255, 0.08)',
-  text: '#F8FAFC',
-  textMuted: '#94A3B8',
-  textDim: '#64748B',
-
-  // Mor / Neon Violet
-  purple: '#8B5CF6',
-  purpleLight: '#C084FC',
-  purpleBg: 'rgba(139, 92, 246, 0.14)',
-  purpleBorder: 'rgba(139, 92, 246, 0.35)',
-
-  // Cyan
-  cyan: '#38BDF8',
-  cyanLight: '#7DD3FC',
-  cyanBg: 'rgba(56, 189, 248, 0.12)',
-  cyanBorder: 'rgba(56, 189, 248, 0.35)',
-
-  // Emerald / Yeşil
-  emerald: '#10B981',
-  emeraldLight: '#34D399',
-  emeraldBg: 'rgba(16, 185, 129, 0.14)',
-  emeraldBorder: 'rgba(16, 185, 129, 0.35)',
-
-  // Amber / Turuncu
-  amber: '#F59E0B',
-  amberBg: 'rgba(245, 158, 11, 0.14)',
-  amberBorder: 'rgba(245, 158, 11, 0.35)',
-};
+type PrefsIndexStyles = ReturnType<typeof createStyles>;
 
 // ─── İkonlar (bug-report.tsx standardı) ───
 function BackIcon({ color = '#F8FAFC', size = 20 }: { color?: string; size?: number }) {
@@ -58,7 +27,7 @@ function BackIcon({ color = '#F8FAFC', size = 20 }: { color?: string; size?: num
   );
 }
 
-function ChevronRightIcon({ color = colors.textDim, size = 18 }: { color?: string; size?: number }) {
+function ChevronRightIcon({ color = '#64748B', size = 18 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
@@ -66,7 +35,7 @@ function ChevronRightIcon({ color = colors.textDim, size = 18 }: { color?: strin
   );
 }
 
-function BuildingIcon({ color = colors.cyan, size = 20 }: { color?: string; size?: number }) {
+function BuildingIcon({ color = '#38BDF8', size = 20 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -79,7 +48,7 @@ function BuildingIcon({ color = colors.cyan, size = 20 }: { color?: string; size
   );
 }
 
-function DumbbellIcon({ color = colors.purpleLight, size = 20 }: { color?: string; size?: number }) {
+function DumbbellIcon({ color = '#C084FC', size = 20 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -92,7 +61,7 @@ function DumbbellIcon({ color = colors.purpleLight, size = 20 }: { color?: strin
   );
 }
 
-function SlidersIcon({ color = colors.amber, size = 20 }: { color?: string; size?: number }) {
+function SlidersIcon({ color = '#F59E0B', size = 20 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -105,7 +74,7 @@ function SlidersIcon({ color = colors.amber, size = 20 }: { color?: string; size
   );
 }
 
-function TargetIcon({ color = colors.emeraldLight, size = 20 }: { color?: string; size?: number }) {
+function TargetIcon({ color = '#34D399', size = 20 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Circle cx="12" cy="12" r="10" stroke={color} strokeWidth="2" />
@@ -115,7 +84,7 @@ function TargetIcon({ color = colors.emeraldLight, size = 20 }: { color?: string
   );
 }
 
-function InfoIcon({ color = colors.purpleLight, size = 18 }: { color?: string; size?: number }) {
+function InfoIcon({ color = '#C084FC', size = 18 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Circle cx="12" cy="12" r="10" stroke={color} strokeWidth="2" />
@@ -135,6 +104,8 @@ interface CategoryItemProps {
   badgeColor?: 'purple' | 'cyan' | 'emerald' | 'amber';
   onPress: () => void;
   isLast?: boolean;
+  colors: SubScreenColors;
+  styles: PrefsIndexStyles;
 }
 
 function CategoryItem({
@@ -147,6 +118,8 @@ function CategoryItem({
   badgeColor = 'purple',
   onPress,
   isLast = false,
+  colors,
+  styles,
 }: CategoryItemProps) {
   const getBadgeStyle = () => {
     switch (badgeColor) {
@@ -204,6 +177,9 @@ function CategoryItem({
 
 export default function WorkoutPreferencesScreen() {
   const router = useRouter();
+  const { theme } = useAppTheme();
+  const colors = useMemo(() => buildSubScreenColors(theme), [theme]);
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const { expertData, isLoading, isRefetching, refetch } = useExpertData();
 
   const gyms = expertData?.gyms || [];
@@ -241,7 +217,7 @@ export default function WorkoutPreferencesScreen() {
           activeOpacity={0.7}
           hitSlop={12}
         >
-          <BackIcon size={22} color="#F8FAFC" />
+          <BackIcon size={22} color={colors.text} />
         </TouchableOpacity>
 
         <Text style={styles.headerTitle}>Antrenman Tercihleri</Text>
@@ -274,6 +250,8 @@ export default function WorkoutPreferencesScreen() {
           <View style={styles.groupCard}>
             {/* 1. Kayıtlı Salonlar */}
             <CategoryItem
+              colors={colors}
+              styles={styles}
               icon={<BuildingIcon size={20} color={colors.cyan} />}
               iconBg={colors.cyanBg}
               iconBorder={colors.cyanBorder}
@@ -290,6 +268,8 @@ export default function WorkoutPreferencesScreen() {
 
             {/* 2. Tercih Edilen Hareketler */}
             <CategoryItem
+              colors={colors}
+              styles={styles}
               icon={<DumbbellIcon size={20} color={colors.purpleLight} />}
               iconBg={colors.purpleBg}
               iconBorder={colors.purpleBorder}
@@ -310,6 +290,8 @@ export default function WorkoutPreferencesScreen() {
 
             {/* 3. Ekipmanlar ve Makineler */}
             <CategoryItem
+              colors={colors}
+              styles={styles}
               icon={<SlidersIcon size={20} color={colors.amber} />}
               iconBg={colors.amberBg}
               iconBorder={colors.amberBorder}
@@ -330,6 +312,8 @@ export default function WorkoutPreferencesScreen() {
 
             {/* 4. Öncelikli Hedef Kaslar */}
             <CategoryItem
+              colors={colors}
+              styles={styles}
               icon={<TargetIcon size={20} color={colors.emeraldLight} />}
               iconBg={colors.emeraldBg}
               iconBorder={colors.emeraldBorder}
@@ -384,7 +368,8 @@ export default function WorkoutPreferencesScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: SubScreenColors) {
+  return StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: colors.background,
@@ -396,7 +381,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.05)',
+    borderBottomColor: colors.divider,
   },
   headerBackBtn: {
     width: 40,
@@ -425,9 +410,9 @@ const styles = StyleSheet.create({
   infoBanner: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    backgroundColor: 'rgba(139, 92, 246, 0.08)',
+    backgroundColor: colors.purpleBg,
     borderWidth: 1,
-    borderColor: 'rgba(139, 92, 246, 0.22)',
+    borderColor: colors.purpleBorder,
     borderRadius: 14,
     padding: 14,
     gap: 12,
@@ -489,7 +474,7 @@ const styles = StyleSheet.create({
   },
   itemBorderBottom: {
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.05)',
+    borderBottomColor: colors.divider,
   },
   itemLeft: {
     flexDirection: 'row',
@@ -543,10 +528,10 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   footerTipCard: {
-    backgroundColor: 'rgba(16, 21, 36, 0.6)',
+    backgroundColor: colors.isCyborg ? 'rgba(16, 21, 36, 0.6)' : colors.cardBgInner,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.05)',
+    borderColor: colors.divider,
     padding: 16,
     gap: 8,
   },
@@ -565,4 +550,5 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     fontWeight: '600',
   },
-});
+  });
+}

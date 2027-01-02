@@ -18,6 +18,7 @@ import { formatDurationHuman } from '@/components/workout/workout-timer-bar';
 import { AppColors, Spacing } from '@/constants/theme';
 import { formatTrDate } from '@/lib/rpe';
 import { formatVolume } from '@/lib/volume';
+import { useAppTheme } from '@/providers/theme-provider';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 1. Ortak SVG İkonlar
@@ -172,6 +173,8 @@ export function SuccessSummaryModal({
   buttonAlign = 'full',
   children,
 }: SuccessSummaryModalProps) {
+  const { theme, isCyborg } = useAppTheme();
+
   if (!visible) return null;
 
   return (
@@ -183,7 +186,17 @@ export function SuccessSummaryModal({
       statusBarTranslucent
     >
       <Pressable style={successShellStyles.overlay} onPress={onClose}>
-        <Pressable style={successShellStyles.card} onPress={(e) => e.stopPropagation()}>
+        <Pressable
+          style={[
+            successShellStyles.card,
+            {
+              backgroundColor: isCyborg ? '#0D111E' : theme.surface,
+              shadowColor: isCyborg ? '#10B981' : '#000000',
+              shadowOpacity: isCyborg ? 0.25 : 0.5,
+            },
+          ]}
+          onPress={(e) => e.stopPropagation()}
+        >
           {/* Neon Zümrüt Başarı İkonu */}
           <View style={successShellStyles.iconCircle}>
             <SuccessCheckIcon size={28} color="#34D399" />
@@ -1077,6 +1090,8 @@ export function DangerConfirmModal({
   onCancel,
   onConfirm,
 }: DangerConfirmModalProps) {
+  const { theme, isCyborg } = useAppTheme();
+
   if (!visible) return null;
 
   return (
@@ -1094,10 +1109,27 @@ export function DangerConfirmModal({
           tint="dark"
           style={StyleSheet.absoluteFill}
         />
-        <View style={[StyleSheet.absoluteFill, dangerStyles.backdropTint]} pointerEvents="none" />
+        <View
+          style={[
+            StyleSheet.absoluteFill,
+            dangerStyles.backdropTint,
+            { backgroundColor: isCyborg ? 'rgba(5, 8, 20, 0.72)' : 'rgba(4, 5, 8, 0.80)' },
+          ]}
+          pointerEvents="none"
+        />
 
         {/* Ortadaki Silme Onay Panosu Kartı */}
-        <Pressable style={dangerStyles.card} onPress={(e) => e.stopPropagation()}>
+        <Pressable
+          style={[
+            dangerStyles.card,
+            {
+              backgroundColor: isCyborg ? '#0F1528' : theme.surface,
+              shadowColor: isCyborg ? '#EF4444' : '#000000',
+              shadowOpacity: isCyborg ? 0.28 : 0.55,
+            },
+          ]}
+          onPress={(e) => e.stopPropagation()}
+        >
           {/* Üst Kısım: Kırmızı İkon Kutusu + Başlık & Alt Başlık */}
           <View style={dangerStyles.headerRow}>
             <View style={dangerStyles.iconBox}>
@@ -1142,7 +1174,11 @@ export function DangerConfirmModal({
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={[dangerStyles.confirmBtn, busy && dangerStyles.btnDisabled]}
+              style={[
+                dangerStyles.confirmBtn,
+                !isCyborg && { shadowOpacity: 0 },
+                busy && dangerStyles.btnDisabled,
+              ]}
               onPress={onConfirm}
               disabled={busy}
               activeOpacity={0.78}
@@ -1333,6 +1369,8 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
+  const { theme, isCyborg } = useAppTheme();
+
   if (!visible) return null;
 
   const resolvedTone = confirmTone ?? (destructive ? 'destructive' : 'default');
@@ -1349,7 +1387,15 @@ export function ConfirmDialog({
       <TouchableWithoutFeedback onPress={busy ? undefined : onCancel}>
         <View style={confirmDialogStyles.overlay}>
           <TouchableWithoutFeedback>
-            <View style={confirmDialogStyles.content}>
+            <View
+              style={[
+                confirmDialogStyles.content,
+                {
+                  backgroundColor: isCyborg ? '#0F1528' : theme.surface,
+                  borderColor: isCyborg ? 'rgba(139, 92, 246, 0.35)' : theme.borderStrong,
+                },
+              ]}
+            >
               <Text style={confirmDialogStyles.title}>{title}</Text>
               <Text style={confirmDialogStyles.message}>{message}</Text>
 
@@ -1369,7 +1415,7 @@ export function ConfirmDialog({
                     isDestructive
                       ? confirmDialogStyles.destructiveButton
                       : isSuccess
-                        ? confirmDialogStyles.successButton
+                        ? [confirmDialogStyles.successButton, !isCyborg && { shadowOpacity: 0 }]
                         : confirmDialogStyles.confirmButton,
                   ]}
                   onPress={onConfirm}
@@ -1539,6 +1585,8 @@ export function FinishWorkoutDialog({
   onConfirm,
   onCancel,
 }: FinishWorkoutDialogProps) {
+  const { theme, isCyborg } = useAppTheme();
+
   if (!visible) return null;
 
   const displayDate = workoutDate?.trim() || formatFallbackDotDate();
@@ -1553,7 +1601,15 @@ export function FinishWorkoutDialog({
       <TouchableWithoutFeedback onPress={isSaving ? undefined : onCancel}>
         <View style={finishDialogStyles.overlay}>
           <TouchableWithoutFeedback>
-            <View style={finishDialogStyles.content}>
+            <View
+              style={[
+                finishDialogStyles.content,
+                {
+                  backgroundColor: isCyborg ? '#0F1528' : theme.surface,
+                  borderColor: isCyborg ? 'rgba(139, 92, 246, 0.35)' : theme.borderStrong,
+                },
+              ]}
+            >
               {/* Başlık & Statik Tarih */}
               <View style={finishDialogStyles.header}>
                 <Text style={finishDialogStyles.title}>
@@ -1902,6 +1958,8 @@ function NeonNoticeModal({
   cancelLabel?: string;
   inlineOverlay?: boolean;
 }) {
+  const { theme: appTheme, isCyborg } = useAppTheme();
+
   if (!visible) return null;
 
   const handlePressAction = () => {
@@ -1924,7 +1982,7 @@ function NeonNoticeModal({
         style={[
           neonNoticeStyles.card,
           {
-            backgroundColor: theme.cardBg ?? '#0D111E',
+            backgroundColor: isCyborg ? (theme.cardBg ?? '#0D111E') : appTheme.surface,
             borderColor: theme.cardBorderColor,
           },
         ]}
@@ -2438,6 +2496,8 @@ export function AccountDeletedModal({
   message = 'Hesabınız, antrenman geçmişiniz ve tüm kişisel verileriniz kalıcı olarak silindi.',
   onConfirm,
 }: AccountDeletedModalProps) {
+  const { theme, isCyborg } = useAppTheme();
+
   if (!visible) return null;
 
   return (
@@ -2449,7 +2509,13 @@ export function AccountDeletedModal({
       statusBarTranslucent
     >
       <Pressable style={accountDeletedStyles.overlay} onPress={onConfirm}>
-        <Pressable style={accountDeletedStyles.card} onPress={(e) => e.stopPropagation()}>
+        <Pressable
+          style={[
+            accountDeletedStyles.card,
+            { backgroundColor: isCyborg ? '#0F0A14' : theme.surface },
+          ]}
+          onPress={(e) => e.stopPropagation()}
+        >
           <View style={accountDeletedStyles.iconCircle}>
             <DeleteTrashIcon size={26} color="#FB7185" />
           </View>

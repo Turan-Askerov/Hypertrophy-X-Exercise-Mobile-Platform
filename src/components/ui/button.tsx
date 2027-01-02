@@ -8,6 +8,8 @@ import {
   ViewStyle,
 } from 'react-native';
 
+import { useAppTheme } from '@/providers/theme-provider';
+
 export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'outline';
 
 type Props = {
@@ -31,25 +33,26 @@ export function Button({
   style,
   rightIcon,
 }: Props) {
+  const { theme, isCyborg } = useAppTheme();
   const inactive = disabled || loading;
   const label = title ?? (typeof children === 'string' ? children : null);
 
   const variantStyle =
     variant === 'secondary'
-      ? styles.secondary
+      ? [styles.secondary, !isCyborg && { backgroundColor: theme.surface, borderColor: theme.border }]
       : variant === 'danger'
       ? styles.danger
       : variant === 'outline'
-      ? styles.outline
+      ? [styles.outline, !isCyborg && { borderColor: theme.primaryLight }]
       : styles.primary;
 
   const textColor =
     variant === 'primary'
       ? '#FFFFFF'
       : variant === 'outline'
-      ? '#C084FC'
+      ? theme.primaryLight
       : variant === 'secondary'
-      ? '#F8FAFC'
+      ? theme.text
       : variant === 'danger'
       ? '#FF7898'
       : '#FFFFFF';
@@ -63,7 +66,13 @@ export function Button({
       style={({ pressed }) => [
         styles.button,
         variantStyle,
-        inactive && styles.inactive,
+        inactive && [
+          styles.inactive,
+          !isCyborg && {
+            backgroundColor: theme.surfaceElevated,
+            borderColor: theme.surfaceElevated,
+          },
+        ],
         pressed && styles.pressed,
         style,
       ]}

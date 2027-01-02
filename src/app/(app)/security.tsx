@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
@@ -22,50 +22,10 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { TopNeonToast, type TopNeonToastTone } from '@/components/ui/top-neon-toast';
 import { useUser } from '@/hooks/use-user';
+import { buildSubScreenColors, type SubScreenColors } from '@/lib/app-theme';
 import { formatLocalTimestampTrDate } from '@/lib/rpe';
 import { getUserErrorInfo } from '@/lib/user-error';
-
-// ─── Renk Token'ları (Cyber Dark Paleti) ───
-const colors = {
-  background: '#080B14',
-  cardBg: '#101524',
-  cardBgInner: '#0C101C',
-  itemBg: '#121829',
-  cardBorder: 'rgba(255, 255, 255, 0.08)',
-  cardBorderHover: 'rgba(139, 92, 246, 0.35)',
-  text: '#F8FAFC',
-  textMuted: '#94A3B8',
-  textDim: '#64748B',
-
-  // Mor / Violet
-  purple: '#8B5CF6',
-  purpleLight: '#C084FC',
-  purpleBg: 'rgba(139, 92, 246, 0.12)',
-  purpleBorder: 'rgba(139, 92, 246, 0.28)',
-
-  // Zümrüt Yeşili (Güvenlik / Başarı)
-  emerald: '#10B981',
-  emeraldLight: '#34D399',
-  emeraldBg: 'rgba(16, 185, 129, 0.12)',
-  emeraldBorder: 'rgba(16, 185, 129, 0.28)',
-
-  // Cyan (E-posta)
-  cyan: '#38BDF8',
-  cyanLight: '#7DD3FC',
-  cyanBg: 'rgba(56, 189, 248, 0.12)',
-  cyanBorder: 'rgba(56, 189, 248, 0.28)',
-
-  // Amber (Şifre)
-  amber: '#F59E0B',
-  amberLight: '#FBBF24',
-  amberBg: 'rgba(245, 158, 11, 0.12)',
-  amberBorder: 'rgba(245, 158, 11, 0.28)',
-
-  // Rose / Kırmızı
-  rose: '#FB7185',
-  roseBg: 'rgba(251, 113, 133, 0.12)',
-  roseBorder: 'rgba(251, 113, 133, 0.28)',
-};
+import { useAppTheme } from '@/providers/theme-provider';
 
 // ─── SVG İkonları ───
 function BackIcon({ color = '#F8FAFC', size = 20 }: { color?: string; size?: number }) {
@@ -76,7 +36,7 @@ function BackIcon({ color = '#F8FAFC', size = 20 }: { color?: string; size?: num
   );
 }
 
-function ShieldCheckIcon({ color = colors.emeraldLight, size = 24 }: { color?: string; size?: number }) {
+function ShieldCheckIcon({ color = '#34D399', size = 24 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -89,7 +49,7 @@ function ShieldCheckIcon({ color = colors.emeraldLight, size = 24 }: { color?: s
   );
 }
 
-function MailIcon({ color = colors.cyan, size = 20 }: { color?: string; size?: number }) {
+function MailIcon({ color = '#38BDF8', size = 20 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -102,7 +62,7 @@ function MailIcon({ color = colors.cyan, size = 20 }: { color?: string; size?: n
   );
 }
 
-function KeyIcon({ color = colors.amber, size = 20 }: { color?: string; size?: number }) {
+function KeyIcon({ color = '#F59E0B', size = 20 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -115,7 +75,7 @@ function KeyIcon({ color = colors.amber, size = 20 }: { color?: string; size?: n
   );
 }
 
-function EyeIcon({ color = colors.textDim, size = 18 }: { color?: string; size?: number }) {
+function EyeIcon({ color = '#64748B', size = 18 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -134,7 +94,7 @@ function EyeIcon({ color = colors.textDim, size = 18 }: { color?: string; size?:
   );
 }
 
-function EyeOffIcon({ color = colors.textDim, size = 18 }: { color?: string; size?: number }) {
+function EyeOffIcon({ color = '#64748B', size = 18 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -147,7 +107,7 @@ function EyeOffIcon({ color = colors.textDim, size = 18 }: { color?: string; siz
   );
 }
 
-function CheckBadgeIcon({ color = colors.emeraldLight, size = 16 }: { color?: string; size?: number }) {
+function CheckBadgeIcon({ color = '#34D399', size = 16 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill={color}>
       <Path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z" />
@@ -208,6 +168,9 @@ function isValidEmailAddress(raw: string): boolean {
 
 export default function SecurityScreen() {
   const router = useRouter();
+  const { theme } = useAppTheme();
+  const colors = useMemo(() => buildSubScreenColors(theme), [theme]);
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const {
     user,
     refetch,
@@ -557,7 +520,7 @@ export default function SecurityScreen() {
           activeOpacity={0.7}
           hitSlop={10}
         >
-          <BackIcon size={20} color="#F8FAFC" />
+          <BackIcon size={20} color={colors.text} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Hesap ve Güvenlik</Text>
         <View style={styles.headerPlaceholder} />
@@ -700,7 +663,7 @@ export default function SecurityScreen() {
                       trimmedNewEmail.length > 0 &&
                         (isNewEmailValid && !isSameAsCurrentEmail
                           ? { borderColor: colors.cyanBorder }
-                          : { borderColor: colors.rose }),
+                          : { borderColor: colors.roseLight }),
                     ]}
                     placeholder="ornek@gmail.com"
                     placeholderTextColor={colors.textDim}
@@ -838,7 +801,11 @@ export default function SecurityScreen() {
                   onPress={() => setShowOldPass(!showOldPass)}
                   hitSlop={10}
                 >
-                  {showOldPass ? <EyeOffIcon size={18} /> : <EyeIcon size={18} />}
+                  {showOldPass ? (
+                    <EyeOffIcon size={18} color={colors.textDim} />
+                  ) : (
+                    <EyeIcon size={18} color={colors.textDim} />
+                  )}
                 </TouchableOpacity>
               </View>
             </View>
@@ -864,7 +831,11 @@ export default function SecurityScreen() {
                   onPress={() => setShowNewPass(!showNewPass)}
                   hitSlop={10}
                 >
-                  {showNewPass ? <EyeOffIcon size={18} /> : <EyeIcon size={18} />}
+                  {showNewPass ? (
+                    <EyeOffIcon size={18} color={colors.textDim} />
+                  ) : (
+                    <EyeIcon size={18} color={colors.textDim} />
+                  )}
                 </TouchableOpacity>
               </View>
             </View>
@@ -1006,7 +977,8 @@ export default function SecurityScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: SubScreenColors) {
+  return StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: colors.background,
@@ -1018,22 +990,22 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.05)',
+    borderBottomColor: colors.divider,
   },
   headerCircleBtn: {
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    backgroundColor: colors.subtleFill,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: colors.cardBorder,
   },
   headerTitle: {
     fontSize: 18,
     fontWeight: '800',
-    color: '#F8FAFC',
+    color: colors.text,
     letterSpacing: 0.3,
   },
   headerPlaceholder: {
@@ -1285,7 +1257,7 @@ const styles = StyleSheet.create({
   emailValidationHint: {
     fontSize: 11.5,
     fontWeight: '600',
-    color: colors.rose,
+    color: colors.roseLight,
     marginTop: 2,
     paddingHorizontal: 2,
   },
@@ -1393,10 +1365,10 @@ const styles = StyleSheet.create({
   },
   otpModalCard: {
     width: '100%',
-    backgroundColor: '#0C101C',
+    backgroundColor: colors.isCyborg ? '#0C101C' : colors.modalSheetBg,
     borderRadius: 22,
     borderWidth: 1.5,
-    borderColor: 'rgba(139, 92, 246, 0.42)',
+    borderColor: colors.isCyborg ? 'rgba(139, 92, 246, 0.42)' : colors.cardBorderHover,
     paddingHorizontal: 20,
     paddingTop: 22,
     paddingBottom: 18,
@@ -1492,4 +1464,5 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: colors.emeraldLight,
   },
-});
+  });
+}

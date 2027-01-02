@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
@@ -16,19 +16,11 @@ import { useRouter } from 'expo-router';
 import Svg, { Circle, Path } from 'react-native-svg';
 
 import { supportApi } from '@/api/support';
+import { buildSubScreenColors, type SubScreenColors } from '@/lib/app-theme';
 import { useFeedback } from '@/providers/feedback-provider';
+import { useAppTheme } from '@/providers/theme-provider';
 
-const C = {
-  bg: '#080B14',
-  cardBg: '#101524',
-  inputBg: '#0C101C',
-  border: 'rgba(255, 255, 255, 0.08)',
-  text: '#F8FAFC',
-  muted: '#94A3B8',
-  dim: '#64748B',
-};
-
-export function BackIcon({ color = C.text, size = 20 }: { color?: string; size?: number }) {
+export function BackIcon({ color = '#F8FAFC', size = 20 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M15 19l-7-7 7-7" />
@@ -102,6 +94,9 @@ export function SupportMessageScreen({
 }: SupportMessageScreenProps) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { theme } = useAppTheme();
+  const C = useMemo(() => buildSubScreenColors(theme), [theme]);
+  const styles = useMemo(() => createStyles(C), [C]);
   const { showToast, showErrorNotice } = useFeedback();
 
   const [selectedTopic, setSelectedTopic] = useState<string | null>(null);
@@ -316,7 +311,8 @@ export function SupportMessageScreen({
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(C: SubScreenColors) {
+  return StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: C.bg,
@@ -331,13 +327,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.05)',
+    borderBottomColor: C.divider,
   },
   headerCircleBtn: {
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    backgroundColor: C.subtleFill,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
@@ -421,7 +417,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     paddingTop: 8,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.05)',
+    borderTopColor: C.divider,
   },
   charCounterText: {
     fontSize: 11.5,
@@ -434,7 +430,7 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
     backgroundColor: C.bg,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.05)',
+    borderTopColor: C.divider,
   },
   submitBtn: {
     height: 48,
@@ -451,4 +447,5 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0.2,
   },
-});
+  });
+}

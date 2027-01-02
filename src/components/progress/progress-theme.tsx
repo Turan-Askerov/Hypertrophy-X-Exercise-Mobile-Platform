@@ -4,6 +4,10 @@ import Svg, { Circle, Defs, Line, LinearGradient, Path, Rect, Stop } from 'react
 
 import { ExerciseThumbnail } from '@/components/workout/exercise-thumbnail';
 import { getExerciseMedia } from '@/lib/exercise-media';
+import {
+  PROGRESS_PICKER_GROUP_ORDER,
+  type ProgressExerciseOption,
+} from '@/lib/progress-exercise-picker';
 import type { ImprovementCardData } from '@/lib/progress-chart';
 
 export const C = {
@@ -23,16 +27,8 @@ export const C = {
   danger: '#FF7898',
 } as const;
 
-export const PROGRESS_GROUP_ORDER = [
-  'Göğüs',
-  'Sırt',
-  'Omuz',
-  'Kol',
-  'Bacak',
-  'Rotatorlar',
-  'Core',
-  'Diğer',
-] as const;
+export const PROGRESS_GROUP_ORDER = PROGRESS_PICKER_GROUP_ORDER;
+export type { ProgressExerciseOption };
 
 const MUSCLE_ALIASES: Record<string, string> = {
   Chest: 'Göğüs',
@@ -69,18 +65,6 @@ export function getProgressMuscleGroup(rawMuscle?: string, rawGroup?: string): s
   const raw = String(rawMuscle || rawGroup || 'Diğer').trim();
   return MUSCLE_ALIASES[raw] || raw || 'Diğer';
 }
-
-export type ProgressExerciseOption = {
-  id: string;
-  name: string;
-  muscle: string;
-  group: string;
-  bw: boolean;
-  weighted: boolean;
-  nameLower: string;
-  muscleLower: string;
-  groupLower: string;
-};
 
 // ─── Yardımcı SVG İkonlar ───
 

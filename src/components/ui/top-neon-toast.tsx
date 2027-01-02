@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Line, Path } from 'react-native-svg';
 
 import { safeEntering, safeExiting } from '@/lib/motion';
+import { useAppTheme } from '@/providers/theme-provider';
 
 export type TopNeonToastTone = 'success' | 'error' | 'warning' | 'info';
 
@@ -94,6 +95,7 @@ export function TopNeonToast({
 }: TopNeonToastProps) {
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
+  const { isCyborg } = useAppTheme();
 
   if (!visible || !message) return null;
 
@@ -107,7 +109,11 @@ export function TopNeonToast({
       pointerEvents="box-none"
     >
       <Pressable
-        style={[styles.banner, cfg.banner]}
+        style={[
+          styles.banner,
+          cfg.banner,
+          !isCyborg && { backgroundColor: 'rgba(18, 19, 24, 0.97)' },
+        ]}
         onPress={onDismiss}
       >
         <View style={[styles.iconCircle, cfg.circle]}>

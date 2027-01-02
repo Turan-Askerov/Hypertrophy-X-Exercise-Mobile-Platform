@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 
 import { getExerciseMedia } from '@/lib/exercise-media';
+import { useAppTheme } from '@/providers/theme-provider';
 import type { Exercise } from '@/types/exercise';
 
 import { useExerciseDemo } from './exercise-demo-context';
@@ -32,6 +33,7 @@ export const ExerciseThumbnail = memo(function ExerciseThumbnail({
   style,
 }: ExerciseThumbnailProps) {
   const { openExerciseDemo } = useExerciseDemo();
+  const { theme, isCyborg } = useAppTheme();
   const media = getExerciseMedia(exerciseId, exerciseName);
 
   const handlePress = useCallback(
@@ -48,6 +50,10 @@ export const ExerciseThumbnail = memo(function ExerciseThumbnail({
 
   const frameStyle = [
     styles.frame,
+    !isCyborg && {
+      backgroundColor: theme.surfaceInner,
+      borderColor: theme.borderStrong,
+    },
     {
       width: size,
       height: size,
@@ -63,7 +69,14 @@ export const ExerciseThumbnail = memo(function ExerciseThumbnail({
 
   return (
     <TouchableOpacity
-      style={[frameStyle, styles.frameWithMedia]}
+      style={[
+        frameStyle,
+        styles.frameWithMedia,
+        !isCyborg && {
+          backgroundColor: theme.itemBg,
+          borderColor: borderColor ?? theme.borderStrong,
+        },
+      ]}
       onPress={handlePress}
       activeOpacity={0.8}
       hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}

@@ -39,60 +39,14 @@ import { useExercises } from '@/hooks/use-exercises';
 import { useUser } from '@/hooks/use-user';
 import { useWorkouts } from '@/hooks/use-workouts';
 import { useFeedback } from '@/providers/feedback-provider';
+import { useAppTheme } from '@/providers/theme-provider';
+import { buildSubScreenColors, type SubScreenColors } from '@/lib/app-theme';
 import { calculateRpgState } from '@/lib/rpg';
 import { formatTrDate } from '@/lib/rpe';
 import { getUserErrorInfo, getUserErrorMessage } from '@/lib/user-error';
 
-// ─── Renk Token'ları (Geçmiş & Beslenme Sayfaları ile Birebir Uyumlu Cyber Dark) ───
-const colors = {
-  background: '#080B14',
-  cardBg: '#101524',
-  cardBgInner: '#0C101C',
-  itemBg: '#121829',
-  cardBorder: 'rgba(255, 255, 255, 0.08)',
-  cardBorderHover: 'rgba(139, 92, 246, 0.35)',
-  text: '#F8FAFC',
-  textMuted: '#94A3B8',
-  textDim: '#64748B',
-
-  // Mor / Vurgu (Cyber Dark / Neon Violet)
-  purple: '#8B5CF6',
-  purpleLight: '#C084FC',
-  purpleDark: '#7C3AED',
-  purpleBg: 'rgba(139, 92, 246, 0.14)',
-  purpleBorder: 'rgba(139, 92, 246, 0.35)',
-
-  // Ağırlık / Başarı (Yeşil / Emerald)
-  emerald: '#10B981',
-  emeraldLight: '#34D399',
-  emeraldBg: 'rgba(16, 185, 129, 0.14)',
-  emeraldBorder: 'rgba(16, 185, 129, 0.35)',
-
-  // RIR / Rozet (Amber / Turuncu)
-  amber: '#F59E0B',
-  amberLight: '#FBBF24',
-  amberBg: 'rgba(245, 158, 11, 0.12)',
-  amberBorder: 'rgba(245, 158, 11, 0.3)',
-
-  // Cyan / Tekrar
-  cyan: '#38BDF8',
-  cyanBg: 'rgba(56, 189, 248, 0.12)',
-  cyanBorder: 'rgba(56, 189, 248, 0.3)',
-
-  // Rose / Pembe
-  rose: '#FB7185',
-  roseBg: 'rgba(251, 113, 133, 0.12)',
-  roseBorder: 'rgba(251, 113, 133, 0.3)',
-
-  // Hata / Eylemler
-  danger: '#EF4444',
-  dangerBg: 'rgba(239, 68, 68, 0.12)',
-  dangerBorder: 'rgba(239, 68, 68, 0.35)',
-
-  // Modal Sheet
-  modalSheetBg: '#0F1424',
-  modalHandle: '#334155',
-};
+type ProfileColors = SubScreenColors;
+type ProfileStyles = ReturnType<typeof createProfileStyles>;
 
 // ─── Ayar Satırı Bileşeni (Görseldeki Yuvarlatılmış Pill Tasarımı) ───
 
@@ -104,6 +58,7 @@ type SettingItemProps = {
   onPress?: () => void;
   destructive?: boolean;
   rightElement?: React.ReactNode;
+  styles: ProfileStyles;
 };
 
 const SettingItem = React.memo(function SettingItem({
@@ -114,6 +69,7 @@ const SettingItem = React.memo(function SettingItem({
   onPress,
   destructive = false,
   rightElement,
+  styles,
 }: SettingItemProps) {
   return (
     <TouchableOpacity
@@ -158,6 +114,9 @@ const SettingItem = React.memo(function SettingItem({
 
 export default function ProfileScreen() {
   const router = useRouter();
+  const { themeId, themeLabel, theme, isCyborg, setThemeId } = useAppTheme();
+  const colors = useMemo(() => buildSubScreenColors(theme), [theme]);
+  const styles = useMemo(() => createProfileStyles(colors), [colors]);
   const { signOut, state: authState } = useAuth();
   const { workouts } = useWorkouts();
   const { exercises: catalogExercises } = useExercises();
@@ -175,7 +134,6 @@ export default function ProfileScreen() {
   // Tercih Durumları
   const [weightUnit, setWeightUnit] = useState<'kg' | 'lbs'>('kg');
   const [bodyMeasurementUnit, setBodyMeasurementUnit] = useState<'cm' | 'in'>('cm');
-  const [themeMode, setThemeMode] = useState<'Koyu' | 'Açık' | 'Sistem'>('Koyu');
   const [language, setLanguage] = useState<'Türkçe' | 'English'>('Türkçe');
 
   // Antrenman Tercihleri
@@ -797,7 +755,7 @@ export default function ProfileScreen() {
                 activeOpacity={0.7}
                 accessibilityLabel="Bu Hafta Antrenman Seansları"
               >
-                <Feather name="calendar" size={20} color="#C084FC" />
+                <Feather name="calendar" size={20} color={colors.purpleLight} />
                 <Text style={styles.monthlySummaryStatLabel}>Bu Hafta</Text>
                 <View style={styles.monthlySummaryValWrap}>
                   <Text style={styles.monthlySummaryStatNumber}>{workoutStats.thisWeekCount}</Text>
@@ -814,7 +772,7 @@ export default function ProfileScreen() {
                 activeOpacity={0.7}
                 accessibilityLabel="Antrenman Devamlılık Oranı"
               >
-                <Feather name="zap" size={20} color="#34D399" />
+                <Feather name="zap" size={20} color={colors.emeraldLight} />
                 <Text style={styles.monthlySummaryStatLabel}>Devamlılık</Text>
                 <View style={styles.monthlySummaryValWrap}>
                   <Text style={styles.monthlySummaryStatNumber}>%{workoutStats.consistencyRate}</Text>
@@ -830,7 +788,7 @@ export default function ProfileScreen() {
                 activeOpacity={0.7}
                 accessibilityLabel="Toplam Antrenman Seansları"
               >
-                <Feather name="trending-up" size={20} color="#C084FC" />
+                <Feather name="trending-up" size={20} color={colors.purpleLight} />
                 <Text style={styles.monthlySummaryStatLabel}>Toplam</Text>
                 <View style={styles.monthlySummaryValWrap}>
                   <Text style={styles.monthlySummaryStatNumber}>{workoutStats.totalCount}</Text>
@@ -847,11 +805,13 @@ export default function ProfileScreen() {
         <Text style={styles.sectionTitle}>Hesap</Text>
         <View style={styles.groupCard}>
           <SettingItem
+            styles={styles}
             icon={<Feather name="user" size={19} color={colors.purpleLight} />}
             title="Kişisel Bilgiler"
             onPress={() => router.push('/(app)/personal-info' as any)}
           />
           <SettingItem
+            styles={styles}
             icon={<Feather name="shield" size={19} color={colors.emeraldLight} />}
             title="Hesap ve Güvenlik"
             onPress={() => router.push('/(app)/security' as any)}
@@ -864,12 +824,14 @@ export default function ProfileScreen() {
         <Text style={styles.sectionTitle}>Bildirimler</Text>
         <View style={styles.groupCard}>
           <SettingItem
+            styles={styles}
             icon={<Feather name="bell" size={19} color={colors.purpleLight} />}
             title="Bildirimler"
             subtitle="Aylık rapor ve e-posta bildirim tercihleri"
             onPress={() => router.push('/(app)/notifications' as any)}
           />
           <SettingItem
+            styles={styles}
             icon={<Feather name="volume-2" size={19} color={colors.emeraldLight} />}
             title="Sesler"
             subtitle="Dinlenme sayacı ses efektleri"
@@ -889,18 +851,21 @@ export default function ProfileScreen() {
         <Text style={styles.sectionTitle}>Tercihler</Text>
         <View style={styles.groupCard}>
           <SettingItem
+            styles={styles}
             icon={<Feather name="sliders" size={19} color={colors.cyan} />}
             title="Antrenman Tercihleri"
             subtitle="Kayıtlı salonlar, hareketler ve ekipmanlar"
             onPress={() => router.push('/(app)/workout-preferences' as any)}
           />
           <SettingItem
+            styles={styles}
             icon={<Feather name="activity" size={19} color={colors.emeraldLight} />}
             title="Uzman Sistemi & Analiz"
             subtitle="Kas ağrısı (DOMS), sakatlık durumu ve önerilen split"
             onPress={() => router.push('/(app)/analyze' as any)}
           />
           <SettingItem
+            styles={styles}
             icon={<Feather name="bar-chart-2" size={19} color={colors.purpleLight} />}
             title="Birimler"
             subtitle="Ağırlık ve vücut ölçüleri"
@@ -908,6 +873,7 @@ export default function ProfileScreen() {
             onPress={() => setActiveModal('units')}
           />
           <SettingItem
+            styles={styles}
             icon={<Feather name="globe" size={19} color={colors.cyan} />}
             title="Dil"
             subtitle="Uygulama arayüz dili"
@@ -915,10 +881,17 @@ export default function ProfileScreen() {
             onPress={() => setActiveModal('language')}
           />
           <SettingItem
-            icon={<Feather name="moon" size={19} color={colors.amberLight} />}
+            styles={styles}
+            icon={
+              <Feather
+                name={isCyborg ? 'cpu' : 'moon'}
+                size={19}
+                color={isCyborg ? colors.purpleLight : colors.amberLight}
+              />
+            }
             title="Tema"
             subtitle="Arayüz renk teması"
-            valueBadge={themeMode}
+            valueBadge={themeLabel}
             onPress={() => setActiveModal('theme')}
           />
         </View>
@@ -929,12 +902,14 @@ export default function ProfileScreen() {
         <Text style={styles.sectionTitle}>Yardım ve Destek</Text>
         <View style={styles.groupCard}>
           <SettingItem
+            styles={styles}
             icon={<Feather name="mail" size={19} color={colors.purpleLight} />}
             title="Bize Ulaşın"
             subtitle="Destek ekibi ve iletişim"
             onPress={() => router.push('/(app)/contact' as any)}
           />
           <SettingItem
+            styles={styles}
             icon={<Feather name="shield" size={19} color={colors.cyan} />}
             title="Gizlilik Politikası"
             subtitle="Veri güvenliği ve gizlilik bildirimi"
@@ -948,6 +923,7 @@ export default function ProfileScreen() {
             }}
           />
           <SettingItem
+            styles={styles}
             icon={<Feather name="info" size={19} color={colors.textDim} />}
             title="Hakkında"
             subtitle="Hypertrophy-X v4.0.0 · Gizlilik & Şartlar"
@@ -961,12 +937,14 @@ export default function ProfileScreen() {
         <Text style={styles.sectionTitle}>Oturum</Text>
         <View style={styles.groupCard}>
           <SettingItem
+            styles={styles}
             icon={<Feather name="log-out" size={19} color={colors.amberLight} />}
             title="Oturumu Kapat"
             subtitle="Bu cihazdaki sporcu oturumunu sonlandır"
             onPress={() => setLogoutConfirmVisible(true)}
           />
           <SettingItem
+            styles={styles}
             icon={<Feather name="trash-2" size={19} color={colors.rose} />}
             title="Hesabı Kalıcı Olarak Sil"
             subtitle="Tüm verilerinizi ve geçmişinizi kalıcı olarak siler"
@@ -1043,8 +1021,8 @@ export default function ProfileScreen() {
         <ThemeBottomSheetModal
           visible
           onClose={() => setActiveModal(null)}
-          currentTheme={themeMode}
-          onSelectTheme={(theme) => setThemeMode(theme)}
+          currentTheme={themeId}
+          onSelectTheme={setThemeId}
         />
       ) : null}
 
@@ -1115,7 +1093,7 @@ export default function ProfileScreen() {
                             ? '#F59E0B'
                             : passwordFeedback.type === 'checking' || isVerifyingPassword
                             ? colors.purpleLight
-                            : 'rgba(139, 92, 246, 0.35)',
+                            : colors.purpleBorder,
                       },
                     ]}
                     placeholder="Mevcut Şifreniz"
@@ -1208,7 +1186,7 @@ export default function ProfileScreen() {
                     }
                   >
                     {isRequestingDeleteAccount || isVerifyingPassword ? (
-                      <ActivityIndicator size="small" color="#C084FC" />
+                      <ActivityIndicator size="small" color={colors.purpleLight} />
                     ) : (
                       <Text style={styles.neonPurpleBtnText} numberOfLines={1}>
                         Doğrulama Kodu Al
@@ -1234,7 +1212,7 @@ export default function ProfileScreen() {
                       borderColor:
                         deleteOtpCode.trim().length === 6
                           ? colors.emeraldLight
-                          : 'rgba(139, 92, 246, 0.35)',
+                          : colors.purpleBorder,
                       textAlign: 'center',
                       fontSize: 22,
                       fontWeight: '800',
@@ -1367,7 +1345,8 @@ export default function ProfileScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function createProfileStyles(colors: ProfileColors) {
+  return StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: colors.background,
@@ -1386,7 +1365,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    backgroundColor: colors.subtleFill,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
@@ -1499,7 +1478,7 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     padding: 14,
     borderWidth: 1,
-    borderColor: colors.purpleBorder,
+    borderColor: colors.isCyborg ? colors.purpleBorder : colors.cardBorder,
     gap: 10,
   },
   rpgTopRow: {
@@ -1578,7 +1557,7 @@ const styles = StyleSheet.create({
   },
   rpgProgressBarTrack: {
     height: 8,
-    backgroundColor: '#1E2538',
+    backgroundColor: colors.trackBg,
     borderRadius: 4,
     overflow: 'hidden',
   },
@@ -1612,7 +1591,7 @@ const styles = StyleSheet.create({
     marginTop: 18,
     paddingTop: 16,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.08)',
+    borderTopColor: colors.cardBorder,
   },
   monthlySummaryTitle: {
     fontSize: 13,
@@ -1655,7 +1634,7 @@ const styles = StyleSheet.create({
   monthlySummaryDivider: {
     width: 1,
     height: 42,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: colors.cardBorder,
   },
 
   // ─── AYAR KARTLARI & PILL BİLEŞENLERİ ───
@@ -1684,7 +1663,7 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     paddingHorizontal: 16,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.05)',
+    borderColor: colors.divider,
   },
   destructiveItemContainer: {
     backgroundColor: colors.dangerBg,
@@ -1700,7 +1679,7 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    backgroundColor: colors.subtleFill,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1759,7 +1738,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0, 0, 0, 0.75)',
   },
   modalSheet: {
-    backgroundColor: '#0C101C',
+    backgroundColor: colors.modalSheetBg,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     paddingHorizontal: 20,
@@ -1770,11 +1749,11 @@ const styles = StyleSheet.create({
     borderLeftWidth: 1.5,
     borderRightWidth: 1.5,
     borderBottomWidth: 0,
-    borderColor: 'rgba(139, 92, 246, 0.35)',
-    borderTopColor: colors.purpleLight,
-    shadowColor: colors.purple,
+    borderColor: colors.sheetSideBorder,
+    borderTopColor: colors.sheetTopBorder,
+    shadowColor: colors.sheetShadowColor,
     shadowOffset: { width: 0, height: -6 },
-    shadowOpacity: 0.35,
+    shadowOpacity: colors.sheetShadowOpacity,
     shadowRadius: 16,
     elevation: 20,
   },
@@ -1784,10 +1763,10 @@ const styles = StyleSheet.create({
     left: -1.5,
     right: -1.5,
     height: 1000,
-    backgroundColor: '#0C101C',
+    backgroundColor: colors.modalSheetBg,
     borderLeftWidth: 1.5,
     borderRightWidth: 1.5,
-    borderColor: 'rgba(139, 92, 246, 0.35)',
+    borderColor: colors.sheetSideBorder,
     borderTopWidth: 0,
     borderBottomWidth: 0,
   },
@@ -1795,9 +1774,9 @@ const styles = StyleSheet.create({
     width: 44,
     height: 4,
     borderRadius: 2,
-    backgroundColor: colors.purpleLight,
-    shadowColor: colors.purpleLight,
-    shadowOpacity: 0.8,
+    backgroundColor: colors.modalHandle,
+    shadowColor: colors.modalHandle,
+    shadowOpacity: colors.handleGlowOpacity,
     shadowRadius: 6,
     alignSelf: 'center',
     marginBottom: 14,
@@ -1901,10 +1880,10 @@ const styles = StyleSheet.create({
   deleteDialogCard: {
     width: '100%',
     maxWidth: 360,
-    backgroundColor: '#0C101C',
+    backgroundColor: colors.isCyborg ? colors.cardBgInner : colors.modalSheetBg,
     borderRadius: 20,
     borderWidth: 1.5,
-    borderColor: 'rgba(139, 92, 246, 0.35)',
+    borderColor: colors.isCyborg ? colors.purpleBorder : colors.cardBorderHover,
     padding: 20,
     gap: 12,
     shadowColor: '#000',
@@ -1922,7 +1901,7 @@ const styles = StyleSheet.create({
   deleteDialogTitle: {
     fontSize: 17,
     fontWeight: '800',
-    color: '#F8FAFC',
+    color: colors.text,
     letterSpacing: -0.2,
   },
   passwordInputContainer: {
@@ -1949,8 +1928,8 @@ const styles = StyleSheet.create({
     height: 44,
     borderRadius: 13,
     borderWidth: 1.2,
-    borderColor: 'rgba(139, 92, 246, 0.45)',
-    backgroundColor: 'rgba(139, 92, 246, 0.12)',
+    borderColor: colors.purpleBorder,
+    backgroundColor: colors.purpleBg,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 8,
@@ -1958,7 +1937,8 @@ const styles = StyleSheet.create({
   neonPurpleBtnText: {
     fontSize: 12.5,
     fontWeight: '800',
-    color: '#C084FC',
+    color: colors.purpleLight,
     letterSpacing: 0.2,
   },
-});
+  });
+}

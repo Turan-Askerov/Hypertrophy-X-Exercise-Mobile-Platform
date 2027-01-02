@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -23,37 +23,11 @@ import * as ImagePicker from 'expo-image-picker';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
 import { supportApi } from '@/api/support';
+import { buildSubScreenColors, type SubScreenColors } from '@/lib/app-theme';
 import { useFeedback } from '@/providers/feedback-provider';
+import { useAppTheme } from '@/providers/theme-provider';
 
-// ─── Renk Sabitleri (Cyber Dark Tasarım Dili) ───
-const colors = {
-  background: '#080B14',
-  cardBg: '#101524',
-  cardBgInner: '#0C101C',
-  itemBg: '#121829',
-  cardBorder: 'rgba(255, 255, 255, 0.08)',
-  text: '#F8FAFC',
-  textMuted: '#94A3B8',
-  textDim: '#64748B',
-
-  // Mor / Neon Violet (Ana Gönder Butonu ve Vurgular)
-  purple: '#8B5CF6',
-  purpleLight: '#C084FC',
-  purpleBg: 'rgba(139, 92, 246, 0.14)',
-  purpleBorder: 'rgba(139, 92, 246, 0.45)',
-  purpleGlow: '#A855F7',
-
-  // Emerald / Yeşil
-  emerald: '#10B981',
-  emeraldLight: '#34D399',
-  emeraldBg: 'rgba(16, 185, 129, 0.14)',
-  emeraldBorder: 'rgba(16, 185, 129, 0.35)',
-
-  // Rose / Kırmızı
-  danger: '#EF4444',
-  roseBg: 'rgba(239, 68, 68, 0.14)',
-  roseBorder: 'rgba(239, 68, 68, 0.35)',
-};
+type BugReportDetailsStyles = ReturnType<typeof createStyles>;
 
 // ─── İkon Bileşenleri ───
 function BackIcon({ color = '#F8FAFC', size = 20 }: { color?: string; size?: number }) {
@@ -64,7 +38,7 @@ function BackIcon({ color = '#F8FAFC', size = 20 }: { color?: string; size?: num
   );
 }
 
-function MediaPlusIcon({ color = colors.purpleLight, size = 24 }: { color?: string; size?: number }) {
+function MediaPlusIcon({ color = '#C084FC', size = 24 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Rect x="3" y="3" width="18" height="18" rx="4" stroke={color} strokeWidth="2" strokeDasharray="3 3" />
@@ -73,7 +47,7 @@ function MediaPlusIcon({ color = colors.purpleLight, size = 24 }: { color?: stri
   );
 }
 
-function SendPlaneIcon({ color = colors.purpleLight, size = 18 }: { color?: string; size?: number }) {
+function SendPlaneIcon({ color = '#C084FC', size = 18 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -113,10 +87,12 @@ function RadioOptionItem({
   label,
   selected,
   onPress,
+  styles,
 }: {
   label: string;
   selected: boolean;
   onPress: () => void;
+  styles: BugReportDetailsStyles;
 }) {
   return (
     <TouchableOpacity
@@ -140,6 +116,9 @@ function RadioOptionItem({
 // ─── ANA BİLEŞEN: Hata Raporu Detayları (Adım 2) ───
 export default function BugReportDetailsScreen() {
   const router = useRouter();
+  const { theme } = useAppTheme();
+  const colors = useMemo(() => buildSubScreenColors(theme), [theme]);
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const params = useLocalSearchParams<{ description?: string }>();
   const { showErrorToast, showNotice, showErrorNotice } = useFeedback();
 
@@ -295,7 +274,7 @@ export default function BugReportDetailsScreen() {
           activeOpacity={0.7}
           hitSlop={12}
         >
-          <BackIcon size={22} color="#F8FAFC" />
+          <BackIcon size={22} color={colors.text} />
         </TouchableOpacity>
 
         <Text style={styles.headerTitle}>Hata Raporu</Text>
@@ -376,11 +355,13 @@ export default function BugReportDetailsScreen() {
               <Text style={styles.sectionTitle}>Bir hata mesajı gördünüz mü?</Text>
               <View style={styles.radioGroup}>
                 <RadioOptionItem
+                  styles={styles}
                   label="Evet"
                   selected={errorMessageSeen === 'Evet'}
                   onPress={() => setErrorMessageSeen('Evet')}
                 />
                 <RadioOptionItem
+                  styles={styles}
                   label="Hayır"
                   selected={errorMessageSeen === 'Hayır'}
                   onPress={() => setErrorMessageSeen('Hayır')}
@@ -393,16 +374,19 @@ export default function BugReportDetailsScreen() {
               <Text style={styles.sectionTitle}>Bu daha önce birden fazla kez oldu mu?</Text>
               <View style={styles.radioGroup}>
                 <RadioOptionItem
+                  styles={styles}
                   label="Evet, her zaman oluyor"
                   selected={frequency === 'Evet, her zaman oluyor'}
                   onPress={() => setFrequency('Evet, her zaman oluyor')}
                 />
                 <RadioOptionItem
+                  styles={styles}
                   label="Evet, bazen oluyor"
                   selected={frequency === 'Evet, bazen oluyor'}
                   onPress={() => setFrequency('Evet, bazen oluyor')}
                 />
                 <RadioOptionItem
+                  styles={styles}
                   label="Hayır, ilk kez oluyor"
                   selected={frequency === 'Hayır, ilk kez oluyor'}
                   onPress={() => setFrequency('Hayır, ilk kez oluyor')}
@@ -417,21 +401,25 @@ export default function BugReportDetailsScreen() {
               </Text>
               <View style={styles.radioGroup}>
                 <RadioOptionItem
+                  styles={styles}
                   label="Wi-Fi"
                   selected={connectionType === 'Wi-Fi'}
                   onPress={() => setConnectionType('Wi-Fi')}
                 />
                 <RadioOptionItem
+                  styles={styles}
                   label="Mobil veri"
                   selected={connectionType === 'Mobil veri'}
                   onPress={() => setConnectionType('Mobil veri')}
                 />
                 <RadioOptionItem
+                  styles={styles}
                   label="Wi-Fi veya mobil veriye bağlı değildim"
                   selected={connectionType === 'Wi-Fi veya mobil veriye bağlı değildim'}
                   onPress={() => setConnectionType('Wi-Fi veya mobil veriye bağlı değildim')}
                 />
                 <RadioOptionItem
+                  styles={styles}
                   label="Emin Değilim"
                   selected={connectionType === 'Emin Değilim'}
                   onPress={() => setConnectionType('Emin Değilim')}
@@ -444,16 +432,19 @@ export default function BugReportDetailsScreen() {
               <Text style={styles.sectionTitle}>Uygulamayı kapatıp yeniden açmayı denediniz mi?</Text>
               <View style={styles.radioGroup}>
                 <RadioOptionItem
+                  styles={styles}
                   label="Evet ve sorun çözüldü"
                   selected={restartedApp === 'Evet ve sorun çözüldü'}
                   onPress={() => setRestartedApp('Evet ve sorun çözüldü')}
                 />
                 <RadioOptionItem
+                  styles={styles}
                   label="Evet ve hâlâ bozuk"
                   selected={restartedApp === 'Evet ve hâlâ bozuk'}
                   onPress={() => setRestartedApp('Evet ve hâlâ bozuk')}
                 />
                 <RadioOptionItem
+                  styles={styles}
                   label="Hayır, denemedim"
                   selected={restartedApp === 'Hayır, denemedim'}
                   onPress={() => setRestartedApp('Hayır, denemedim')}
@@ -546,7 +537,8 @@ export default function BugReportDetailsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: SubScreenColors) {
+  return StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: colors.background,
@@ -575,7 +567,7 @@ const styles = StyleSheet.create({
   },
   progressBarTrack: {
     height: 3,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: colors.cardBorder,
     width: '100%',
   },
   progressBarFill: {
@@ -608,8 +600,8 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1.5,
     borderStyle: 'dashed',
-    borderColor: 'rgba(139, 92, 246, 0.4)',
-    backgroundColor: 'rgba(16, 21, 36, 0.5)',
+    borderColor: colors.purpleBorder,
+    backgroundColor: colors.isCyborg ? 'rgba(16, 21, 36, 0.5)' : colors.cardBgInner,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
@@ -655,9 +647,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 8,
-    backgroundColor: colors.roseBg,
+    backgroundColor: colors.dangerBg,
     borderWidth: 1,
-    borderColor: colors.roseBorder,
+    borderColor: colors.dangerBorder,
   },
   mediaRemoveText: {
     fontSize: 12,
@@ -687,7 +679,7 @@ const styles = StyleSheet.create({
   radioLabel: {
     fontSize: 15,
     fontWeight: '500',
-    color: '#CBD5E1',
+    color: colors.isCyborg ? '#CBD5E1' : colors.textMuted,
     flex: 1,
     paddingRight: 12,
   },
@@ -770,10 +762,10 @@ const styles = StyleSheet.create({
   successCard: {
     width: '100%',
     maxWidth: 340,
-    backgroundColor: colors.cardBg,
+    backgroundColor: colors.isCyborg ? colors.cardBg : colors.modalSheetBg,
     borderRadius: 22,
     borderWidth: 1.2,
-    borderColor: colors.purpleBorder,
+    borderColor: colors.isCyborg ? colors.purpleBorder : colors.cardBorderHover,
     padding: 24,
     alignItems: 'center',
   },
@@ -814,4 +806,5 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.purpleLight,
   },
-});
+  });
+}

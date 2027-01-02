@@ -14,7 +14,9 @@ import Svg, { Path } from 'react-native-svg';
 import { useAuth } from '@/auth/auth-provider';
 import { ModernSwitch } from '@/components/ui/modern-switch';
 import { useUser } from '@/hooks/use-user';
+import { buildSubScreenColors, type SubScreenColors } from '@/lib/app-theme';
 import { useFeedback } from '@/providers/feedback-provider';
+import { useAppTheme } from '@/providers/theme-provider';
 
 type NotificationPrefs = {
   monthlyReport: boolean;
@@ -58,38 +60,8 @@ function parseNotificationPrefs(raw: string | null | undefined): NotificationPre
   };
 }
 
-// ─── Renk Token'ları (Cyber Dark Standartları) ───
-const colors = {
-  background: '#080B14',
-  cardBg: '#101524',
-  cardBgInner: '#0C101C',
-  itemBg: '#121829',
-  cardBorder: 'rgba(255, 255, 255, 0.08)',
-  text: '#F8FAFC',
-  textMuted: '#94A3B8',
-  textDim: '#64748B',
-
-  // Mor / Violet
-  purple: '#8B5CF6',
-  purpleLight: '#C084FC',
-  purpleBg: 'rgba(139, 92, 246, 0.12)',
-  purpleBorder: 'rgba(139, 92, 246, 0.3)',
-
-  // Zümrüt Yeşili (Neon Emerald)
-  emerald: '#10B981',
-  emeraldLight: '#34D399',
-  emeraldBg: 'rgba(16, 185, 129, 0.12)',
-  emeraldBorder: 'rgba(16, 185, 129, 0.3)',
-
-  // Cyan
-  cyan: '#06B6D4',
-  cyanLight: '#22D3EE',
-  cyanBg: 'rgba(6, 182, 212, 0.12)',
-  cyanBorder: 'rgba(6, 182, 212, 0.3)',
-};
-
 // ─── SVG İkonları ───
-function BackIcon({ color = colors.text, size = 20 }: { color?: string; size?: number }) {
+function BackIcon({ color = '#F8FAFC', size = 20 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M15 19l-7-7 7-7" />
@@ -97,7 +69,7 @@ function BackIcon({ color = colors.text, size = 20 }: { color?: string; size?: n
   );
 }
 
-function ReportIcon({ color = colors.purpleLight, size = 20 }: { color?: string; size?: number }) {
+function ReportIcon({ color = '#C084FC', size = 20 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -110,7 +82,7 @@ function ReportIcon({ color = colors.purpleLight, size = 20 }: { color?: string;
   );
 }
 
-function MailIcon({ color = colors.emeraldLight, size = 20 }: { color?: string; size?: number }) {
+function MailIcon({ color = '#34D399', size = 20 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -125,6 +97,9 @@ function MailIcon({ color = colors.emeraldLight, size = 20 }: { color?: string; 
 
 export default function NotificationsScreen() {
   const router = useRouter();
+  const { theme } = useAppTheme();
+  const colors = useMemo(() => buildSubScreenColors(theme), [theme]);
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const { updateSessionUser } = useAuth();
   const { user, loading, updateProfile } = useUser();
   const { showErrorToast } = useFeedback();
@@ -279,7 +254,8 @@ export default function NotificationsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: SubScreenColors) {
+  return StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: colors.background,
@@ -297,9 +273,9 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    backgroundColor: colors.subtleFill,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
+    borderColor: colors.cardBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -335,10 +311,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     padding: 14,
-    backgroundColor: 'rgba(139, 92, 246, 0.08)',
+    backgroundColor: colors.purpleBg,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: 'rgba(139, 92, 246, 0.22)',
+    borderColor: colors.purpleBorder,
     marginBottom: 20,
   },
   infoBannerDot: {
@@ -383,7 +359,7 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     paddingHorizontal: 14,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.05)',
+    borderColor: colors.divider,
   },
   itemLeft: {
     flexDirection: 'row',
@@ -419,5 +395,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-});
+  });
+}
 

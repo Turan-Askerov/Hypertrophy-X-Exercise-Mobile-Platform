@@ -19,42 +19,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import Svg, { Circle, Path } from 'react-native-svg';
 
+import { buildSubScreenColors, type SubScreenColors } from '@/lib/app-theme';
 import { useFeedback } from '@/providers/feedback-provider';
-
-// ─── Renk Sabitleri (Cyber Dark Tasarım Dili) ───
-const colors = {
-  background: '#080B14',
-  cardBg: '#101524',
-  cardBgInner: '#0C101C',
-  itemBg: '#121829',
-  cardBorder: 'rgba(255, 255, 255, 0.08)',
-  text: '#F8FAFC',
-  textMuted: '#94A3B8',
-  textDim: '#64748B',
-
-  // Mor / Neon Violet
-  purple: '#8B5CF6',
-  purpleLight: '#C084FC',
-  purpleBg: 'rgba(139, 92, 246, 0.14)',
-  purpleBorder: 'rgba(139, 92, 246, 0.35)',
-
-  // Cyan
-  cyan: '#38BDF8',
-  cyanLight: '#7DD3FC',
-  cyanBg: 'rgba(56, 189, 248, 0.12)',
-  cyanBorder: 'rgba(56, 189, 248, 0.35)',
-
-  // Emerald
-  emerald: '#10B981',
-  emeraldLight: '#34D399',
-  emeraldBg: 'rgba(16, 185, 129, 0.14)',
-  emeraldBorder: 'rgba(16, 185, 129, 0.35)',
-
-  // Kırmızı / Rose
-  danger: '#EF4444',
-  roseBg: 'rgba(239, 68, 68, 0.14)',
-  roseBorder: 'rgba(239, 68, 68, 0.35)',
-};
+import { useAppTheme } from '@/providers/theme-provider';
 
 // ─── İkon Bileşenleri ───
 function BackIcon({ color = '#F8FAFC', size = 20 }: { color?: string; size?: number }) {
@@ -65,7 +32,7 @@ function BackIcon({ color = '#F8FAFC', size = 20 }: { color?: string; size?: num
   );
 }
 
-function ChevronRightIcon({ color = colors.cyan, size = 18 }: { color?: string; size?: number }) {
+function ChevronRightIcon({ color = '#38BDF8', size = 18 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
@@ -73,7 +40,7 @@ function ChevronRightIcon({ color = colors.cyan, size = 18 }: { color?: string; 
   );
 }
 
-function HelpQuestionIcon({ size = 20, color = colors.cyan }: { size?: number; color?: string }) {
+function HelpQuestionIcon({ size = 20, color = '#38BDF8' }: { size?: number; color?: string }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Circle cx="12" cy="12" r="9" stroke={color} strokeWidth="2" />
@@ -117,6 +84,9 @@ function FAQBottomSheetModal({
   visible: boolean;
   onClose: () => void;
 }) {
+  const { theme } = useAppTheme();
+  const colors = useMemo(() => buildSubScreenColors(theme), [theme]);
+  const modalStyles = useMemo(() => createModalStyles(colors), [colors]);
   const estimatedSheetHeight = 520;
   const [sheetHeight, setSheetHeight] = useState(estimatedSheetHeight);
 
@@ -269,6 +239,9 @@ function FAQBottomSheetModal({
 // ─── ANA BİLEŞEN: Hata Raporu (Adım 1) ───
 export default function BugReportScreen() {
   const router = useRouter();
+  const { theme } = useAppTheme();
+  const colors = useMemo(() => buildSubScreenColors(theme), [theme]);
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const { showToast } = useFeedback();
   const [description, setDescription] = useState('');
   const [faqModalVisible, setFaqModalVisible] = useState(false);
@@ -319,7 +292,7 @@ export default function BugReportScreen() {
           activeOpacity={0.7}
           hitSlop={12}
         >
-          <BackIcon size={22} color="#F8FAFC" />
+          <BackIcon size={22} color={colors.text} />
         </TouchableOpacity>
 
         <Text style={styles.headerTitle}>Hata Raporu</Text>
@@ -415,7 +388,8 @@ export default function BugReportScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: SubScreenColors) {
+  return StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: colors.background,
@@ -462,7 +436,7 @@ const styles = StyleSheet.create({
   },
   progressBarTrack: {
     height: 3,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: colors.cardBorder,
     width: '100%',
   },
   progressBarFill: {
@@ -520,7 +494,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     backgroundColor: colors.cardBg,
     borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.2)',
+    borderColor: colors.cyanBorder,
   },
   faqLinkTitle: {
     fontSize: 15,
@@ -532,9 +506,11 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.textMuted,
   },
-});
+  });
+}
 
-const modalStyles = StyleSheet.create({
+function createModalStyles(colors: SubScreenColors) {
+  return StyleSheet.create({
   modalRootContainer: {
     flex: 1,
     justifyContent: 'flex-end',
@@ -547,7 +523,7 @@ const modalStyles = StyleSheet.create({
     flex: 1,
   },
   modalContent: {
-    backgroundColor: colors.cardBg,
+    backgroundColor: colors.isCyborg ? colors.cardBg : colors.modalSheetBg,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     borderTopWidth: 1.5,
@@ -555,7 +531,7 @@ const modalStyles = StyleSheet.create({
     borderRightWidth: 1,
     borderBottomWidth: 0,
     borderColor: colors.cardBorder,
-    borderTopColor: colors.cyan,
+    borderTopColor: colors.isCyborg ? colors.cyan : colors.sheetTopBorder,
     paddingHorizontal: 20,
     paddingBottom: 30 + FAQ_BOTTOM_SKIRT,
     marginBottom: -FAQ_BOTTOM_SKIRT,
@@ -569,7 +545,7 @@ const modalStyles = StyleSheet.create({
     width: 44,
     height: 4.5,
     borderRadius: 3,
-    backgroundColor: 'rgba(255, 255, 255, 0.25)',
+    backgroundColor: colors.isCyborg ? 'rgba(255, 255, 255, 0.25)' : colors.modalHandle,
     marginBottom: 14,
   },
   modalHeaderRow: {
@@ -607,4 +583,5 @@ const modalStyles = StyleSheet.create({
     color: colors.textMuted,
     lineHeight: 19,
   },
-});
+  });
+}

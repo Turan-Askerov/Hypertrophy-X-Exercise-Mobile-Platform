@@ -16,48 +16,10 @@ import Svg, { Path } from 'react-native-svg';
 import { useExpertData } from '@/hooks/use-expert';
 import { DangerConfirmModal } from '@/components/ui/alert-panels';
 import { TopNeonToast } from '@/components/ui/top-neon-toast';
+import { buildSubScreenColors, type SubScreenColors } from '@/lib/app-theme';
 import { useFeedback } from '@/providers/feedback-provider';
+import { useAppTheme } from '@/providers/theme-provider';
 import type { Gym } from '@/types/expert';
-
-// ─── Cyber Dark Renk Paleti ───
-const colors = {
-  background: '#080B14',
-  cardBg: '#101524',
-  cardBgInner: '#0C101C',
-  itemBg: '#121829',
-  cardBorder: 'rgba(255, 255, 255, 0.08)',
-  text: '#F8FAFC',
-  textMuted: '#94A3B8',
-  textDim: '#64748B',
-
-  // Mor / Neon Violet
-  purple: '#8B5CF6',
-  purpleLight: '#C084FC',
-  purpleBg: 'rgba(139, 92, 246, 0.14)',
-  purpleBorder: 'rgba(139, 92, 246, 0.35)',
-
-  // Cyan
-  cyan: '#38BDF8',
-  cyanLight: '#7DD3FC',
-  cyanBg: 'rgba(56, 189, 248, 0.12)',
-  cyanBorder: 'rgba(56, 189, 248, 0.35)',
-
-  // Emerald / Yeşil
-  emerald: '#10B981',
-  emeraldLight: '#34D399',
-  emeraldBg: 'rgba(16, 185, 129, 0.14)',
-  emeraldBorder: 'rgba(16, 185, 129, 0.35)',
-
-  // Amber / Turuncu
-  amber: '#F59E0B',
-  amberBg: 'rgba(245, 158, 11, 0.14)',
-  amberBorder: 'rgba(245, 158, 11, 0.35)',
-
-  // Rose / Kırmızı
-  danger: '#EF4444',
-  dangerBg: 'rgba(239, 68, 68, 0.12)',
-  dangerBorder: 'rgba(239, 68, 68, 0.35)',
-};
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const CARD_WIDTH = Math.min(Math.round(SCREEN_WIDTH * 0.85), 330);
@@ -72,7 +34,7 @@ function BackIcon({ color = '#F8FAFC', size = 20 }: { color?: string; size?: num
   );
 }
 
-function PlusIcon({ color = colors.cyanLight, size = 18 }: { color?: string; size?: number }) {
+function PlusIcon({ color = '#7DD3FC', size = 18 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.4" d="M12 5v14M5 12h14" />
@@ -80,7 +42,7 @@ function PlusIcon({ color = colors.cyanLight, size = 18 }: { color?: string; siz
   );
 }
 
-function BuildingIcon({ color = colors.cyan, size = 22 }: { color?: string; size?: number }) {
+function BuildingIcon({ color = '#38BDF8', size = 22 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -93,7 +55,7 @@ function BuildingIcon({ color = colors.cyan, size = 22 }: { color?: string; size
   );
 }
 
-function DumbbellIcon({ color = colors.purpleLight, size = 22 }: { color?: string; size?: number }) {
+function DumbbellIcon({ color = '#C084FC', size = 22 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -106,7 +68,7 @@ function DumbbellIcon({ color = colors.purpleLight, size = 22 }: { color?: strin
   );
 }
 
-function WeightsIcon({ color = colors.cyanLight, size = 20 }: { color?: string; size?: number }) {
+function WeightsIcon({ color = '#7DD3FC', size = 20 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -119,7 +81,7 @@ function WeightsIcon({ color = colors.cyanLight, size = 20 }: { color?: string; 
   );
 }
 
-function StarIcon({ color = colors.emeraldLight, size = 14 }: { color?: string; size?: number }) {
+function StarIcon({ color = '#34D399', size = 14 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill={color} stroke={color}>
       <Path
@@ -132,7 +94,7 @@ function StarIcon({ color = colors.emeraldLight, size = 14 }: { color?: string; 
   );
 }
 
-function EditIcon({ color = colors.purpleLight, size = 15 }: { color?: string; size?: number }) {
+function EditIcon({ color = '#C084FC', size = 15 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -151,7 +113,7 @@ function EditIcon({ color = colors.purpleLight, size = 15 }: { color?: string; s
   );
 }
 
-function TrashIcon({ color = colors.danger, size = 15 }: { color?: string; size?: number }) {
+function TrashIcon({ color = '#EF4444', size = 15 }: { color?: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}>
       <Path
@@ -166,6 +128,9 @@ function TrashIcon({ color = colors.danger, size = 15 }: { color?: string; size?
 
 export default function GymsScreen() {
   const router = useRouter();
+  const { theme } = useAppTheme();
+  const colors = useMemo(() => buildSubScreenColors(theme), [theme]);
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const { showErrorToast } = useFeedback();
   const {
     expertData,
@@ -254,7 +219,7 @@ export default function GymsScreen() {
           activeOpacity={0.7}
           hitSlop={12}
         >
-          <BackIcon size={22} color="#F8FAFC" />
+          <BackIcon size={22} color={colors.text} />
         </TouchableOpacity>
 
         <Text style={styles.headerTitle}>Kayıtlı Salonlar</Text>
@@ -586,7 +551,8 @@ export default function GymsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: SubScreenColors) {
+  return StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: colors.background,
@@ -598,7 +564,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.05)',
+    borderBottomColor: colors.divider,
   },
   headerBackBtn: {
     width: 40,
@@ -632,9 +598,9 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     padding: 16,
     marginBottom: 6,
-    shadowColor: colors.purple,
+    shadowColor: colors.isCyborg ? colors.purple : '#000000',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.15,
+    shadowOpacity: colors.isCyborg ? 0.15 : 0,
     shadowRadius: 12,
     elevation: 3,
   },
@@ -738,9 +704,9 @@ const styles = StyleSheet.create({
     color: colors.textDim,
   },
   tipBanner: {
-    backgroundColor: 'rgba(139, 92, 246, 0.08)',
+    backgroundColor: colors.purpleBg,
     borderWidth: 1,
-    borderColor: 'rgba(139, 92, 246, 0.22)',
+    borderColor: colors.purpleBorder,
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 9,
@@ -853,7 +819,7 @@ const styles = StyleSheet.create({
   },
   gymCardDefault: {
     borderColor: 'rgba(16, 185, 129, 0.45)',
-    backgroundColor: '#0C1520',
+    backgroundColor: colors.isCyborg ? '#0C1520' : colors.surfaceAlt,
   },
   gymCardHeader: {
     flexDirection: 'row',
@@ -1008,11 +974,11 @@ const styles = StyleSheet.create({
   addGymCard: {
     width: CARD_WIDTH,
     height: 340,
-    backgroundColor: 'rgba(16, 21, 36, 0.5)',
+    backgroundColor: colors.isCyborg ? 'rgba(16, 21, 36, 0.5)' : colors.cardBgInner,
     borderRadius: 18,
     borderWidth: 1.5,
     borderStyle: 'dashed',
-    borderColor: 'rgba(139, 92, 246, 0.35)',
+    borderColor: colors.purpleBorder,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
@@ -1074,8 +1040,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.purpleLight,
     shadowColor: colors.purple,
     shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.8,
+    shadowOpacity: colors.isCyborg ? 0.8 : 0,
     shadowRadius: 4,
     elevation: 3,
   },
-});
+  });
+}
